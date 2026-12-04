@@ -9,6 +9,7 @@
 import { useState, useEffect, useCallback, useRef } from "react";
 import { cn } from "@/lib/utils";
 import { formatLargeNumber } from "@/lib/format";
+import { describeWindow, type LiquidationWindow } from "@/lib/liquidations/events";
 import { Volume2, VolumeOff, Flame } from "lucide-react";
 import { Button } from "@/components/ui/Button";
 import { Card, CardHeader, CardTitle, CardContent } from "@/components/ui/Card";
@@ -33,6 +34,7 @@ interface LiquidationTotals {
 interface LiquidationData {
   recentEvents: Liquidation[];
   totals: LiquidationTotals;
+  window?: LiquidationWindow | null;
   source: string;
   timestamp: number;
 }
@@ -119,7 +121,8 @@ export default function LiquidationFeed() {
         <div className="flex items-center gap-2">
           {data && (
             <span className="text-sm text-text-secondary">
-              24h: {formatLargeNumber(data.totals.totalUsd, { prefix: "$" })}
+              {describeWindow(data.window) ?? "Recent"}:{" "}
+              {formatLargeNumber(data.totals.totalUsd, { prefix: "$" })}
             </span>
           )}
           <Button

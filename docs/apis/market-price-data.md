@@ -97,7 +97,7 @@
 | `GET /fapi/v1/premiumIndex` | Mark price and funding rate | `src/app/api/v1/derivatives/route.ts` |
 | `GET /fapi/v1/openInterest` | Open interest for a symbol | `src/app/api/v1/derivatives/route.ts` |
 | `GET /fapi/v1/ticker/price` | Latest futures price | `src/lib/trading/arbitrage.ts` |
-| `GET /fapi/v1/allForceOrders` | Liquidation orders | `src/app/api/liquidations/route.ts` |
+| `WSS /market/ws/!forceOrder@arr` (`fstream.binance.com`) | Liquidation order stream (replaces the retired `GET /fapi/v1/allForceOrders`) | `src/lib/liquidations/binance-stream.ts` |
 | `GET /fapi/v1/fundingRate` | Funding rate history | `src/lib/trading/funding-rates.ts` |
 | `GET /futures/data/openInterestHist` | Historical open interest | `src/app/api/v1/derivatives/route.ts` |
 
