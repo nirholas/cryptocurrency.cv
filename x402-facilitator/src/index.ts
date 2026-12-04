@@ -23,9 +23,11 @@ if (isMain) {
     rateLimitWindowMs: env.RATE_LIMIT_WINDOW_MS,
   });
   serve({ fetch: app.fetch, port: env.PORT, hostname: env.HOST }, (address) => {
+    // The signer address is derived from the private key, so it stays out of the
+    // logs; it is public and served at GET /info for anyone who needs it.
     logger.info(
-      { port: address.port, host: env.HOST, facilitator: facilitator.address, chains: facilitator.settler.getSupportedChainIds() },
-      'x402 facilitator listening',
+      { port: address.port, host: env.HOST, chains: facilitator.settler.getSupportedChainIds() },
+      'x402 facilitator listening (signer address: GET /info)',
     );
   });
 }
