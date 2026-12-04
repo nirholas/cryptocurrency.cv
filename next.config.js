@@ -387,6 +387,8 @@ const nextConfig = {
     'sanitize-html',
     'dompurify',
     'ws',
+    // safe-fetch's pinned-address dispatcher; load the real package, not a bundled copy
+    'undici',
     '@opentelemetry/api',
     '@opentelemetry/sdk-node',
     '@opentelemetry/sdk-trace-node',

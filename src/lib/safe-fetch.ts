@@ -14,16 +14,17 @@
  * either. `safeFetch` resolves every address a hostname maps to, refuses the
  * request if any of them is private, and re-checks each redirect hop itself.
  *
- * The check and the connection resolve DNS separately, so a resolver that
- * answers differently within milliseconds (DNS rebinding) is not covered.
- * Closing that needs a pinned-address dispatcher, which Node's built-in fetch
- * does not expose without the undici package.
+ * Every connection goes through an undici dispatcher whose `lookup` applies the
+ * same check to the addresses the socket is about to use. A resolver that
+ * answers public to the up-front check and private a moment later (DNS
+ * rebinding) is refused at connect time, before any byte is sent.
  *
  * @module lib/safe-fetch
  */
 
 import { lookup } from 'node:dns/promises';
-import { isIP } from 'node:net';
+import { isIP, type LookupFunction } from 'node:net';
+import { Agent } from 'undici';
 
 /** Thrown when a URL, or a redirect it leads to, targets a non-public address. */
 export class UnsafeUrlError extends Error {
@@ -158,6 +159,43 @@ export async function assertPublicUrl(input: string | URL, options: PublicUrlOpt
   return url;
 }
 
+/** Node's `lookup` callback; the address argument is ignored when `err` is set. */
+type LookupCallback = Parameters<LookupFunction>[2];
+
+function fail(callback: LookupCallback, err: NodeJS.ErrnoException): void {
+  callback(err, '');
+}
+
+/**
+ * `net.connect`-compatible `lookup` that resolves the hostname and refuses the
+ * connection when any answer is private. Used by the dispatcher every
+ * {@link safeFetch} request goes through, so the address that is checked is the
+ * address that is dialled.
+ */
+export function publicOnlyLookup(
+  hostname: string,
+  options: { all?: boolean; family?: number | string },
+  callback: LookupCallback,
+): void {
+  const family = options.family === 'IPv4' ? 4 : options.family === 'IPv6' ? 6 : Number(options.family) || 0;
+  lookup(hostname, { all: true, verbatim: true })
+    .then((answers) => {
+      const addresses = family ? answers.filter((answer) => answer.family === family) : answers;
+      if (answers.length === 0 || answers.some(({ address }) => isPrivateAddress(address))) {
+        fail(callback, new UnsafeUrlError('URL resolves to a private or reserved address'));
+      } else if (addresses.length === 0) {
+        fail(callback, Object.assign(new Error(`No IPv${family} address for ${hostname}`), { code: 'ENOTFOUND' }));
+      } else if (options.all) {
+        callback(null, addresses);
+      } else {
+        callback(null, addresses[0].address, addresses[0].family);
+      }
+    })
+    .catch((err: NodeJS.ErrnoException) => fail(callback, err));
+}
+
+const pinnedDispatcher = new Agent({ connect: { lookup: publicOnlyLookup } });
+
 export interface SafeFetchInit extends RequestInit {
   /** Redirect hops to follow before failing. Defaults to 5. */
   maxRedirects?: number;
@@ -183,7 +221,14 @@ export async function safeFetch(input: string | URL, init: SafeFetchInit = {}): 
   const headers = new Headers(rest.headers);
 
   for (let hop = 0; ; hop++) {
-    const response = await fetch(url, { ...rest, method, body, headers, redirect: 'manual' });
+    const response = await fetch(url, {
+      ...rest,
+      method,
+      body,
+      headers,
+      redirect: 'manual',
+      dispatcher: pinnedDispatcher,
+    } as RequestInit);
     const location = response.headers.get('location');
     if (redirect === 'manual' || !REDIRECT_STATUSES.has(response.status) || !location) return response;
 
