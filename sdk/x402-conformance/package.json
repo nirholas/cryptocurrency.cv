@@ -3,19 +3,19 @@
   "version": "1.0.0",
   "description": "Conformance and drift auditor for x402 paid APIs. Cross-validates an origin's OpenAPI discovery document against the payment challenges it actually returns, so agents never read one price and get billed another.",
   "type": "module",
-  "main": "dist/index.js",
-  "module": "dist/index.mjs",
+  "main": "dist/index.cjs",
+  "module": "dist/index.js",
   "types": "dist/index.d.ts",
   "exports": {
     ".": {
       "types": "./dist/index.d.ts",
-      "import": "./dist/index.mjs",
-      "require": "./dist/index.js"
+      "import": "./dist/index.js",
+      "require": "./dist/index.cjs"
     }
   },
   "bin": {
-    "x402-conformance": "dist/cli.mjs",
-    "402c": "dist/cli.mjs"
+    "x402-conformance": "dist/cli.js",
+    "402c": "dist/cli.js"
   },
   "files": [
     "dist",
