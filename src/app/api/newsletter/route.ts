@@ -13,6 +13,7 @@
  */
 
 import { type NextRequest, NextResponse } from 'next/server';
+import { requireAdminAuth } from '@/lib/admin-auth';
 import { 
   subscribe, 
   unsubscribe, 
@@ -41,8 +42,10 @@ export async function GET(request: NextRequest) {
     return NextResponse.json(result, { status: result.success ? 200 : 400 });
   }
 
-  // Stats (admin only - add auth in production)
+  // Stats: admin only
   if (action === 'stats') {
+    const denied = requireAdminAuth(request);
+    if (denied) return denied;
     const stats = await getSubscriberStats();
     return NextResponse.json(stats);
   }
@@ -63,7 +66,7 @@ export async function POST(request: NextRequest) {
     const body = await request.json();
     const { email, frequency, categories, sources } = body;
 
-    if (!email) {
+    if (typeof email !== 'string' || !email) {
       return NextResponse.json(
         { error: 'Email is required' },
         { status: 400 }
@@ -91,7 +94,7 @@ export async function PUT(request: NextRequest) {
     const body = await request.json();
     const { token, frequency, categories, sources } = body;
 
-    if (!token) {
+    if (typeof token !== 'string' || !token) {
       return NextResponse.json(
         { error: 'Token is required' },
         { status: 400 }

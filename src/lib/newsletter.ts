@@ -74,9 +74,82 @@ async function findSubscriberByEmail(email: string): Promise<Subscriber | null> 
   return all.find(s => s.email.toLowerCase() === email.toLowerCase()) || null;
 }
 
-async function findSubscriberByToken(token: string): Promise<Subscriber | null> {
+const TOKEN_PATTERN = /^[0-9a-f]{40}$/;
+
+/**
+ * Look a subscriber up by one specific token. The verification token only
+ * confirms an address and the unsubscribe token only manages an existing
+ * subscription, so neither can stand in for the other.
+ */
+async function findSubscriberByToken(
+  token: unknown,
+  kind: 'verification' | 'unsubscribe',
+): Promise<Subscriber | null> {
+  if (typeof token !== 'string' || !TOKEN_PATTERN.test(token)) return null;
   const all = await getAllSubscribers();
-  return all.find(s => s.unsubscribeToken === token || s.verificationToken === token) || null;
+  const field = kind === 'verification' ? 'verificationToken' : 'unsubscribeToken';
+  return all.find(s => s[field] === token) || null;
+}
+
+const FREQUENCIES: ReadonlySet<string> = new Set(['daily', 'weekly', 'breaking']);
+const MAX_FILTERS = 50;
+const MAX_FILTER_LENGTH = 64;
+
+export interface PreferenceInput {
+  frequency?: unknown;
+  categories?: unknown;
+  sources?: unknown;
+}
+
+type Preferences = Partial<Pick<Subscriber, 'frequency' | 'categories' | 'sources'>>;
+
+function parseFilterList(value: unknown, name: string): string[] | string {
+  if (
+    !Array.isArray(value) ||
+    value.length > MAX_FILTERS ||
+    !value.every(v => typeof v === 'string' && v.trim().length > 0 && v.length <= MAX_FILTER_LENGTH)
+  ) {
+    return `${name} must be a list of at most ${MAX_FILTERS} names, each ${MAX_FILTER_LENGTH} characters or fewer`;
+  }
+  return value.map(v => v.trim());
+}
+
+/** Validate caller-supplied preferences; returns an error message on bad input. */
+function parsePreferences(input: PreferenceInput): { ok: true; value: Preferences } | { ok: false; message: string } {
+  const value: Preferences = {};
+  if (input.frequency !== undefined) {
+    if (typeof input.frequency !== 'string' || !FREQUENCIES.has(input.frequency)) {
+      return { ok: false, message: 'frequency must be daily, weekly or breaking' };
+    }
+    value.frequency = input.frequency as Subscriber['frequency'];
+  }
+  for (const key of ['categories', 'sources'] as const) {
+    if (input[key] === undefined) continue;
+    const parsed = parseFilterList(input[key], key);
+    if (typeof parsed === 'string') return { ok: false, message: parsed };
+    value[key] = parsed;
+  }
+  return { ok: true, value };
+}
+
+function escapeHtml(value: string): string {
+  return value
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
+/** Only http(s) links may appear in an email; anything else becomes the site URL. */
+function safeEmailLink(link: string): string {
+  try {
+    const url = new URL(link);
+    if (url.protocol === 'https:' || url.protocol === 'http:') return url.href;
+  } catch {
+    // Fall through to the site URL for anything that is not an absolute URL.
+  }
+  return SITE_URL;
 }
 
 // Import Edge-compatible ID utilities
@@ -95,18 +168,19 @@ function generateId(): string {
  * Subscribe an email address
  */
 export async function subscribe(
-  email: string,
-  options: {
-    frequency?: 'daily' | 'weekly' | 'breaking';
-    categories?: string[];
-    sources?: string[];
-  } = {}
-): Promise<{ success: boolean; message: string; subscriber?: Subscriber }> {
+  email: unknown,
+  options: PreferenceInput = {}
+): Promise<{ success: boolean; message: string }> {
   // Validate email
   // Domain labels exclude '.', so the pattern cannot backtrack polynomially.
   const emailRegex = /^[^\s@]+@[^\s@.]+(?:\.[^\s@.]+)+$/;
-  if (email.length > 254 || !emailRegex.test(email)) {
+  if (typeof email !== 'string' || email.length > 254 || !emailRegex.test(email)) {
     return { success: false, message: 'Invalid email address' };
+  }
+
+  const preferences = parsePreferences(options);
+  if (!preferences.ok) {
+    return { success: false, message: preferences.message };
   }
 
   // Check if already subscribed
@@ -119,9 +193,9 @@ export async function subscribe(
   const subscriber: Subscriber = {
     id: generateId(),
     email,
-    frequency: options.frequency || 'daily',
-    categories: options.categories || [],
-    sources: options.sources || [],
+    frequency: preferences.value.frequency || 'daily',
+    categories: preferences.value.categories || [],
+    sources: preferences.value.sources || [],
     verified: false, // Require email verification
     createdAt: new Date().toISOString(),
     unsubscribeToken: generateToken(),
@@ -133,10 +207,11 @@ export async function subscribe(
   // Send verification email
   await sendVerificationEmail(subscriber, verificationToken);
 
-  return { 
-    success: true, 
+  // Tokens reach the subscriber only through their inbox. Returning them here
+  // would let anyone confirm an address they do not control.
+  return {
+    success: true,
     message: 'Subscribed successfully. Please check your email to verify.',
-    subscriber,
   };
 }
 
@@ -161,7 +236,7 @@ async function sendVerificationEmail(subscriber: Subscriber, token: string): Pro
     <div style="padding: 32px;">
       <h2 style="margin: 0 0 16px; color: #1a1a1a;">Verify Your Email</h2>
       <p style="color: #666; line-height: 1.6;">
-        Thanks for subscribing to the ${subscriber.frequency} crypto news digest! 
+        Thanks for subscribing to the ${escapeHtml(subscriber.frequency)} crypto news digest! 
         Click the button below to verify your email address and start receiving updates.
       </p>
       <div style="text-align: center; margin: 32px 0;">
@@ -285,8 +360,8 @@ async function sendEmail(email: DigestEmail): Promise<boolean> {
 /**
  * Verify email subscription
  */
-export async function verifySubscription(token: string): Promise<{ success: boolean; message: string }> {
-  const subscriber = await findSubscriberByToken(token);
+export async function verifySubscription(token: unknown): Promise<{ success: boolean; message: string }> {
+  const subscriber = await findSubscriberByToken(token, 'verification');
   
   if (!subscriber) {
     return { success: false, message: 'Invalid verification token' };
@@ -302,8 +377,8 @@ export async function verifySubscription(token: string): Promise<{ success: bool
 /**
  * Unsubscribe
  */
-export async function unsubscribe(token: string): Promise<{ success: boolean; message: string }> {
-  const subscriber = await findSubscriberByToken(token);
+export async function unsubscribe(token: unknown): Promise<{ success: boolean; message: string }> {
+  const subscriber = await findSubscriberByToken(token, 'unsubscribe');
   
   if (!subscriber) {
     return { success: false, message: 'Invalid unsubscribe token' };
@@ -317,22 +392,21 @@ export async function unsubscribe(token: string): Promise<{ success: boolean; me
  * Update subscription preferences
  */
 export async function updatePreferences(
-  token: string,
-  options: {
-    frequency?: 'daily' | 'weekly' | 'breaking';
-    categories?: string[];
-    sources?: string[];
-  }
+  token: unknown,
+  options: PreferenceInput
 ): Promise<{ success: boolean; message: string }> {
-  const subscriber = await findSubscriberByToken(token);
-  
+  const preferences = parsePreferences(options);
+  if (!preferences.ok) {
+    return { success: false, message: preferences.message };
+  }
+
+  const subscriber = await findSubscriberByToken(token, 'unsubscribe');
+
   if (!subscriber) {
     return { success: false, message: 'Invalid token' };
   }
 
-  if (options.frequency) subscriber.frequency = options.frequency;
-  if (options.categories) subscriber.categories = options.categories;
-  if (options.sources) subscriber.sources = options.sources;
+  Object.assign(subscriber, preferences.value);
 
   await saveSubscriber(subscriber);
   return { success: true, message: 'Preferences updated' };
@@ -358,14 +432,14 @@ export function generateDigestHtml(
       (a) => `
       <tr>
         <td style="padding: 16px 0; border-bottom: 1px solid #eee;">
-          <a href="${a.link}" style="color: #1a1a1a; text-decoration: none; font-weight: 600; font-size: 16px;">
-            ${a.title}
+          <a href="${escapeHtml(safeEmailLink(a.link))}" style="color: #1a1a1a; text-decoration: none; font-weight: 600; font-size: 16px;">
+            ${escapeHtml(a.title)}
           </a>
           <p style="margin: 8px 0 0; color: #666; font-size: 14px;">
-            ${a.description || ''}
+            ${escapeHtml(a.description || '')}
           </p>
           <p style="margin: 8px 0 0; color: #999; font-size: 12px;">
-            ${a.source} • ${a.timeAgo}
+            ${escapeHtml(a.source)} • ${escapeHtml(a.timeAgo)}
           </p>
         </td>
       </tr>
@@ -387,7 +461,7 @@ export function generateDigestHtml(
     <tr>
       <td style="padding: 32px; background: #000000; text-align: center;">
         <h1 style="margin: 0; color: #000; font-size: 24px;">📰 Crypto News Digest</h1>
-        <p style="margin: 8px 0 0; color: #333; font-size: 14px;">Your ${subscriber.frequency} crypto news summary</p>
+        <p style="margin: 8px 0 0; color: #333; font-size: 14px;">Your ${escapeHtml(subscriber.frequency)} crypto news summary</p>
       </td>
     </tr>
     
