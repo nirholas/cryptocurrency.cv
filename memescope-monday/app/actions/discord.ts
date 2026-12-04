@@ -7,6 +7,7 @@ import { z } from "zod"
 
 import { auth } from "@/lib/auth"
 import { notifyDiscordLaunch as sendRealDiscordLaunchNotification } from "@/lib/discord-notification"
+import { logSafe } from "@/lib/log-safe"
 
 const LaunchTypeZodEnum = z.enum(Object.values(LaunchTypeEnum) as [string, ...string[]], {
   error: "Invalid launch type specified.",
@@ -64,7 +65,10 @@ export async function notifyDiscordLaunch(
 
   try {
     console.log(
-      `[DiscordNotify] Sending notification for project: ${validatedData.projectName}, Type: ${validatedData.launchType}, Initiated by User ID: ${authenticatedUserId}`,
+      "[DiscordNotify] Sending notification for project: %s, Type: %s, Initiated by User ID: %s",
+      logSafe(validatedData.projectName),
+      logSafe(validatedData.launchType),
+      logSafe(authenticatedUserId),
     )
     const result = await sendRealDiscordLaunchNotification(
       validatedData.projectName,
@@ -76,18 +80,22 @@ export async function notifyDiscordLaunch(
     )
     if (result) {
       console.log(
-        `[DiscordNotify] Successfully sent notification for project: ${validatedData.projectName}`,
+        "[DiscordNotify] Successfully sent notification for project: %s",
+        logSafe(validatedData.projectName),
       )
       return { success: true }
     } else {
       console.warn(
-        `[DiscordNotify] sendRealDiscordLaunchNotification returned false for project: ${validatedData.projectName}`,
+        "[DiscordNotify] sendRealDiscordLaunchNotification returned false for project: %s",
+        logSafe(validatedData.projectName),
       )
       return { success: false, error: "Notification sending function indicated failure." }
     }
   } catch (error) {
     console.error(
-      `[DiscordNotify] Error sending Discord launch notification for project: ${validatedData.projectName}, User ID: ${authenticatedUserId}:`,
+      "[DiscordNotify] Error sending Discord launch notification for project: %s, User ID: %s:",
+      logSafe(validatedData.projectName),
+      logSafe(authenticatedUserId),
       error,
     )
     return {
