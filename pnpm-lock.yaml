@@ -24,11 +24,14 @@ overrides:
   source-map-js@<1.2.2: ^1.2.2
   esbuild@<0.25.0: ^0.25.0
   minimatch@>=7.0.0 <11.0.1: ^11.0.10
-  glob@>=9.0.0 <14.0.2: ^14.0.6
   hono@<4.13.16: ^4.13.16
   '@hono/node-server@>=2.0.0 <2.1.6': ^2.1.6
   basic-ftp@<6.2.4: ^6.2.4
   deepmerge: link:./vendor/deepmerge
+  glob@>=9.0.0 <14.0.6: ^14.0.6
+  cross-spawn@>=7.0.0 <7.1.0: ^7.1.2
+  ws@>=8.0.0 <8.23.0: ^8.23.1
+  terser@>=5.0.0 <5.51.3: ^5.51.4
 
 importers:
 
@@ -238,6 +241,9 @@ importers:
       three:
         specifier: ^0.187.0
         version: 0.187.0
+      undici:
+        specifier: ^7.30.3
+        version: 7.30.5
       unified:
         specifier: ^11.0.5
         version: 11.0.5
@@ -5990,7 +5996,7 @@ packages:
   isows@1.0.7:
     resolution: {integrity: sha512-I1fSfDCZL5P0v33sVqeTDSpcstAg/N+wF5HS033mogOVIp4B+oHC7oOCsA3axAbBSGTJ8QubbNmnIRN/h8U7hg==}
     peerDependencies:
-      ws: ^8.23.0
+      ws: ^8.23.1
 
   istextorbinary@9.5.0:
     resolution: {integrity: sha512-5mbUj3SiZXCuRf9fT3ibzbSSEWiy63gFfksmGfdOzujPjW3k+z8WvIBxcJHBoQNlaZaiyB25deviif2+osLmLw==}
@@ -8153,6 +8159,10 @@ packages:
   undici-types@8.9.0:
     resolution: {integrity: sha512-KTDyRTYX8sWmKXAikPHHSyc63CRPETMctyjKFupcC6OBLXT3xsN0e9aF7m+mIXutFWpUXuedtowG7iLOzp0kQg==}
 
+  undici@7.30.5:
+    resolution: {integrity: sha512-i3Q7zyqV+qOwVSWUtILr0mXTQt0oUevFobbyCKiQ2MZKgYufbel4+RtdTcfvFt89g0kIaLkTzuYsNZNrUNnwHA==}
+    engines: {node: '>=20.18.1'}
+
   undici@8.12.4:
     resolution: {integrity: sha512-8Mx+uNKKER2bA4AdtedkqRbwUCIJFr2nJckXRe5yrDqzePqwLP7VNcctN8/XdmDSbF7mS+jJKIszlL+vbam1VA==}
     engines: {node: '>=22.19.0'}
@@ -8307,7 +8317,7 @@ packages:
       sass-embedded: ^1.70.0
       stylus: '>=0.54.8'
       sugarss: ^5.0.0
-      terser: ^5.16.0
+      terser: ^5.51.4
       tsx: ^4.8.1
       yaml: ^2.4.2
     peerDependenciesMeta:
@@ -17213,6 +17223,8 @@ snapshots:
   uncrypto@0.1.3: {}
 
   undici-types@8.9.0: {}
+
+  undici@7.30.5: {}
 
   undici@8.12.4: {}
 

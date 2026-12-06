@@ -39,7 +39,7 @@ export default function DigestSubscribeForm() {
         const data = await res.json().catch(() => ({}));
         setStatus("error");
         setMessage(
-          data.error || "Something went wrong. Please try again."
+          data.error || data.message || "Something went wrong. Please try again."
         );
       }
     } catch {

@@ -157,26 +157,6 @@ const UNUSUAL_SIZE_MULTIPLIER = 5; // 5x average = unusual
 // Deribit API Functions
 // =============================================================================
 
-interface DeribitTicker {
-  instrument_name: string;
-  mark_price: number;
-  mark_iv: number;
-  best_bid_price: number;
-  best_bid_amount: number;
-  best_ask_price: number;
-  best_ask_amount: number;
-  last_price: number;
-  open_interest: number;
-  greeks: {
-    delta: number;
-    gamma: number;
-    theta: number;
-    vega: number;
-  };
-  underlying_price: number;
-  timestamp: number;
-}
-
 async function fetchDeribitTickers(currency: string = 'BTC'): Promise<OptionTicker[]> {
   const cacheKey = `deribit:tickers:${currency}`;
   const cached = cache.get<OptionTicker[]>(cacheKey);

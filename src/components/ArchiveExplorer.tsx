@@ -44,12 +44,6 @@ interface MarketSnapshot {
   fear_greed_index: number;
 }
 
-interface ArchiveResult {
-  articles: NewsArticle[];
-  total: number;
-  count: number;
-}
-
 // ─── Constants ───────────────────────────────────────────────────────────────
 
 const YEARS = [2021, 2022, 2023, 2024, 2025, 2026] as const;

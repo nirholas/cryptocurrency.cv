@@ -290,7 +290,7 @@ export async function initTelemetry(): Promise<void> {
     }
   } catch (err) {
     // OTel packages not installed — degrade gracefully
-    console.debug(
+    console.info(
       '[OTel] SDK not available (install @opentelemetry/sdk-node to enable):',
       (err as Error).message,
     );
@@ -375,7 +375,8 @@ export function log(level: LogLevel, message: string, data?: Record<string, unkn
       : level === 'warn'
         ? console.warn
         : level === 'debug'
-          ? console.debug
+          ? // eslint-disable-next-line no-console -- the structured logger maps its debug level to console.debug
+            console.debug
           : console.info;
 
   if (process.env.NODE_ENV === 'production') {

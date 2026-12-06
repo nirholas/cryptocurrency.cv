@@ -373,7 +373,7 @@ Return ONLY the JSON array, no other text.`;
 
     for (const pattern of patterns) {
       const match = query.match(pattern);
-      if (match && match[1]) {
+      if (match?.[1]) {
         return match[1].trim();
       }
     }

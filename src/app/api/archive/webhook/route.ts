@@ -105,7 +105,7 @@ function verifyAuth(request: NextRequest): boolean {
   }
 
   const authHeader = request.headers.get('Authorization');
-  if (authHeader && authHeader.startsWith('Bearer ')) {
+  if (authHeader?.startsWith('Bearer ')) {
     return secureCompare(authHeader.slice(7), cronSecret);
   }
 
@@ -231,7 +231,7 @@ ${articleList}`;
     );
 
     // Parse — the model returns a JSON object with an array, or directly an array
-    let parsed: Array<{
+    type EnrichedItem = {
       id: string;
       summary: string;
       sentiment: 'positive' | 'negative' | 'neutral';
@@ -240,14 +240,17 @@ ${articleList}`;
       people?: string[];
       companies?: string[];
       protocols?: string[];
-    }>;
+    };
 
     const raw = response.content.trim();
     const maybeObj = JSON.parse(raw);
-    parsed = Array.isArray(maybeObj) ? maybeObj : (maybeObj.articles || maybeObj.data || Object.values(maybeObj)[0] as typeof parsed);
+    const candidate: unknown = Array.isArray(maybeObj)
+      ? maybeObj
+      : (maybeObj?.articles ?? maybeObj?.data ?? Object.values(maybeObj ?? {})[0]);
+    const parsed: EnrichedItem[] = Array.isArray(candidate) ? candidate : [];
 
     for (const item of parsed) {
-      if (!item.id) continue;
+      if (!item?.id) continue;
       result.set(item.id, {
         ai_summary: item.summary,
         sentiment: {

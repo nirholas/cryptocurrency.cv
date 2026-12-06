@@ -169,6 +169,10 @@ export default function AudioPlayer({
 
   return (
     <>
+      {/* Audio-only content: the page renders the full transcript beside the
+          player, which is the text alternative WCAG 1.2.1 asks for. There is
+          no timed caption file to attach. */}
+      {/* eslint-disable-next-line jsx-a11y/media-has-caption */}
       <audio ref={audioRef} src={src} preload="metadata" />
 
       {/* Main Player */}

@@ -4200,7 +4200,7 @@ function filterByDateRange(
   from?: Date | string,
   to?: Date | string,
 ): NewsArticle[] {
-  let filtered = articles.filter((a) => a && a.pubDate);
+  let filtered = articles.filter((a) => a?.pubDate);
 
   if (from) {
     const fromDate = typeof from === 'string' ? new Date(from) : from;
@@ -4350,8 +4350,7 @@ export async function getBreakingNews(limit: number = 5): Promise<NewsResponse> 
   const now = new Date();
   const recentArticles = allArticles.filter(
     (article) =>
-      article &&
-      article.pubDate &&
+      article?.pubDate &&
       new Date(article.pubDate) > twoHoursAgo &&
       new Date(article.pubDate) <= now, // exclude future-dated articles
   );
@@ -4540,8 +4539,7 @@ export async function getTrendingNews(limit: number = 10): Promise<NewsResponse>
   const now = new Date();
   const recentArticles = allArticles.filter(
     (article) =>
-      article &&
-      article.pubDate &&
+      article?.pubDate &&
       new Date(article.pubDate) > oneDayAgo &&
       new Date(article.pubDate) <= now, // exclude future-dated articles
   );

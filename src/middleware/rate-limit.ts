@@ -20,7 +20,7 @@
 import { Ratelimit } from '@upstash/ratelimit';
 import { Redis } from '@upstash/redis';
 import { NextResponse } from 'next/server';
-import type { MiddlewareContext, MiddlewareHandler } from './types';
+import type { MiddlewareHandler } from './types';
 import {
   PUBLIC_RATE_LIMIT,
   API_CLIENT_RATE_LIMIT,

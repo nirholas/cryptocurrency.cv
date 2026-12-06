@@ -87,16 +87,6 @@ interface PodcastScriptResponse {
 
 const EPISODES_PER_PAGE = 4;
 
-const FORMAT_FILTERS = [
-  { value: "all", label: "All" },
-  { value: "flash", label: "Flash" },
-  { value: "deep-dive", label: "Deep Dive" },
-  { value: "market-open", label: "Market Open" },
-  { value: "weekly-recap", label: "Weekly Recap" },
-] as const;
-
-type FormatFilter = (typeof FORMAT_FILTERS)[number]["value"];
-
 /* ---------- Helpers ---------- */
 
 /**
@@ -159,7 +149,6 @@ export default function PodcastClient() {
   const [expandedId, setExpandedId] = useState<string | null>(null);
   const [page, setPage] = useState(0);
   const [showTranscript, setShowTranscript] = useState(false);
-  const [formatFilter] = useState<FormatFilter>("all");
 
   // Load one episode per show format. Each is generated on demand from the
   // live feed, so the requests run in parallel and the page renders whichever
@@ -221,21 +210,11 @@ export default function PodcastClient() {
     };
   }, []);
 
-  const filteredEpisodes =
-    formatFilter === "all"
-      ? episodes
-      : episodes.filter((ep) => ep.format === formatFilter);
-
-  const totalPages = Math.ceil(filteredEpisodes.length / EPISODES_PER_PAGE);
-  const paginatedEpisodes = filteredEpisodes.slice(
+  const totalPages = Math.ceil(episodes.length / EPISODES_PER_PAGE);
+  const paginatedEpisodes = episodes.slice(
     page * EPISODES_PER_PAGE,
     (page + 1) * EPISODES_PER_PAGE
   );
-
-  // Reset page when filter changes
-  useEffect(() => {
-    setPage(0);
-  }, [formatFilter]);
 
   const selectEpisode = useCallback((ep: Episode) => {
     setActiveEpisode(ep);

@@ -22,6 +22,7 @@
  * connection pooling, retry logic, and comprehensive error handling.
  */
 
+import type { VercelKV } from '@vercel/kv';
 import { dbLogger } from '@/lib/logger';
 
 // =============================================================================
@@ -396,7 +397,7 @@ class FileBackend extends MemoryBackend {
 // =============================================================================
 
 class VercelKVBackend {
-  private kv: typeof import('@vercel/kv').kv | null = null;
+  private kv: VercelKV | null = null;
   private startTime = Date.now();
   private initialized = false;
 

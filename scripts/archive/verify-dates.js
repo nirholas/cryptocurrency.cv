@@ -85,7 +85,9 @@ function saveCache(cache) {
 /**
  * HTTP GET with custom headers
  */
-function httpGet(url, timeout = 15000) {
+const MAX_REDIRECTS = 5;
+
+function httpGet(url, timeout = 15000, redirectsLeft = MAX_REDIRECTS) {
   return new Promise((resolve, reject) => {
     const req = https.get(url, {
       timeout,
@@ -97,7 +99,18 @@ function httpGet(url, timeout = 15000) {
     }, (res) => {
       // Handle redirects
       if (res.statusCode >= 300 && res.statusCode < 400 && res.headers.location) {
-        httpGet(res.headers.location, timeout).then(resolve).catch(reject);
+        res.resume();
+        if (redirectsLeft <= 0) {
+          reject(new Error(`More than ${MAX_REDIRECTS} redirects`));
+          return;
+        }
+        // Relative locations resolve against the current URL; only https is followed.
+        const next = new URL(res.headers.location, url);
+        if (next.protocol !== 'https:') {
+          reject(new Error(`Refusing redirect to ${next.protocol}`));
+          return;
+        }
+        httpGet(next.href, timeout, redirectsLeft - 1).then(resolve).catch(reject);
         return;
       }
       

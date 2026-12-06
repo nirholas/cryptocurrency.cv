@@ -194,6 +194,7 @@
     "swr": "^2.5.1",
     "tailwind-merge": "^3.7.1",
     "three": "^0.187.0",
+    "undici": "^7.30.3",
     "unified": "^11.0.5",
     "viem": "^2.58.8",
     "web-vitals": "^6.2.3",
@@ -270,11 +271,14 @@
       "source-map-js@<1.2.2": "^1.2.2",
       "esbuild@<0.25.0": "^0.25.0",
       "minimatch@>=7.0.0 <11.0.1": "^11.0.10",
-      "glob@>=9.0.0 <14.0.2": "^14.0.6",
       "hono@<4.13.16": "^4.13.16",
       "@hono/node-server@>=2.0.0 <2.1.6": "^2.1.6",
       "basic-ftp@<6.2.4": "^6.2.4",
-      "deepmerge": "link:./vendor/deepmerge"
+      "deepmerge": "link:./vendor/deepmerge",
+      "glob@>=9.0.0 <14.0.6": "^14.0.6",
+      "cross-spawn@>=7.0.0 <7.1.0": "^7.1.2",
+      "ws@>=8.0.0 <8.23.0": "^8.23.1",
+      "terser@>=5.0.0 <5.51.3": "^5.51.4"
     },
     "onlyBuiltDependencies": [
       "@parcel/watcher",

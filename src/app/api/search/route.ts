@@ -9,6 +9,7 @@
  */
 
 import { type NextRequest, NextResponse } from 'next/server';
+import type { VercelKV } from '@vercel/kv';
 import { searchNews } from '@/lib/crypto-news';
 import { translateArticles, isLanguageSupported, SUPPORTED_LANGUAGES } from '@/lib/translate';
 import { validateQuery } from '@/lib/validation-middleware';
@@ -36,7 +37,7 @@ interface StoredArticleEmbedding {
  * Returns the raw keys (e.g. "article_emb:abc123").
  */
 async function scanArticleEmbeddingKeys(
-  kv: import('@vercel/kv').VercelKV,
+  kv: VercelKV,
   maxKeys = 200,
 ): Promise<string[]> {
   const keys: string[] = [];
@@ -62,7 +63,7 @@ async function scanArticleEmbeddingKeys(
  * Returns null if KV is unavailable or OPENAI_API_KEY is not configured.
  */
 async function semanticSearch(query: string): Promise<StoredArticleEmbedding[] | null> {
-  let kv: import('@vercel/kv').VercelKV;
+  let kv: VercelKV;
   try {
     const mod = await import('@vercel/kv');
     kv = mod.kv;
