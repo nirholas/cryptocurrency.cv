@@ -1,3 +1,5 @@
+import type { Server } from 'node:http';
+import type { AddressInfo } from 'node:net';
 import { afterEach, beforeEach, describe, expect, it, type MockInstance, vi } from 'vitest';
 
 const lookup = vi.hoisted(() => vi.fn());
@@ -191,7 +193,7 @@ describe('safeFetch', () => {
 });
 
 describe('safeFetch connection pinning', () => {
-  let server: import('node:http').Server;
+  let server: Server;
   let port: number;
   let hits: number;
   let mockedFetch: typeof fetch;
@@ -210,7 +212,7 @@ describe('safeFetch connection pinning', () => {
       res.end('internal');
     });
     await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
-    port = (server.address() as import('node:net').AddressInfo).port;
+    port = (server.address() as AddressInfo).port;
   });
 
   afterEach(async () => {

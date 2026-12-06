@@ -58,15 +58,6 @@ interface ArchiveEntry {
   archivedAt: string;
 }
 
-interface ArchiveSession {
-  lastRun: string;
-  articlesArchived: number;
-  recentArticles: ArchiveEntry[];
-}
-
-// Simple in-memory cache (resets on cold start)
-let archiveSession: ArchiveSession | null = null;
-
 /**
  * Verify cron request authorization
  * If CRON_SECRET is not set, endpoint is PUBLIC (zero-config mode)
@@ -210,13 +201,6 @@ async function archiveArticles(articles: NewsArticle[]): Promise<{
       console.error('KV storage failed, falling back to response-only:', error);
     }
   }
-
-  // Update in-memory session
-  archiveSession = {
-    lastRun: now,
-    articlesArchived: entries.length,
-    recentArticles: entries.slice(0, 50),
-  };
 
   return {
     archived: entries.length,

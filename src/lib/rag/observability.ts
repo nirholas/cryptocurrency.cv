@@ -455,6 +455,7 @@ class RAGLogger {
     const env = (globalThis as any).process?.env;
     if (env?.NODE_ENV === 'development') {
       const prefix = traceId ? `[${traceId}] ` : '';
+      // eslint-disable-next-line no-console -- development-only output at the caller's level, debug included
       console[level](`[RAG] ${prefix}${message}`, data || '');
     }
 

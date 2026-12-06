@@ -248,7 +248,7 @@ async function augment402Response(res: NextResponse, req: NextRequest): Promise<
 
   // Add extensions.bazaar if missing
   if (!body.extensions) {
-    body.extensions = buildBazaarExtensions(pathname, req.method, origin);
+    body.extensions = buildBazaarExtensions(pathname, req.method);
   }
 
   // Ensure resource block exists (v2)

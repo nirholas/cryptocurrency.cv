@@ -28,9 +28,6 @@
 import { type TokenPrice } from './market-data';
 import { db } from './database';
 
-// Alias for compatibility
-type CoinData = TokenPrice;
-
 // =============================================================================
 // TYPES
 // =============================================================================

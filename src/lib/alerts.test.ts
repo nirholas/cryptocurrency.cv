@@ -18,11 +18,9 @@ import { describe, it, expect, beforeEach, vi } from 'vitest';
 describe('Alerts System', () => {
   // In-memory store for testing
   let alertsStore: Map<string, any[]>;
-  let alertHistoryStore: Map<string, any[]>;
   
   beforeEach(() => {
     alertsStore = new Map();
-    alertHistoryStore = new Map();
     vi.clearAllMocks();
   });
 

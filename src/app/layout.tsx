@@ -19,7 +19,18 @@
  * requirements for a root layout.
  */
 
+import type { Metadata } from 'next';
+import { SITE_URL } from '@/lib/constants';
 import './globals.css';
+
+/**
+ * Routes outside `[locale]` (the embeds, /api-reference, the 404 page) inherit
+ * only this layout. Without a base here their social preview images resolve
+ * against `http://localhost:<port>` in production.
+ */
+export const metadata: Metadata = {
+  metadataBase: new URL(SITE_URL),
+};
 
 export default function RootLayout({
   children,

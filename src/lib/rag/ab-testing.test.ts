@@ -14,6 +14,7 @@
 
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import type { ScoredDocument } from '@/lib/rag/types';
+import type * as AbTestingModule from '@/lib/rag/ab-testing';
 
 // Mock evaluator dependencies
 vi.mock('@/lib/groq', () => ({
@@ -85,8 +86,8 @@ function makeVariantPipeline(quality: 'good' | 'bad') {
 // ═══════════════════════════════════════════════════════════════
 
 describe('ABTestingEngine', () => {
-  let ABTestingEngine: typeof import('@/lib/rag/ab-testing').ABTestingEngine;
-  let getABTestingEngine: typeof import('@/lib/rag/ab-testing').getABTestingEngine;
+  let ABTestingEngine: typeof AbTestingModule.ABTestingEngine;
+  let getABTestingEngine: typeof AbTestingModule.getABTestingEngine;
 
   beforeEach(async () => {
     vi.clearAllMocks();

@@ -5,6 +5,7 @@
  */
 
 import { describe, it, expect, vi, beforeEach } from 'vitest';
+import type { NextRequest } from 'next/server';
 
 // Mock Upstash modules
 vi.mock('@upstash/ratelimit', () => {
@@ -117,7 +118,7 @@ describe('ratelimit', () => {
     it('should extract identifier from x-api-key header', async () => {
       const request = new Request('https://example.com/api/news', {
         headers: { 'x-api-key': 'cda_free_test123' },
-      }) as unknown as import('next/server').NextRequest;
+      }) as unknown as NextRequest;
       // Force the headers.get to work properly
       Object.defineProperty(request, 'headers', {
         value: new Headers({ 'x-api-key': 'cda_free_test123' }),
@@ -129,7 +130,7 @@ describe('ratelimit', () => {
     it('should fall back to IP when no API key', async () => {
       const request = new Request(
         'https://example.com/api/news',
-      ) as unknown as import('next/server').NextRequest;
+      ) as unknown as NextRequest;
       Object.defineProperty(request, 'headers', {
         value: new Headers({ 'x-forwarded-for': '1.2.3.4' }),
       });

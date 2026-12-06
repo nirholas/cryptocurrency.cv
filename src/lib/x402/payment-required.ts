@@ -249,7 +249,7 @@ export function getEndpointMeta(
  *
  * @see https://x402scan.com/discovery/spec
  */
-export function buildBazaarExtensions(path: string, method: string, origin: string = BASE_URL) {
+export function buildBazaarExtensions(path: string, method: string) {
   const meta = getEndpointMeta(path, method);
   const params = meta.parameters;
   const carriesBody = method === 'POST' || method === 'PUT' || method === 'PATCH';
@@ -368,6 +368,6 @@ export function buildPaymentRequiredBody(
       description: meta.description,
       mimeType: 'application/json',
     },
-    extensions: buildBazaarExtensions(pathname, method, origin),
+    extensions: buildBazaarExtensions(pathname, method),
   };
 }

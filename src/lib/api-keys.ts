@@ -23,7 +23,6 @@ import { authLogger } from '@/lib/logger';
 import {
   checkRateLimit as checkUpstashRateLimit,
   isRedisConfigured,
-  type RateLimitResult as UpstashRateLimitResult,
 } from './ratelimit';
 
 // ============================================================================

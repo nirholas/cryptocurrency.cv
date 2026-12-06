@@ -172,7 +172,7 @@ export function track(event: string, properties?: Record<string, string | number
   }
 
   if (process.env.NODE_ENV === 'development') {
-    console.log('[Analytics]', event, properties);
+    console.info('[Analytics]', event, properties);
   }
 }
 
@@ -299,7 +299,7 @@ export function trackAPICall(data: {
   apiMetrics.statusCounts.set(data.statusCode, (apiMetrics.statusCounts.get(data.statusCode) || 0) + 1);
 
   if (process.env.NODE_ENV === 'development') {
-    console.log('[API]', data.method, data.endpoint, `${data.responseTime}ms`, data.statusCode);
+    console.info('[API]', data.method, data.endpoint, `${data.responseTime}ms`, data.statusCode);
   }
 }
 

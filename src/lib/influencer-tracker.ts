@@ -351,12 +351,6 @@ export function calculateReliabilityScore(
 // Call Resolution
 // =============================================================================
 
-interface PriceData {
-  symbol: string;
-  price: number;
-  timestamp: string;
-}
-
 /**
  * Resolve a trading call based on current price
  */

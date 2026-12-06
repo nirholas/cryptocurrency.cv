@@ -46,8 +46,8 @@ export const heliusAdapter: DataProvider<SolanaNetworkStats> = {
       jsonRpc('getEpochInfo', []),
     ]);
 
-    const perfSample: Record<string, unknown> = (perfRes.result?.[0] as Record<string, unknown>) ?? {};
-    const epochInfo: Record<string, unknown> = (epochRes.result as Record<string, unknown>) ?? {};
+    const perfSample: PerformanceSample = (perfRes.result as PerformanceSample[] | undefined)?.[0] ?? {};
+    const epochInfo = (epochRes.result as Record<string, unknown> | undefined) ?? {};
 
     const txCount = Number(perfSample.numTransactions ?? 0);
     const samplePeriod = Number(perfSample.samplePeriodSecs ?? 60);
@@ -82,7 +82,8 @@ export const heliusAdapter: DataProvider<SolanaNetworkStats> = {
 };
 
 interface RpcResult {
-  result?: Record<string, unknown>;
+  /** An object for most methods, an array for `getRecentPerformanceSamples`. */
+  result?: unknown;
 }
 
 interface PerformanceSample {

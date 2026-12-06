@@ -48,25 +48,6 @@ interface OHLCDataPoint {
   close: number;
 }
 
-interface PremiumHistoryResponse {
-  coinId: string;
-  currency: string;
-  range: {
-    from: string;
-    to: string;
-    days: number;
-  };
-  prices: HistoricalDataPoint[];
-  ohlc?: OHLCDataPoint[];
-  premium: true;
-  metadata: {
-    fetchedAt: string;
-    dataPoints: number;
-    includesOHLC: boolean;
-    resolution: 'hourly' | 'daily';
-  };
-}
-
 /**
  * Calculate days from range parameter
  */

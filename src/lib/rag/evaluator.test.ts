@@ -18,6 +18,7 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import type { ScoredDocument } from '@/lib/rag/types';
 import type { EvalTestCase, EvalPipelineOutput, MetricScore } from '@/lib/rag/evaluator';
+import type * as EvaluatorModule from '@/lib/rag/evaluator';
 
 // ═══════════════════════════════════════════════════════════════
 // MOCKS
@@ -115,9 +116,9 @@ const testOutput: EvalPipelineOutput = {
 // ═══════════════════════════════════════════════════════════════
 
 describe('RAGEvaluator', () => {
-  let RAGEvaluator: typeof import('@/lib/rag/evaluator').RAGEvaluator;
-  let evaluateRAGResponse: typeof import('@/lib/rag/evaluator').evaluateRAGResponse;
-  let getRAGEvaluator: typeof import('@/lib/rag/evaluator').getRAGEvaluator;
+  let RAGEvaluator: typeof EvaluatorModule.RAGEvaluator;
+  let evaluateRAGResponse: typeof EvaluatorModule.evaluateRAGResponse;
+  let getRAGEvaluator: typeof EvaluatorModule.getRAGEvaluator;
 
   beforeEach(async () => {
     vi.clearAllMocks();

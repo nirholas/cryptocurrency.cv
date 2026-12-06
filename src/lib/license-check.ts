@@ -33,12 +33,12 @@ export const LICENSE_INFO = {
  */
 export function showLicenseInfo(): void {
   if (typeof window !== 'undefined') {
-    console.log(
+    console.info(
       '%c🚀 Crypto Data Aggregator',
       'color: #10b981; font-size: 16px; font-weight: bold;'
     );
-    console.log('%c© 2024-2026 Nicholas (nirholas)', 'color: #6b7280; font-size: 11px;');
-    console.log(
+    console.info('%c© 2024-2026 Nicholas (nirholas)', 'color: #6b7280; font-size: 11px;');
+    console.info(
       '%cFree for non-commercial use. Commercial license: nirholas@users.noreply.github.com',
       'color: #6b7280; font-size: 10px;'
     );

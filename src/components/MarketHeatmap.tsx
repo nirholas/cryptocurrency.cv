@@ -82,7 +82,6 @@ function computeTreemap(
     y = 0,
     w = containerWidth,
     h = containerHeight;
-  let remainingArea = containerWidth * containerHeight;
 
   while (remaining.length > 0) {
     // Decide orientation based on which side is longer
@@ -169,7 +168,6 @@ function computeTreemap(
       h -= rowSize;
     }
 
-    remainingArea -= rowFraction * containerWidth * containerHeight;
     remaining = remaining.slice(row.length);
   }
 

@@ -208,15 +208,23 @@ export async function getDocsNav(): Promise<DocsNavSection[]> {
   return populated.length > 0 ? populated : fallbackNav(existing);
 }
 
-/** Every markdown file under docs/, relative to docs/. */
-async function listDocFiles(dir = DOCS_DIR, prefix = ''): Promise<string[]> {
-  const entries = await readdir(dir, { withFileTypes: true }).catch(() => []);
+/**
+ * Every markdown file under docs/, relative to docs/.
+ *
+ * The directory is always spelled `path.join(DOCS_DIR, …)` so the bundler can
+ * see the read never leaves docs/. Passing the directory in as a parameter hid
+ * that, and the whole repository was traced into the server output.
+ */
+async function listDocFiles(prefix = ''): Promise<string[]> {
+  const entries = await readdir(path.join(DOCS_DIR, prefix), { withFileTypes: true }).catch(
+    () => [],
+  );
   const files: string[] = [];
   for (const entry of entries) {
     if (entry.name.startsWith('.') || entry.name === 'node_modules') continue;
     const rel = prefix ? `${prefix}/${entry.name}` : entry.name;
     if (entry.isDirectory()) {
-      files.push(...(await listDocFiles(path.join(dir, entry.name), rel)));
+      files.push(...(await listDocFiles(rel)));
     } else if (entry.name.toLowerCase().endsWith('.md')) {
       files.push(rel);
     }

@@ -50,17 +50,6 @@ interface ExtendedCoinData extends TokenPrice {
   public_interest_score?: number;
 }
 
-interface PremiumCoinsResponse {
-  coins: ExtendedCoinData[];
-  total: number;
-  premium: true;
-  metadata: {
-    fetchedAt: string;
-    includesExtendedData: boolean;
-    maxAvailable: number;
-  };
-}
-
 /**
  * Handler for premium coins endpoint
  */

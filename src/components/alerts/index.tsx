@@ -340,8 +340,6 @@ export function AlertsProvider({ children }: { children: ReactNode }) {
   /* ── Background polling ── */
 
   useEffect(() => {
-    let timer: ReturnType<typeof setInterval>;
-
     async function check() {
       const current = alertsRef.current;
       const enabled = current.filter((a) => a.enabled);
@@ -479,7 +477,7 @@ export function AlertsProvider({ children }: { children: ReactNode }) {
     }
 
     check();
-    timer = setInterval(check, POLL_INTERVAL);
+    const timer = setInterval(check, POLL_INTERVAL);
     return () => clearInterval(timer);
   }, [addToast]);
 

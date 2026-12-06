@@ -27,16 +27,6 @@ interface ScreenerFilter {
   value: number | number[] | string[];
 }
 
-interface ScreenerRequest {
-  filters: ScreenerFilter[];
-  sort?: {
-    field: string;
-    direction: 'asc' | 'desc';
-  };
-  limit?: number;
-  offset?: number;
-}
-
 // Available fields for screening
 const SCREENER_FIELDS = {
   market_cap: { type: 'number', description: 'Market capitalization in USD' },

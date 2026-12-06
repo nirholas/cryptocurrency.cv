@@ -82,7 +82,7 @@ describe('clustering quality on the labelled corpus', () => {
       (q) =>
         `  t=${q.threshold.toFixed(2)}  P=${q.precision.toFixed(3)}  R=${q.recall.toFixed(3)}  F1=${q.f1.toFixed(3)}  (tp ${q.truePositives}, fp ${q.falsePositives}, fn ${q.falseNegatives})`,
     );
-    console.log(
+    console.info(
       `\nthreshold sweep over ${LABELLED_CORPUS.length} labelled articles:\n${rows.join('\n')}\n`,
     );
     expect(sweep.length).toBeGreaterThan(5);

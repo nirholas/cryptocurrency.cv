@@ -756,7 +756,7 @@ export default async function StatusPage() {
 
         <div className="mb-8 grid gap-8 md:grid-cols-2">
           {/* ── Category Distribution ── */}
-          {stats && stats.byCategory && stats.byCategory.length > 0 && (
+          {stats?.byCategory && stats.byCategory.length > 0 && (
             <Card className="overflow-hidden">
               <div className="border-border bg-surface-secondary border-b px-6 py-4">
                 <h2 className="text-text-primary flex items-center gap-2 font-serif text-lg font-bold">

@@ -94,7 +94,7 @@ class PriceWebSocket {
       this.ws = new WebSocket(`wss://ws.coincap.io/prices?assets=${assetList}`);
 
       this.ws.onopen = () => {
-        console.log('[PriceWS] Connected to CoinCap');
+        console.info('[PriceWS] Connected to CoinCap');
         this.isConnecting = false;
         this.reconnectAttempts = 0;
       };
@@ -136,7 +136,7 @@ class PriceWebSocket {
       };
 
       this.ws.onclose = () => {
-        console.log('[PriceWS] Connection closed');
+        console.info('[PriceWS] Connection closed');
         this.isConnecting = false;
         this.ws = null;
         this.attemptReconnect();
@@ -157,7 +157,7 @@ class PriceWebSocket {
 
   private attemptReconnect() {
     if (this.reconnectAttempts >= this.maxReconnectAttempts) {
-      console.log('[PriceWS] Max reconnect attempts reached, falling back to polling');
+      console.info('[PriceWS] Max reconnect attempts reached, falling back to polling');
       this.startPolling();
       return;
     }
@@ -165,7 +165,7 @@ class PriceWebSocket {
     this.reconnectAttempts++;
     const delay = this.reconnectDelay * Math.pow(2, this.reconnectAttempts - 1);
 
-    console.log(`[PriceWS] Reconnecting in ${delay}ms (attempt ${this.reconnectAttempts})`);
+    console.info(`[PriceWS] Reconnecting in ${delay}ms (attempt ${this.reconnectAttempts})`);
 
     setTimeout(() => {
       if (this.callbacks.size > 0) {
@@ -179,7 +179,7 @@ class PriceWebSocket {
   private startPolling() {
     if (this.pollingInterval) return;
 
-    console.log('[PriceWS] Starting fallback polling');
+    console.info('[PriceWS] Starting fallback polling');
 
     const poll = async () => {
       try {
@@ -323,7 +323,7 @@ let priceWebSocket: PriceWebSocket | null = null;
  * ```typescript
  * const ws = getPriceWebSocket();
  * const unsubscribe = ws.subscribe(['bitcoin'], prices => {
- *   console.log(prices.bitcoin?.price);
+ *   console.info(prices.bitcoin?.price);
  * });
  * ```
  */
@@ -345,7 +345,7 @@ import { useState, useEffect, useCallback } from 'react';
  *
  * @example
  * const { prices, isConnected } = useLivePrices(['bitcoin', 'ethereum']);
- * console.log(prices.bitcoin?.price);
+ * console.info(prices.bitcoin?.price);
  */
 export function useLivePrices(assetIds: string[]) {
   const [prices, setPrices] = useState<Record<string, PriceUpdate>>({});
