@@ -23,6 +23,8 @@ vi.hoisted(() => {
 // keeps its extensionless `next/server` import out of the node ESM resolver.
 const sdk = vi.hoisted(() => ({ paymentProxy: vi.fn(), withX402: vi.fn() }));
 vi.mock('@x402/next', () => sdk);
+// auth.ts imports api-keys, which reads the KV client at import time; no KV call is made here.
+vi.mock('@vercel/kv', () => ({ kv: {} }));
 
 import { hybridAuthMiddleware, withX402 } from '../auth';
 import { isX402Configured } from '../config';

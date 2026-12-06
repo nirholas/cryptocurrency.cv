@@ -14,7 +14,10 @@
  * Tests to ensure the 5 critical agent fixes stay fixed and don't regress.
  */
 
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
+// api-keys reads the KV client at import time; no KV call is made here.
+vi.mock('@vercel/kv', () => ({ kv: {} }));
+
 import { API_TIERS } from '@/lib/x402/pricing';
 import { API_KEY_TIERS } from '@/lib/api-keys';
 
