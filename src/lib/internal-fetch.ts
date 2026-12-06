@@ -20,6 +20,19 @@
 
 import { INTERNAL_HEADER, internalRequestToken } from '@/middleware/first-party';
 
+/**
+ * Thrown when this server is not listening, so there is nothing to call.
+ * `next build` renders pages without a server of its own; whatever is bound
+ * to the port at that point belongs to someone else and must never receive
+ * the signed first-party token.
+ */
+export class InternalFetchUnavailableError extends Error {
+  constructor(path: string) {
+    super(`internalFetch(${path}) is unavailable while \`next build\` runs: no server of this site is listening`);
+    this.name = 'InternalFetchUnavailableError';
+  }
+}
+
 /** Loopback origin of this server; `next start` and `next dev` both honour PORT. */
 export function internalOrigin(): string {
   return `http://127.0.0.1:${process.env.PORT || 3000}`;
@@ -34,6 +47,9 @@ export async function internalFetch(
   init: RequestInit & { next?: { revalidate?: number | false; tags?: string[] } } = {},
 ): Promise<Response> {
   if (!path.startsWith('/')) throw new Error(`internalFetch expects a path, got ${path}`);
+  if (process.env.NEXT_PHASE === 'phase-production-build') {
+    throw new InternalFetchUnavailableError(path);
+  }
   const headers = new Headers(init.headers);
   headers.set(INTERNAL_HEADER, await internalRequestToken());
   return fetch(`${internalOrigin()}${path}`, { ...init, headers });
