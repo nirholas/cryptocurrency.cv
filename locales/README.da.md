@@ -115,8 +115,8 @@ Alle AI funktioner er **GRATIS** via Groq:
 | Sprog      | Pakke                           |
 | ---------- | ------------------------------- |
 | Python     | `sdk/python/crypto_news.py`        |
-| JavaScript | `npm install @fcn/sdk`          |
-| TypeScript | `npm install @fcn/sdk`          |
+| JavaScript | `npm install @nirholas/crypto-news`          |
+| TypeScript | `npm install @nirholas/crypto-news`          |
 | Go         | `go get github.com/nirholas/cryptocurrency.cv/sdk/go`  |
 | Rust       | `sdk/rust/` (path dep)             |
 

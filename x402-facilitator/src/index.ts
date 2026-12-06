@@ -24,7 +24,7 @@ if (isMain) {
   });
   serve({ fetch: app.fetch, port: env.PORT, hostname: env.HOST }, (address) => {
     logger.info(
-      { port: address.port, host: env.HOST, facilitator: facilitator.address, chains: facilitator.settler.getSupportedChainIds() },
+      { port: address.port, host: address.address, facilitator: facilitator.address, chains: facilitator.settler.getSupportedChainIds() },
       'x402 facilitator listening',
     );
   });

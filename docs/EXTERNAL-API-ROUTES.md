@@ -132,7 +132,7 @@
 | `GET /fapi/v1/premiumIndex` | Mark price and funding rate | `src/app/api/v1/derivatives/route.ts` |
 | `GET /fapi/v1/openInterest` | Open interest for a symbol | `src/app/api/v1/derivatives/route.ts` |
 | `GET /fapi/v1/ticker/price` | Latest futures price | `src/lib/trading/arbitrage.ts` |
-| `GET /fapi/v1/allForceOrders` | Liquidation orders | `src/app/api/liquidations/route.ts` |
+| `WSS /market/ws/!forceOrder@arr` (`fstream.binance.com`) | Liquidation order stream (replaces the retired `GET /fapi/v1/allForceOrders`) | `src/lib/liquidations/binance-stream.ts` |
 | `GET /fapi/v1/fundingRate` | Funding rate history | `src/lib/trading/funding-rates.ts` |
 | `GET /futures/data/openInterestHist` | Historical open interest | `src/app/api/v1/derivatives/route.ts` |
 
@@ -723,6 +723,8 @@
 | `GET /public/time` | Server time | `src/lib/constants.ts` |
 | `GET /public/funding-rate` | Current funding rates | `src/lib/trading/funding-rates.ts` |
 | `GET /market/tickers?instType=SPOT` | Spot tickers | `src/lib/trading/arbitrage.ts` |
+| `GET /public/liquidation-orders?instType=SWAP` | Filled liquidation orders per instrument family | `src/lib/liquidations/okx.ts` |
+| `GET /public/instruments?instType=SWAP` | Contract value, to price liquidations in USD | `src/lib/liquidations/okx.ts` |
 
 ---
 
@@ -772,7 +774,6 @@
 | `GET /futures/openInterest/chart` | OI chart data | `src/lib/apis/coinglass.ts` |
 | `GET /futures/liquidation/chart` | Liquidation chart | `src/lib/apis/coinglass.ts` |
 | `GET /futures/funding/info` | Funding rate info | `src/lib/new-integrations.ts` |
-| `GET /public/v2/liquidation_history` | Historical liquidations | `src/app/api/liquidations/route.ts` |
 
 ---
 

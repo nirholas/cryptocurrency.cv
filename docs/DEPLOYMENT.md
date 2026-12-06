@@ -67,7 +67,7 @@ The `vercel.json` file configures:
 docker compose up -d
 ```
 
-This starts the Next.js app on port `3000` and an optional Redis container on `6379`.
+This builds the app image and starts NGINX on host port `80` in front of two app replicas, a Redis cache and the WebSocket server. The API is at `http://localhost/api/news`. The app's own port `3000` and Redis on `6379` are reachable only inside the Compose network.
 
 ### Manual build
 
@@ -80,8 +80,10 @@ docker run -p 3000:3000 free-crypto-news
 
 ```yaml
 services:
-  app:           # Next.js app — port 3000
-  redis:         # Optional Redis cache — port 6379
+  nginx:         # Load balancer, published on host port 80
+  app:           # Next.js app, port 3000 inside the network (2 replicas)
+  redis:         # Redis cache, port 6379 inside the network
+  websocket:     # WebSocket server, port 8080 inside the network (2 replicas)
 ```
 
 Pass environment variables via `.env` or the `environment:` block in `docker-compose.yml`.
@@ -114,7 +116,10 @@ docker compose -f docker-compose.yml -f docker-compose.observability.yml up -d
 The container exposes a health endpoint at `/api/health`. Docker Compose polls it every 30 s with a 40 s start grace period.
 
 ```bash
-# Check health manually
+# Check health manually (Docker Compose, through NGINX)
+curl http://localhost/api/health
+
+# Manual build started with `docker run -p 3000:3000`
 curl http://localhost:3000/api/health
 ```
 

@@ -1438,7 +1438,7 @@ export const ENDPOINT_METADATA_FULL: Record<string, EndpointMetaExtended> = {
 
   "/api/liquidations": {
     description: "Liquidation data from perpetual futures markets",
-    outputSchemas: {"GET":{"type":"object","properties":{"bySymbol":{},"recentEvents":{},"totals":{},"source":{},"timestamp":{"type":"number"}}}},
+    outputSchemas: {"GET":{"type":"object","properties":{"bySymbol":{},"recentEvents":{"type":"array"},"totals":{},"window":{},"source":{},"timestamp":{"type":"number"}}}},
   },
 
   "/api/macro": {
@@ -2998,7 +2998,7 @@ export const ENDPOINT_METADATA_FULL: Record<string, EndpointMetaExtended> = {
       limit: { type: "number", description: "Maximum number of results to return", default: "20" },
       min_value: { type: "number", description: "Filter by min value", default: "0" },
     },
-    outputSchemas: {"GET":{"type":"object","properties":{"liquidations":{},"summary":{"type":"object"},"period":{"type":"string"},"count":{"type":"number"},"version":{"type":"string"},"duration":{},"error":{},"code":{}}}},
+    outputSchemas: {"GET":{"type":"object","properties":{"liquidations":{},"summary":{"type":"object"},"window":{},"source":{},"count":{"type":"number"},"version":{"type":"string"},"duration":{},"error":{},"code":{}}}},
   },
 
   "/api/v1/market-data": {

@@ -1,7 +1,7 @@
 /**
  * @copyright 2024-2026 nirholas. All rights reserved.
  * @license SPDX-License-Identifier: SEE LICENSE IN LICENSE
- * @see https://github.com/nirholas/free-crypto-news
+ * @see https://github.com/nirholas/cryptocurrency.cv
  *
  * This file is part of free-crypto-news.
  * Unauthorized copying, modification, or distribution is strictly prohibited.
@@ -9,18 +9,69 @@
  */
 
 /**
- * Liquidations Chain — Unit Tests
+ * Liquidations Chain: Unit Tests
  */
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import type { AddressInfo } from 'node:net';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+import { WebSocketServer } from 'ws';
 import { createLiquidationsChain } from '../adapters/derivatives';
+import { binanceLiquidationsAdapter } from '../adapters/derivatives/binance-liquidations.adapter';
+import { stopBinanceLiquidationStream } from '@/lib/liquidations/binance-stream';
 import { registry } from '../registry';
 import '../setup';
 
 const mockFetch = vi.fn();
 vi.stubGlobal('fetch', mockFetch);
 
+let streamServer: WebSocketServer | null = null;
+
+/** Serve `frames` to every client, standing in for the Binance `!forceOrder@arr` stream. */
+async function serveForceOrders(frames: object[]): Promise<void> {
+  const server = new WebSocketServer({ host: '127.0.0.1', port: 0 });
+  server.on('connection', (socket) => {
+    for (const frame of frames) socket.send(JSON.stringify(frame));
+  });
+  await new Promise<void>((resolve) => server.once('listening', () => resolve()));
+  streamServer = server;
+  vi.stubEnv('BINANCE_FUTURES_WS_URL', `ws://127.0.0.1:${(server.address() as AddressInfo).port}`);
+}
+
+function forceOrder(
+  symbol: string,
+  side: 'BUY' | 'SELL',
+  price: string,
+  qty: string,
+  time: number,
+) {
+  return {
+    e: 'forceOrder',
+    E: time + 500,
+    o: {
+      s: symbol,
+      S: side,
+      o: 'LIMIT',
+      f: 'IOC',
+      q: qty,
+      p: price,
+      ap: price,
+      X: 'FILLED',
+      l: qty,
+      z: qty,
+      T: time,
+    },
+  };
+}
+
 beforeEach(() => {
   mockFetch.mockReset();
+});
+
+afterEach(async () => {
+  stopBinanceLiquidationStream();
+  vi.unstubAllEnvs();
+  const server = streamServer;
+  streamServer = null;
+  if (server) await new Promise<void>((resolve) => server.close(() => resolve()));
 });
 
 // =============================================================================
@@ -28,48 +79,15 @@ beforeEach(() => {
 // =============================================================================
 
 describe('Binance Liquidations Adapter', () => {
-  it('fetches and aggregates forced liquidation orders', async () => {
-    // Binance returns force orders per symbol. The adapter iterates over default symbols.
-    // BTCUSDT
-    mockFetch.mockResolvedValueOnce({
-      ok: true,
-      json: async () => [
-        {
-          symbol: 'BTCUSDT',
-          price: '64000',
-          origQty: '0.5',
-          executedQty: '0.5',
-          averagePrice: '64000',
-          status: 'FILLED',
-          timeInForce: 'IOC',
-          type: 'LIMIT',
-          side: 'SELL', // Long liquidated
-          time: 1700000000000,
-        },
-        {
-          symbol: 'BTCUSDT',
-          price: '64500',
-          origQty: '0.3',
-          executedQty: '0.3',
-          averagePrice: '64500',
-          status: 'FILLED',
-          timeInForce: 'IOC',
-          type: 'LIMIT',
-          side: 'BUY', // Short liquidated
-          time: 1700001000000,
-        },
-      ],
-    });
-    // ETHUSDT
-    mockFetch.mockResolvedValueOnce({
-      ok: true,
-      json: async () => [],
-    });
-    // SOLUSDT
-    mockFetch.mockResolvedValueOnce({
-      ok: true,
-      json: async () => [],
-    });
+  it('aggregates forced liquidation orders from the forceOrder stream', async () => {
+    const now = Date.now();
+    await serveForceOrders([
+      forceOrder('BTCUSDT', 'SELL', '64000', '0.5', now - 2000), // Long liquidated
+      forceOrder('BTCUSDT', 'BUY', '64500', '0.3', now - 1000), // Short liquidated
+      forceOrder('PEPEUSDT', 'SELL', '0.00001', '1000000', now - 500), // Not a requested symbol
+    ]);
+
+    expect(await binanceLiquidationsAdapter.healthCheck?.()).toBe(true);
 
     const chain = createLiquidationsChain({
       strategy: 'fallback',
@@ -77,11 +95,12 @@ describe('Binance Liquidations Adapter', () => {
     });
     chain.removeProvider('hyperliquid-liquidations');
 
+    await vi.waitFor(async () => {
+      expect((await binanceLiquidationsAdapter.fetch({})).length).toBeGreaterThan(0);
+    });
     const result = await chain.fetch({});
 
-    expect(result.data).toBeDefined();
-    expect(Array.isArray(result.data)).toBe(true);
-    expect(result.data.length).toBeGreaterThan(0);
+    expect(result.data).toHaveLength(1);
 
     const btc = result.data[0];
     expect(btc.symbol).toBe('BTC');
@@ -90,7 +109,20 @@ describe('Binance Liquidations Adapter', () => {
     expect(btc.count24h).toBe(2);
     expect(btc.largestSingleUsd).toBe(64000 * 0.5);
     expect(result.lineage.provider).toBe('binance-liquidations');
+    // The retired REST endpoint (GET /fapi/v1/allForceOrders) must not be polled.
+    expect(mockFetch).not.toHaveBeenCalled();
   });
+
+  it('reports unhealthy when the stream cannot be reached', async () => {
+    const closed = new WebSocketServer({ host: '127.0.0.1', port: 0 });
+    await new Promise<void>((resolve) => closed.once('listening', () => resolve()));
+    const { port } = closed.address() as AddressInfo;
+    await new Promise<void>((resolve) => closed.close(() => resolve()));
+    vi.stubEnv('BINANCE_FUTURES_WS_URL', `ws://127.0.0.1:${port}`);
+    vi.spyOn(console, 'error').mockImplementation(() => undefined);
+
+    expect(await binanceLiquidationsAdapter.healthCheck?.()).toBe(false);
+  }, 10_000);
 });
 
 // =============================================================================
@@ -113,9 +145,8 @@ describe('Liquidations Registry', () => {
 
 describe('Liquidations Chain Fallback', () => {
   it('falls back to Hyperliquid when Binance fails', async () => {
-    // Binance adapter throws on the first fetch call (BTCUSDT),
-    // so only one rejection is consumed before fallback kicks in.
-    mockFetch.mockRejectedValueOnce(new Error('Binance down'));
+    // The Binance stream has delivered nothing, so its adapter throws and the chain moves on.
+    await serveForceOrders([]);
 
     // Hyperliquid succeeds (metaAndAssetCtxs)
     mockFetch.mockResolvedValueOnce({

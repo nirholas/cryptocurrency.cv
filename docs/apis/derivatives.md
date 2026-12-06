@@ -37,6 +37,8 @@
 | `GET /public/time` | Server time | `src/lib/constants.ts` |
 | `GET /public/funding-rate` | Current funding rates | `src/lib/trading/funding-rates.ts` |
 | `GET /market/tickers?instType=SPOT` | Spot tickers | `src/lib/trading/arbitrage.ts` |
+| `GET /public/liquidation-orders?instType=SWAP` | Filled liquidation orders per instrument family | `src/lib/liquidations/okx.ts` |
+| `GET /public/instruments?instType=SWAP` | Contract value, to price liquidations in USD | `src/lib/liquidations/okx.ts` |
 
 ---
 
@@ -89,7 +91,6 @@
 | `GET /futures/openInterest/chart` | OI chart data | `src/lib/apis/coinglass.ts` |
 | `GET /futures/liquidation/chart` | Liquidation chart | `src/lib/apis/coinglass.ts` |
 | `GET /futures/funding/info` | Funding rate info | `src/lib/new-integrations.ts` |
-| `GET /public/v2/liquidation_history` | Historical liquidations | `src/app/api/liquidations/route.ts` |
 
 ---
 
