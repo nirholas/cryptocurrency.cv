@@ -234,7 +234,7 @@
     "drizzle-kit": "^0.31.11",
     "eslint": "^10.16.0",
     "eslint-plugin-jsx-a11y": "^6.10.2",
-    "ioredis-mock": "^8.13.1",
+    "ioredis-mock": "^9.0.0",
     "jsdom": "^31.0.1",
     "lighthouse": "^13.7.0",
     "pa11y": "^10.0.0",
