@@ -10,7 +10,8 @@
  * Wraps the OpenNext worker that `bun run cf:build` writes to `.open-next/`:
  * requests go straight to it, Cron Triggers run the `vercel.json` cron routes
  * through it (see `./cron`), and the Durable Object classes the bindings in
- * `wrangler.jsonc` name are exported from here: OpenNext's cache objects.
+ * `wrangler.jsonc` name are exported from here: OpenNext's cache objects and the
+ * liquidation stream collector (`./liquidation-stream`).
  *
  * @module cloudflare/worker
  */
@@ -20,6 +21,8 @@ import openNextWorker from '../.open-next/worker.js';
 import vercelConfig from '../vercel.json';
 
 import { runCron, type CronEnv, type CronJob } from './cron';
+
+export { LiquidationStreamCollector } from './liquidation-stream';
 
 // @ts-ignore: exists only after `bun run cf:build` (wrangler bundles it), so it may or may not resolve here
 export { BucketCachePurge, DOQueueHandler, DOShardedTagCache } from '../.open-next/worker.js';

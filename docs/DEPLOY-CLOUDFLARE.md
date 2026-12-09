@@ -30,6 +30,7 @@ repository root to the staging output.
 | `safeFetch` pins every connection through an undici dispatcher that refuses private addresses | The `global_fetch_strictly_public` compatibility flag refuses them at connect time for every outbound fetch. The up-front DNS and redirect checks are the same code on both. | `src/lib/safe-fetch-dispatcher(.workers).ts` |
 | Article HTML is sanitized with DOMPurify on jsdom | sanitize-html with the same tag and attribute allowlist. A test runs the same XSS vectors through both and checks they extract identical text. | `src/lib/article-html(.workers).ts`, `src/lib/article-html-policy.ts` |
 | OpenTelemetry NodeSDK exports traces and metrics to `OTEL_EXPORTER_OTLP_ENDPOINT` | Workers Observability records every request (enabled in `wrangler.jsonc`). To ship traces to the same collector, add it as an OTLP destination in the dashboard (Workers & Pages, Observability, Destinations). | `src/lib/telemetry-sdk(.workers).ts` |
+| The exchange liquidation WebSocket stays open in the server process | A Worker isolate cannot hold a socket between requests, so a Durable Object holds it, persists events to its SQLite storage every 30 seconds and survives restarts without losing the buffer. It is created in the EU jurisdiction, because the exchange refuses connections from US addresses. Routes read it over RPC. | `cloudflare/liquidation-stream.ts`, `src/lib/liquidations/binance-feed(.workers).ts` |
 | `vercel.json` crons (Vercel) or Cloud Scheduler (GCP) | Cron Triggers with the same expressions. `cloudflare/worker.ts` calls each due route with `Authorization: Bearer $CRON_SECRET`. A test keeps `wrangler.jsonc` in step with `vercel.json`. | `cloudflare/cron.ts` |
 | Docs, blog posts and `llms.txt` read with `node:fs` | The same files are attached to the Worker as text modules, which workerd exposes under `/bundle`, the Worker's `process.cwd()`. The existing `fs` code reads them unchanged. | `scripts/cloudflare/build.mjs` |
 | ISR and the fetch cache on local disk or Vercel's cache | R2 for entries, fronted by the Cache API. Durable Objects deduplicate revalidation and hold `revalidateTag` state. | `open-next.config.ts` |
@@ -100,6 +101,10 @@ curl -X POST "http://localhost:8787/cdn-cgi/local/explorer/api/local/scheduled?w
 
 The Worker logs `[cron] * * * * * /api/cron/warm -> 200 in ...ms` for each route.
 
+Local workerd has no Durable Object jurisdictions, so in `cf:preview` the
+liquidation collector runs without the EU restriction and connects from your own
+network. Deployed Workers always place it in the EU.
+
 ## Custom domain
 
 In the dashboard, open the `cryptocurrency-cv` Worker, then Settings, Domains &
@@ -110,6 +115,8 @@ rolled back by DNS alone.
 
 ## Running costs to expect
 
+- The liquidation Durable Object stays resident (its alarm fires every 30
+  seconds), which is one object's duration charge for the whole month.
 - Every minute the warm cron makes five requests to the site, which count as
   Worker requests.
 - R2 storage holds the prerendered pages (about 34 MB per build).

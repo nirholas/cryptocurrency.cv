@@ -136,7 +136,7 @@ The `nginx.conf` file provides a production-ready reverse proxy configuration:
 
 ## Cloudflare Workers
 
-The whole site runs on Workers through OpenNext, including the API, crons (as Cron Triggers) and ISR (R2 and Durable Objects). `wrangler.jsonc` and `open-next.config.ts` hold the configuration; other targets ignore both.
+The whole site runs on Workers through OpenNext, including the API, crons (as Cron Triggers), ISR (R2 and Durable Objects) and the liquidation stream (in a Durable Object). `wrangler.jsonc` and `open-next.config.ts` hold the configuration; other targets ignore both.
 
 ```bash
 bunx wrangler login

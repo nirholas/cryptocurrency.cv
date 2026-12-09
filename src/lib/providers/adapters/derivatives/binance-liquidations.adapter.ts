@@ -15,14 +15,15 @@
  * (`wss://fstream.binance.com/market/ws/!forceOrder@arr`, no API key). Binance retired
  * the REST endpoint `GET /fapi/v1/allForceOrders`, so the stream is the only public source.
  *
- * The events come from the in-process collector in `@/lib/liquidations/binance-stream`.
- * The `*24h` fields cover what that collector has seen: at most the last 24 hours, and
- * less on a process that started more recently.
+ * The events come from the collector behind `@/lib/liquidations/binance-feed`: the
+ * server process on Node.js hosts, a Durable Object on Cloudflare Workers. The `*24h`
+ * fields cover what that collector has seen: at most the last 24 hours, and less on a
+ * collector that started more recently.
  *
  * @module providers/adapters/derivatives/binance-liquidations
  */
 
-import { getBinanceLiquidationStream } from '@/lib/liquidations/binance-stream';
+import { readBinanceLiquidations, waitForBinanceConnection } from '@/lib/liquidations/binance-feed';
 
 import type { DataProvider, FetchParams, RateLimitConfig } from '../../types';
 import type { LiquidationSummary } from './types';
@@ -50,7 +51,7 @@ export const binanceLiquidationsAdapter: DataProvider<LiquidationSummary[]> = {
         symbol.toUpperCase().replace(QUOTE_ASSETS, ''),
       ),
     );
-    const events = getBinanceLiquidationStream().getEvents();
+    const { events } = await readBinanceLiquidations();
 
     if (events.length === 0) {
       throw new Error('Binance liquidation stream has not delivered any events yet');
@@ -90,12 +91,7 @@ export const binanceLiquidationsAdapter: DataProvider<LiquidationSummary[]> = {
   },
 
   async healthCheck(): Promise<boolean> {
-    const stream = getBinanceLiquidationStream();
-    const deadline = Date.now() + HEALTH_CHECK_WAIT_MS;
-    while (!stream.getStatus().connected && Date.now() < deadline) {
-      await new Promise((resolve) => setTimeout(resolve, 100));
-    }
-    return stream.getStatus().connected;
+    return waitForBinanceConnection(HEALTH_CHECK_WAIT_MS);
   },
 
   validate(data: LiquidationSummary[]): boolean {

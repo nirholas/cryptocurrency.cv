@@ -19,7 +19,7 @@
  * @module liquidations/snapshot
  */
 
-import { getBinanceLiquidationStream } from './binance-stream';
+import { readBinanceLiquidations } from './binance-feed';
 import {
   summarizeBySymbol,
   type LiquidationEvent,
@@ -44,7 +44,12 @@ export interface LiquidationSnapshot {
 }
 
 export async function getLiquidationSnapshot(): Promise<LiquidationSnapshot> {
-  const binance = getBinanceLiquidationStream().getEvents();
+  let binance: LiquidationEvent[] = [];
+  try {
+    binance = (await readBinanceLiquidations()).events;
+  } catch (error) {
+    console.error('[liquidations] Binance feed read failed:', error);
+  }
 
   let okx: LiquidationEvent[] = [];
   try {

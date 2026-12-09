@@ -26,6 +26,7 @@ describe('Workers module overrides', () => {
     expect(relative).toEqual(
       expect.arrayContaining([
         'lib/article-html.workers.ts',
+        'lib/liquidations/binance-feed.workers.ts',
         'lib/safe-fetch-dispatcher.workers.ts',
         'lib/telemetry-sdk.workers.ts',
       ]),

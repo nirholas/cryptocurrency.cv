@@ -62,13 +62,20 @@
       // Deduplicates background revalidation of stale ISR pages.
       { "name": "NEXT_CACHE_DO_QUEUE", "class_name": "DOQueueHandler" },
       // revalidateTag / revalidatePath state, sharded across objects.
-      { "name": "NEXT_TAG_CACHE_DO_SHARDED", "class_name": "DOShardedTagCache" }
+      { "name": "NEXT_TAG_CACHE_DO_SHARDED", "class_name": "DOShardedTagCache" },
+      // Holds the exchange liquidation WebSocket that Node hosts keep in-process
+      // (cloudflare/liquidation-stream.ts); created in the EU jurisdiction.
+      { "name": "LIQUIDATION_STREAM", "class_name": "LiquidationStreamCollector" }
     ]
   },
   "migrations": [
     {
       "tag": "v1",
       "new_sqlite_classes": ["DOQueueHandler", "DOShardedTagCache"]
+    },
+    {
+      "tag": "v2",
+      "new_sqlite_classes": ["LiquidationStreamCollector"]
     }
   ],
 
