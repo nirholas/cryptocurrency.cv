@@ -272,6 +272,14 @@ gcloud builds submit --config cloudbuild.yaml
 
 Step-by-step, including Artifact Registry, secrets and a custom domain: [docs/DEPLOY-GCP.md](docs/DEPLOY-GCP.md).
 
+**Cloudflare Workers**
+
+```bash
+bun run cf:build && bun run cf:deploy
+```
+
+One-time setup (R2 bucket, secrets, custom domain): [docs/DEPLOY-CLOUDFLARE.md](docs/DEPLOY-CLOUDFLARE.md).
+
 **Vercel**
 
 [![Deploy with Vercel](https://vercel.com/button)](https://vercel.com/new/clone?repository-url=https%3A%2F%2Fgithub.com%2Fnirholas%2Fcryptocurrency.cv)

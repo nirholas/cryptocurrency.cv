@@ -35,3 +35,8 @@ playwright-report/
 .next/
 node_modules/
 
+
+# Cloudflare Workers build output (bun run cf:build)
+.cf-build/
+.open-next
+.wrangler/

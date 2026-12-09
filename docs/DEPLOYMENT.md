@@ -1,6 +1,6 @@
 # Deployment
 
-Free Crypto News supports multiple deployment targets: **Vercel** (recommended), **Docker / self-hosted**, **Railway**, and **manual builds**.
+Free Crypto News supports multiple deployment targets: **Vercel** (recommended), **Google Cloud Run**, **Cloudflare Workers**, **Docker / self-hosted**, **Railway**, and **manual builds**. Every target builds from the same commit with no code changes.
 
 ---
 
@@ -134,6 +134,21 @@ The `nginx.conf` file provides a production-ready reverse proxy configuration:
 
 ---
 
+## Cloudflare Workers
+
+The whole site runs on Workers through OpenNext, including the API, crons (as Cron Triggers) and ISR (R2 and Durable Objects). `wrangler.jsonc` and `open-next.config.ts` hold the configuration; other targets ignore both.
+
+```bash
+bunx wrangler login
+bunx wrangler r2 bucket create cryptocurrency-cv-opennext-cache
+bunx wrangler secret put CRON_SECRET
+bun run cf:build && bun run cf:deploy
+```
+
+Needs the Workers Paid plan. Secrets, local preview, custom domains and how each Node-only dependency is handled: [DEPLOY-CLOUDFLARE.md](DEPLOY-CLOUDFLARE.md).
+
+---
+
 ## Railway
 
 `railway.json` is pre-configured for Railway deployments using Nixpacks:
@@ -159,7 +174,7 @@ The `nginx.conf` file provides a production-ready reverse proxy configuration:
 
 ## WebSocket server
 
-The real-time feed (`ws-server.js`) runs as a separate process alongside the Next.js app. On Railway it is the primary start command. On Vercel, Server-Sent Events (SSE) routes replace WebSockets.
+The real-time feed (`ws-server.js`) runs as a separate process alongside the Next.js app. On Railway it is the primary start command. On Vercel and Cloudflare Workers, Server-Sent Events (SSE) routes replace WebSockets.
 
 ```bash
 # Start WebSocket server manually

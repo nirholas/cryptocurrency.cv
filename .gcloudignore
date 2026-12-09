@@ -40,3 +40,8 @@ node_modules/
 /alfred/
 /chatgpt/
 /README.*.md
+
+# Cloudflare Workers build output (bun run cf:build)
+/.cf-build/
+/.open-next
+/.wrangler/

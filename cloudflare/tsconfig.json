@@ -1,0 +1,12 @@
+{
+  // Type-checks the Workers entry point and Durable Objects: tsc -p cloudflare
+  // (the app's tsconfig covers src/ only). Runtime types come from
+  // ./cloudflare-workers.d.ts; see the note there.
+  "extends": "../tsconfig.json",
+  "compilerOptions": {
+    "incremental": false,
+    "types": ["node", "vitest/globals"]
+  },
+  "include": ["./*.ts", "./*.d.ts"],
+  "exclude": []
+}

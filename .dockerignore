@@ -38,3 +38,8 @@ storybook-static
 playwright-report
 test-results
 README.*.md
+
+# Cloudflare Workers build output (bun run cf:build)
+.cf-build/
+.open-next
+.wrangler/

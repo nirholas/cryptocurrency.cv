@@ -9,8 +9,8 @@
  */
 
 import { NextResponse } from 'next/server';
-import DOMPurify from 'isomorphic-dompurify';
 import { aiComplete, getAIConfigOrNull } from '@/lib/ai-provider';
+import { sanitizeArticleHtml } from '@/lib/article-html';
 import { safeFetch, UnsafeUrlError } from '@/lib/safe-fetch';
 
 const MAX_RESPONSE_BYTES = 5 * 1024 * 1024; // 5 MB
@@ -77,11 +77,8 @@ async function fetchArticleContent(url: string): Promise<string> {
     const articleMatch = html.match(/<(article|main)[^>]*>([\s\S]*?)<\/\1>/i);
     const rawSection = articleMatch?.[2] ?? html;
 
-    // Sanitize HTML with DOMPurify – only allow safe formatting tags
-    const cleanHtml = DOMPurify.sanitize(rawSection, {
-      ALLOWED_TAGS: ['p', 'br', 'b', 'i', 'em', 'strong', 'a', 'ul', 'ol', 'li', 'h1', 'h2', 'h3'],
-      ALLOWED_ATTR: ['href'],
-    });
+    // Sanitize HTML: only safe formatting tags survive
+    const cleanHtml = sanitizeArticleHtml(rawSection);
 
     // Strip remaining tags to get plain text for downstream analysis
     const content = cleanHtml

@@ -8,6 +8,10 @@
     "dev": "next dev",
     "build": "NODE_OPTIONS='--max-old-space-size=8192' CI=true next build",
     "start": "next start",
+    "cf:build": "node scripts/cloudflare/build.mjs",
+    "cf:preview": "opennextjs-cloudflare preview",
+    "cf:deploy": "opennextjs-cloudflare deploy",
+    "cf:upload": "opennextjs-cloudflare upload",
     "lint": "eslint --config eslint.config.mjs src/",
     "format": "prettier --write \"src/**/*.{ts,tsx,css}\"",
     "format:check": "prettier --check \"src/**/*.{ts,tsx,css}\"",
@@ -207,6 +211,7 @@
     "@axe-core/playwright": "^4.14.1",
     "@eslint/eslintrc": "^3.3.7",
     "@next/bundle-analyzer": "^16.5.0",
+    "@opennextjs/cloudflare": "^1.20.20",
     "@playwright/test": "^1.65.2",
     "@secretlint/secretlint-rule-preset-recommend": "^13.0.7",
     "@storybook/addon-a11y": "^10.6.9",
@@ -248,7 +253,8 @@
     "tailwindcss": "^4.3.5",
     "typescript": "^6.0.3",
     "vite": "^8.4.1",
-    "vitest": "^5.1.2"
+    "vitest": "^5.1.2",
+    "wrangler": "^4.172.1"
   },
   "pnpm": {
     "overrides": {

@@ -270,6 +270,7 @@ nav:
     - Self-Hosting: DEPLOYMENT.md
     - Self-Hosting Reference: reference/self-hosting.md
     - Google Cloud Run: DEPLOY-GCP.md
+    - Cloudflare Workers: DEPLOY-CLOUDFLARE.md
     - Upstream Provider Keys: API-KEY-SIGNUP.md
     - Architecture: ARCHITECTURE.md
     - Architecture Reference: reference/architecture.md

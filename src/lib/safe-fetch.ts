@@ -14,17 +14,20 @@
  * either. `safeFetch` resolves every address a hostname maps to, refuses the
  * request if any of them is private, and re-checks each redirect hop itself.
  *
- * Every connection goes through an undici dispatcher whose `lookup` applies the
- * same check to the addresses the socket is about to use. A resolver that
- * answers public to the up-front check and private a moment later (DNS
- * rebinding) is refused at connect time, before any byte is sent.
+ * Every connection is also pinned at connect time, so a resolver that answers
+ * public to the up-front check and private a moment later (DNS rebinding) is
+ * refused before any byte is sent. On Node.js that is an undici dispatcher
+ * whose `lookup` applies the same check to the addresses the socket is about
+ * to use; on Cloudflare Workers it is the runtime's
+ * `global_fetch_strictly_public` flag (see `./safe-fetch-dispatcher`).
  *
  * @module lib/safe-fetch
  */
 
 import { lookup } from 'node:dns/promises';
 import { isIP, type LookupFunction } from 'node:net';
-import { Agent } from 'undici';
+
+import { createPinnedDispatcher } from './safe-fetch-dispatcher';
 
 /** Thrown when a URL, or a redirect it leads to, targets a non-public address. */
 export class UnsafeUrlError extends Error {
@@ -194,7 +197,13 @@ export function publicOnlyLookup(
     .catch((err: NodeJS.ErrnoException) => fail(callback, err));
 }
 
-const pinnedDispatcher = new Agent({ connect: { lookup: publicOnlyLookup } });
+let pinnedDispatcher: ReturnType<typeof createPinnedDispatcher> | null = null;
+
+/** The connect-time guard every {@link safeFetch} request goes through, created on first use. */
+function getPinnedDispatcher(): ReturnType<typeof createPinnedDispatcher> {
+  pinnedDispatcher ??= createPinnedDispatcher(publicOnlyLookup as LookupFunction);
+  return pinnedDispatcher;
+}
 
 export interface SafeFetchInit extends RequestInit {
   /** Redirect hops to follow before failing. Defaults to 5. */
@@ -227,7 +236,7 @@ export async function safeFetch(input: string | URL, init: SafeFetchInit = {}): 
       body,
       headers,
       redirect: 'manual',
-      dispatcher: pinnedDispatcher,
+      dispatcher: getPinnedDispatcher(),
     } as RequestInit);
     const location = response.headers.get('location');
     if (redirect === 'manual' || !REDIRECT_STATUSES.has(response.status) || !location) return response;

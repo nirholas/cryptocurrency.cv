@@ -1,0 +1,90 @@
+{
+  // Cloudflare Workers deployment of cryptocurrency.cv (OpenNext).
+  // Build with `bun run cf:build`, preview with `bun run cf:preview`, ship with
+  // `bun run cf:deploy`. Setup, secrets and the one-time resources this file
+  // names are in docs/DEPLOY-CLOUDFLARE.md.
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "cryptocurrency-cv",
+  "main": "cloudflare/worker.ts",
+  "compatibility_date": "2026-12-01",
+  "compatibility_flags": [
+    "nodejs_compat",
+    // Every outbound fetch refuses private and reserved addresses at connect
+    // time: the Workers counterpart of safe-fetch's pinned undici dispatcher.
+    "global_fetch_strictly_public"
+  ],
+
+  // Plain-text settings, also passed to `next build` by cf:build (Next inlines
+  // NEXT_PUBLIC_* at build time). The warm cron fetches its routes from this
+  // host: unlike a container there is no localhost to fall back to. Secrets go
+  // through `wrangler secret put`, never here.
+  "vars": {
+    "NEXT_PUBLIC_APP_URL": "https://cryptocurrency.cv"
+  },
+
+  "assets": {
+    "directory": ".open-next/assets",
+    "binding": "ASSETS"
+  },
+
+  // Files route handlers read with node:fs at runtime (docs, blog posts,
+  // llms.txt, package.json). cf:build collects them into .open-next/fs and they
+  // are attached as text modules, which workerd exposes under /bundle, the
+  // process.cwd() of the Worker, so the existing fs code reads them unchanged.
+  "base_dir": ".open-next/fs",
+  "find_additional_modules": true,
+  "rules": [
+    {
+      "type": "Text",
+      "globs": ["**/*.md", "**/*.mdx", "**/*.yml", "**/*.yaml", "**/*.txt", "package.json"],
+      "fallthrough": true
+    }
+  ],
+
+  "services": [
+    {
+      // Lets the incremental cache revalidate pages through the Worker itself.
+      "binding": "WORKER_SELF_REFERENCE",
+      "service": "cryptocurrency-cv"
+    }
+  ],
+
+  "r2_buckets": [
+    {
+      // ISR / fetch cache. Create once: wrangler r2 bucket create cryptocurrency-cv-opennext-cache
+      "binding": "NEXT_INC_CACHE_R2_BUCKET",
+      "bucket_name": "cryptocurrency-cv-opennext-cache"
+    }
+  ],
+
+  "durable_objects": {
+    "bindings": [
+      // Deduplicates background revalidation of stale ISR pages.
+      { "name": "NEXT_CACHE_DO_QUEUE", "class_name": "DOQueueHandler" },
+      // revalidateTag / revalidatePath state, sharded across objects.
+      { "name": "NEXT_TAG_CACHE_DO_SHARDED", "class_name": "DOShardedTagCache" }
+    ]
+  },
+  "migrations": [
+    {
+      "tag": "v1",
+      "new_sqlite_classes": ["DOQueueHandler", "DOShardedTagCache"]
+    }
+  ],
+
+  "images": {
+    // next/image optimization through Cloudflare Images.
+    "binding": "IMAGES"
+  },
+
+  // Same expressions as the "crons" array in vercel.json (a test keeps them
+  // equal); cloudflare/worker.ts maps each one back to its route.
+  "triggers": {
+    "crons": ["* * * * *", "0 * * * *", "15 3 * * *"]
+  },
+
+  "observability": {
+    "enabled": true,
+    "head_sampling_rate": 1
+  }
+}

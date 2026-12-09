@@ -183,55 +183,19 @@ export async function initTelemetry(): Promise<void> {
   if (!otlpEndpoint && !gcpProject) return;
 
   try {
-    // Dynamic imports to avoid bundling OTel in Edge/client builds
-    const { NodeSDK } = await import('@opentelemetry/sdk-node');
-
-    const resourcesModule = (await import('@opentelemetry/resources')) as any;
-
-    const Resource =
-      (resourcesModule as any).Resource ?? (resourcesModule as any).default?.Resource;
-    const { ATTR_SERVICE_NAME, ATTR_SERVICE_VERSION } =
-      await import('@opentelemetry/semantic-conventions');
-    const { OTLPTraceExporter } = await import('@opentelemetry/exporter-trace-otlp-http');
-    const { OTLPMetricExporter } = await import('@opentelemetry/exporter-metrics-otlp-http');
-    const { PeriodicExportingMetricReader } = await import('@opentelemetry/sdk-metrics');
-    const otelApi = await import('@opentelemetry/api');
-
-    const resource = new Resource({
-      [ATTR_SERVICE_NAME]: process.env.OTEL_SERVICE_NAME || 'free-crypto-news',
-      [ATTR_SERVICE_VERSION]: process.env.npm_package_version || '2.0.0',
-      'deployment.environment': process.env.NODE_ENV || 'development',
-    }) as any;
-
-    const traceExporter = new OTLPTraceExporter({
-      url: otlpEndpoint ? `${otlpEndpoint}/v1/traces` : undefined,
+    // Loaded on demand so the SDK stays out of Edge, client and Workers bundles
+    const { startTelemetrySdk } = await import('./telemetry-sdk');
+    const sdk = await startTelemetrySdk({
+      otlpEndpoint,
       headers: parseHeaders(process.env.OTEL_EXPORTER_OTLP_HEADERS),
     });
-
-    const metricExporter = new OTLPMetricExporter({
-      url: otlpEndpoint ? `${otlpEndpoint}/v1/metrics` : undefined,
-      headers: parseHeaders(process.env.OTEL_EXPORTER_OTLP_HEADERS),
-    });
-
-    const sdk = new NodeSDK({
-      resource,
-      traceExporter,
-      metricReaders: [
-        new PeriodicExportingMetricReader({
-          exporter: metricExporter,
-          exportIntervalMillis: 30_000,
-        }),
-      ],
-    });
-
-    sdk.start();
+    if (!sdk) return;
 
     // Wire up our tracer
-    _tracer = otelApi.trace.getTracer('free-crypto-news', '2.0.0');
+    _tracer = sdk.tracer;
+    const meter = sdk.meter;
 
     // Wire up our metrics
-    const meter = otelApi.metrics.getMeter('free-crypto-news', '2.0.0');
-
     metrics.apiRequests = meter.createCounter('api.requests', {
       description: 'Total API requests',
       unit: '1',
@@ -278,13 +242,11 @@ export async function initTelemetry(): Promise<void> {
       unit: '1',
     });
 
-    console.info('[OTel] Initialized — traces → %s, metrics every 30s', otlpEndpoint || 'GCP');
+    console.info('[OTel] Initialized — traces → %s, metrics every 30s', sdk.destination);
 
     // Graceful shutdown (guarded for Edge Runtime compatibility)
     if (typeof process !== 'undefined' && typeof process.on === 'function') {
-      const shutdown = async () => {
-        await sdk.shutdown();
-      };
+      const shutdown = () => sdk.shutdown();
       process.on('SIGTERM', shutdown);
       process.on('SIGINT', shutdown);
     }

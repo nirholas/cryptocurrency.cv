@@ -108,3 +108,11 @@ gcloud-*.json
 
 # Misc generated / personal files
 vercel-logs.json
+
+# Cloudflare Workers build (bun run cf:build): staging copy, OpenNext output, wrangler state
+.cf-build/
+# .open-next is a symlink into .cf-build, so no trailing slash
+/.open-next
+.wrangler/
+# Local Worker secrets for cf:preview (wrangler reads them like .env)
+.dev.vars*
