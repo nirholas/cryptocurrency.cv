@@ -24,10 +24,15 @@ import { type NextRequest, NextResponse } from 'next/server';
 
 export const runtime = 'nodejs';
 
+/** `https://host` from a full URL or a bare host (VERCEL_URL is a bare host), without a trailing slash. */
+function origin(value: string): string {
+  return (/^https?:\/\//.test(value) ? value : `https://${value}`).replace(/\/+$/, '');
+}
+
 const BASE = process.env.NEXT_PUBLIC_APP_URL
-  ? `https://${process.env.NEXT_PUBLIC_APP_URL}`
+  ? origin(process.env.NEXT_PUBLIC_APP_URL)
   : process.env.VERCEL_URL
-    ? `https://${process.env.VERCEL_URL}`
+    ? origin(process.env.VERCEL_URL)
     : 'http://localhost:3000';
 
 // Routes to warm, ordered by traffic volume & cold-start impact
