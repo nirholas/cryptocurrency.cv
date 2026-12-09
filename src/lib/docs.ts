@@ -148,6 +148,26 @@ async function resolveSlug(slug: string): Promise<string | null> {
 // Navigation, parsed out of mkdocs.yml
 // ---------------------------------------------------------------------------
 
+// The docs tree ships inside the build (see the Dockerfile) and never changes
+// while a process runs, so everything derived from it is computed once per
+// process. Every docs page is generated for each SSG locale and asks for the
+// nav, the search index and its own page, so recomputing them per request
+// multiplied the build's markdown work by the locale count.
+
+/** Memoise an async build per process, forgetting it on rejection so a retry can succeed. */
+function memo<T>(build: () => Promise<T>): () => Promise<T> {
+  let cached: Promise<T> | null = null;
+  return () => {
+    if (!cached) {
+      cached = build();
+      cached.catch(() => {
+        cached = null;
+      });
+    }
+    return cached;
+  };
+}
+
 /**
  * Read the `nav:` block from mkdocs.yml.
  *
@@ -156,7 +176,9 @@ async function resolveSlug(slug: string): Promise<string | null> {
  * YAML dependency for one block. Entries whose file is missing from disk are
  * dropped, so a stale nav line can never render a link to a 404.
  */
-export async function getDocsNav(): Promise<DocsNavSection[]> {
+export const getDocsNav = memo(buildDocsNav);
+
+async function buildDocsNav(): Promise<DocsNavSection[]> {
   const [raw, existing, slugMap] = await Promise.all([
     readFile(MKDOCS_CONFIG, 'utf8').catch(() => ''),
     listDocFiles(),
@@ -374,10 +396,8 @@ function toPlainText(markdown: string): string {
     .trim();
 }
 
-/** Read a doc's raw source, or null when the slug matches no file. */
-async function readDoc(slug: string): Promise<{ file: string; raw: string } | null> {
-  const file = await resolveSlug(slug);
-  if (!file) return null;
+/** Read a doc's raw source, or null when the file cannot be read. */
+async function readDoc(file: string): Promise<{ file: string; raw: string } | null> {
   const full = path.join(DOCS_DIR, file);
   // Guard against traversal out of docs/ via a crafted slug.
   if (!full.startsWith(DOCS_DIR)) return null;
@@ -391,7 +411,29 @@ async function readDoc(slug: string): Promise<{ file: string; raw: string } | nu
  * Returns null for an unknown slug so the route can call notFound().
  */
 export async function getDoc(slug: string): Promise<DocPage | null> {
-  const found = await readDoc(slug);
+  const file = await resolveSlug(slug);
+  if (!file) return null;
+
+  let page = renderedDocs.get(file);
+  if (!page) {
+    page = renderDoc(file);
+    renderedDocs.set(file, page);
+    // Only successful renders stay cached; a read failure or a throw is retried.
+    page.then(
+      (doc) => {
+        if (!doc) renderedDocs.delete(file);
+      },
+      () => renderedDocs.delete(file),
+    );
+  }
+  return page;
+}
+
+/** Rendered pages keyed by source file, bounded by the size of the docs tree. */
+const renderedDocs = new Map<string, Promise<DocPage | null>>();
+
+async function renderDoc(docFile: string): Promise<DocPage | null> {
+  const found = await readDoc(docFile);
   if (!found) return null;
 
   const { file, raw } = found;
@@ -472,7 +514,9 @@ export async function getDoc(slug: string): Promise<DocPage | null> {
  * index is a few hundred KB, small enough to ship once and search instantly in
  * the browser without standing up a search service.
  */
-export async function getDocsSearchIndex(): Promise<DocsSearchEntry[]> {
+export const getDocsSearchIndex = memo(buildDocsSearchIndex);
+
+async function buildDocsSearchIndex(): Promise<DocsSearchEntry[]> {
   const nav = await getDocsNav();
   const entries: DocsSearchEntry[] = [];
 
