@@ -1,7 +1,7 @@
-# cryptocurrency.cv (Free Crypto News) — AI Agent Integration Guide
+# cryptocurrency.cv (Free Crypto News) - AI Agent Integration Guide
 
-> Free, real-time cryptocurrency news API aggregating 200+ sources. No API key required.
-> REST JSON, RSS/Atom, WebSocket, GraphQL, AI analysis, MCP server, ChatGPT plugin.
+> Free, real-time cryptocurrency news API aggregating 300+ sources. The anonymous tier needs no API key (fair-use rate limits, see Rate Limits).
+> REST JSON, RSS/Atom, WebSocket, AI analysis, MCP server, ChatGPT plugin.
 > Source-available (all rights reserved); the hosted API at https://cryptocurrency.cv is free to use. See LICENSE for the code terms. https://cryptocurrency.cv
 
 ---
@@ -41,7 +41,7 @@ curl "https://cryptocurrency.cv/api/sentiment?asset=BTC"
 
 ## MCP Server (Model Context Protocol)
 
-Two ways to use the MCP server (40+ tools, full list in [mcp/README.md](mcp/README.md)):
+Two ways to use the MCP server (47 tools on the hosted endpoint, 59 in the local stdio server; the local list is in [mcp/README.md](mcp/README.md)):
 
 **Hosted, zero install.** A Streamable-HTTP endpoint runs at `https://cryptocurrency.cv/api/mcp`. Any client that speaks Streamable HTTP (Claude Desktop, Claude Code, Cursor, and others) can use it:
 
@@ -72,15 +72,15 @@ claude mcp add --transport http crypto-news https://cryptocurrency.cv/api/mcp
 }
 ```
 
-From a checkout instead: `git clone https://github.com/nirholas/cryptocurrency.cv.git && cd cryptocurrency.cv/mcp && npm install && node index.js`.
+From a checkout instead: `git clone https://github.com/nirholas/cryptocurrency.cv.git && cd cryptocurrency.cv/mcp && npm install && npm run build && node dist/index.js`.
 
 ------|-------------|
-| `get_crypto_news` | Latest news from 200+ sources (category, limit, ticker) |
+| `get_crypto_news` | Latest news from 300+ sources (category, limit, ticker) |
 | `search_crypto_news` | Full-text search across archive |
 | `get_bitcoin_news` | Bitcoin-specific news |
 | `get_defi_news` | DeFi protocol news |
 | `get_breaking_news` | Articles from last 2 hours |
-| `get_market_data` | Prices, market caps, 24h change |
+| `get_crypto_prices` | Prices, market caps, 24h change |
 | `get_fear_greed_index` | Crypto Fear & Greed Index |
 | `get_gas_prices` | Ethereum gas prices |
 | `get_regulatory_news` | Regulatory and legal updates |
@@ -93,10 +93,9 @@ From a checkout instead: `git clone https://github.com/nirholas/cryptocurrency.c
 | `get_exchange_flows` | Exchange inflow/outflow data |
 | `get_token_unlocks` | Upcoming token unlock schedules |
 | `get_social_sentiment` | Social media sentiment for a coin |
-| `get_news_sources` | List all 200+ news sources |
 | `get_trending_topics` | Trending keywords and topics |
 
-All tools are annotated with `readOnlyHint: true` — no confirmation prompts needed.
+The table lists a selection of the hosted endpoint's tools. All tools are annotated with `readOnlyHint: true`, so no confirmation prompts are needed.
 
 ---
 
@@ -114,7 +113,7 @@ OpenAPI: `https://cryptocurrency.cv/api/openapi.json`
 | `getDefiNews` | `GET /api/defi` | DeFi-specific news |
 | `getBitcoinNews` | `GET /api/bitcoin` | Bitcoin-specific news |
 | `getBreakingNews` | `GET /api/breaking` | Last 2 hours |
-| `getSources` | `GET /api/sources` | All 200+ sources |
+| `getSources` | `GET /api/sources` | All 300+ sources |
 
 ---
 
@@ -229,7 +228,7 @@ LangChain agents, AutoGPT, CrewAI, and Swarm multi-agent orchestration.
 {
   "agent": {
     "name": "Free Crypto News",
-    "description": "Real-time crypto news from 200+ sources",
+    "description": "Real-time crypto news from 300+ sources",
     "capabilities": ["news", "search", "market_data", "sentiment", "ai_analysis", "rag"],
     "endpoints": {
       "discovery": "/.well-known/agent.json",
@@ -282,19 +281,37 @@ All news endpoints return:
 
 ## Authentication
 
-**None required.** All endpoints are public, free, and CORS-enabled (`Access-Control-Allow-Origin: *`).
+**None required for the anonymous tier.** Free-tier routes are public and CORS-enabled (`Access-Control-Allow-Origin: *`). Anonymous `/api/news` returns at most 3 articles and `/api/prices` at most 3 coins; the response carries `free_tier`, `limited`, `maxResults` and `upgrade` fields.
 
-Premium endpoints (optional) use `X-API-Key` header.
+Paid routes (`/api/v1/*`, `/api/premium/*`) use an x402 USDC payment or an `X-API-Key` header. Free API keys are no longer issued.
 
 ---
 
 ## Rate Limits
 
-| Tier | Requests/min | Auth |
-|------|-------------|------|
-| Free | 60 | None |
-| Standard | 300 | API key |
-| Enterprise | Unlimited | API key |
+Per IP, anonymous (source of truth: `src/middleware/config.ts`):
+
+| Routes | Limit |
+|--------|-------|
+| Free tier: `/api/news*`, `/api/prices*`, `/api/sources*`, `/api/market*`, `/api/coins*`, `/api/archive*`, `/api/article*`, `/api/articles*`, `/api/signals*`, `/api/exchanges*`, `/api/rss*`, `/api/atom*`, `/api/fear-greed`, `/api/trending`, `/api/unlocks` | 120 requests/hour |
+| Every other route, including the AI routes | 20 requests/hour (10 for browsers) |
+| `/api/health`, `/api/version`, `/api/openapi.json`, `/api/mcp`, `/api/sse` | Exempt |
+
+API-key tiers (Pro 50,000 requests/day, Enterprise 500,000/day) are described in [docs/PREMIUM.md](docs/PREMIUM.md).
+
+## Working on this repository
+
+```bash
+pnpm install
+pnpm dev          # http://localhost:3000
+pnpm typecheck    # tsc --noEmit
+pnpm lint         # eslint src/
+pnpm test:run     # vitest run
+pnpm build        # next build
+cd mcp && npm install && npm run build && npm test   # local MCP server and its smoke test
+```
+
+Requires Node 22.20+ or 24.5+ (`engines` in package.json).
 
 ---
 
