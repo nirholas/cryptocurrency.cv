@@ -45,7 +45,7 @@ function generateOAuthHeader(method: string, url: string): string {
 
   const signatureBase = `${method}&${percentEncode(url)}&${percentEncode(sortedParams)}`
   const signingKey = `${percentEncode(apiSecret)}&${percentEncode(accessTokenSecret)}`
-  const signature = crypto.createHmac("sha1", signingKey).update(signatureBase).digest("base64")
+  const signature = crypto.createHmac("sha1", signingKey).update(signatureBase).digest("base64") // pq-allow: X OAuth 1.0a accepts only HMAC-SHA1 request signing (RFC 5849); HMAC keeps its strength against quantum attacks
 
   oauthParams.oauth_signature = signature
 

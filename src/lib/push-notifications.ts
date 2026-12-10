@@ -2,6 +2,7 @@
  * @copyright 2024-2026 nirholas. All rights reserved.
  * @license SPDX-License-Identifier: SEE LICENSE IN LICENSE
  * @see https://github.com/nirholas/free-crypto-news
+ * pq-allow-file: RFC 8291 Web Push fixes message encryption to P-256 ECDH with aes128gcm; browser push services accept nothing else
  *
  * This file is part of free-crypto-news.
  * Unauthorized copying, modification, or distribution is strictly prohibited.
