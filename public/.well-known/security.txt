@@ -1,0 +1,7 @@
+# Security contact for cryptocurrency.cv (RFC 9116).
+# Report vulnerabilities privately through GitHub. Do not open a public issue.
+Contact: https://github.com/nirholas/cryptocurrency.cv/security/advisories/new
+Expires: 2027-11-30T23:59:00.000Z
+Preferred-Languages: en
+Canonical: https://cryptocurrency.cv/.well-known/security.txt
+Policy: https://github.com/nirholas/cryptocurrency.cv/blob/main/SECURITY.md

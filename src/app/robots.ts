@@ -23,7 +23,8 @@ export default function robots(): MetadataRoute.Robots {
     rules: [
       {
         userAgent: '*',
-        allow: '/',
+        // Longest match wins: these two stay readable despite the /api/ and /*.json rules below
+        allow: ['/', '/.well-known/', '/api/openapi.json'],
         disallow: [
           '/api/',           // Protect API endpoints from indexing
           '/admin/',         // Admin pages
@@ -48,6 +49,14 @@ export default function robots(): MetadataRoute.Robots {
       },
       {
         userAgent: 'ClaudeBot',
+        allow: ['/api/news', '/api/search', '/api/trending', '/api/llms.txt', '/llms.txt', '/llms-full.txt', '/api/llms-full.txt', '/.well-known/agent.json', '/.well-known/agents.json', '/.well-known/ai-plugin.json', '/ai.txt', '/humans.txt'],
+      },
+      {
+        userAgent: 'Claude-SearchBot',
+        allow: ['/api/news', '/api/search', '/api/trending', '/api/llms.txt', '/llms.txt', '/llms-full.txt', '/api/llms-full.txt', '/.well-known/agent.json', '/.well-known/agents.json', '/.well-known/ai-plugin.json', '/ai.txt', '/humans.txt'],
+      },
+      {
+        userAgent: 'Claude-User',
         allow: ['/api/news', '/api/search', '/api/trending', '/api/llms.txt', '/llms.txt', '/llms-full.txt', '/api/llms-full.txt', '/.well-known/agent.json', '/.well-known/agents.json', '/.well-known/ai-plugin.json', '/ai.txt', '/humans.txt'],
       },
       {
@@ -80,6 +89,10 @@ export default function robots(): MetadataRoute.Robots {
       // Perplexity AI
       {
         userAgent: 'PerplexityBot',
+        allow: ['/api/news', '/api/search', '/api/trending', '/api/llms.txt', '/llms.txt', '/llms-full.txt', '/api/llms-full.txt', '/.well-known/agent.json', '/.well-known/agents.json', '/.well-known/ai-plugin.json', '/ai.txt', '/humans.txt'],
+      },
+      {
+        userAgent: 'Perplexity-User',
         allow: ['/api/news', '/api/search', '/api/trending', '/api/llms.txt', '/llms.txt', '/llms-full.txt', '/api/llms-full.txt', '/.well-known/agent.json', '/.well-known/agents.json', '/.well-known/ai-plugin.json', '/ai.txt', '/humans.txt'],
       },
       // Cohere
