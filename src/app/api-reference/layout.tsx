@@ -16,7 +16,7 @@ import '@/app/globals.css';
 export const metadata = generateSEOMetadata({
   title: 'API Reference: browse, test and copy every endpoint',
   description:
-    'Interactive reference for the Crypto Vision API. Search 390+ endpoints, read parameters and response schemas, run live calls from the browser, and copy ready-made cURL, JavaScript, Python and Go snippets.',
+    'Interactive reference for the Crypto Vision News API: search 390+ documented endpoints, read schemas, run live calls and copy cURL, JavaScript, Python or Go.',
   path: '/api-reference',
   tags: ['API documentation', 'REST API', 'developer docs', 'crypto API', 'OpenAPI', 'x402'],
 });

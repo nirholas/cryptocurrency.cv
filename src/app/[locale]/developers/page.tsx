@@ -20,7 +20,7 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
   return generateSEOMetadata({
     title: "Developers — Crypto Vision News API Documentation",
     description:
-      "Complete API documentation for Crypto Vision News. REST endpoints for news, markets, DeFi, blockchain data, social sentiment, and RSS feeds. No API key required. SDKs for Python, TypeScript, Go, React, and PHP.",
+      "Documentation for the Crypto Vision News API: REST endpoints for news, markets, DeFi and sentiment, RSS feeds and SDKs. Anonymous use needs no API key.",
     path: "/developers",
     locale,
     tags: [
