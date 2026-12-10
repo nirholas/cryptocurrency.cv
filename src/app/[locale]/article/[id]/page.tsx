@@ -10,15 +10,17 @@ import Header from "@/components/Header";
 import Footer from "@/components/Footer";
 import { ReadingProgressBar } from "@/components/ReadingProgress";
 import { getArticleById, getRelatedArticles, toNewsArticle, type EnrichedArticle } from "@/lib/archive-v2";
-import { generateArticleMetadata } from "@/lib/seo";
+import { generateArticleMetadata, articleNotFoundMetadata } from "@/lib/seo";
 import { Link } from "@/i18n/navigation";
 import { Badge, categoryToBadgeVariant } from "@/components/ui/Badge";
 import NewsCard from "@/components/NewsCard";
 import ShareBar from "@/components/ShareBar";
 import { ArticleStructuredData } from "@/components/StructuredData";
 import { getUnsplashFallback } from "@/lib/unsplash-fallback";
+import { notFound } from "next/navigation";
 import type { Metadata } from "next";
 import { SITE_URL } from "@/lib/constants";
+import { localizedUrl } from "@/components/AlternateLinks";
 
 export const revalidate = 300;
 
@@ -37,13 +39,7 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
   }
 
   if (!article) {
-    return generateArticleMetadata({
-      title: "Article Not Found",
-      description: "The requested article could not be found.",
-      slug: id,
-      locale,
-      publishedTime: new Date().toISOString(),
-    });
+    return articleNotFoundMetadata();
   }
 
   return generateArticleMetadata({
@@ -113,38 +109,13 @@ export default async function ArticlePage({ params }: Props) {
   }
 
   if (!article) {
-    return (
-      <>
-        <Header />
-        <main className="container-main py-16">
-          <div className="max-w-xl mx-auto text-center">
-            <div className="mb-6 text-6xl">404</div>
-            <h1 className="font-serif text-3xl font-bold mb-4 text-text-primary">
-              Article not found
-            </h1>
-            <p className="text-text-secondary mb-8">
-              The requested article could not be found. It may have been removed or the link is incorrect.
-            </p>
-            <Link
-              href="/"
-              className="inline-flex items-center gap-2 px-6 py-3 rounded-lg bg-accent text-white font-medium hover:bg-accent-hover transition-colors"
-            >
-              <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 20" fill="currentColor" className="h-4 w-4">
-                <path fillRule="evenodd" d="M17 10a.75.75 0 01-.75.75H5.612l4.158 3.96a.75.75 0 11-1.04 1.08l-5.5-5.25a.75.75 0 010-1.08l5.5-5.25a.75.75 0 111.04 1.08L5.612 9.25H16.25A.75.75 0 0117 10z" clipRule="evenodd" />
-              </svg>
-              Back to homepage
-            </Link>
-          </div>
-        </main>
-        <Footer />
-      </>
-    );
+    notFound();
   }
 
   const sentiment = sentimentBadge(article.sentiment?.label ?? "neutral");
   const pubDate = article.pub_date ?? article.first_seen;
   const readingTime = estimateReadingTime(article.meta?.word_count, article.description);
-  const articleUrl = `${SITE_URL}/${locale}/article/${article.slug ?? id}`;
+  const articleUrl = localizedUrl(locale, `/article/${article.slug ?? id}`);
   const heroImage = getUnsplashFallback(article.title || article.source || "crypto", 1200, 630);
   const ogImage = `${SITE_URL}/api/og?title=${encodeURIComponent(article.title)}&tags=${encodeURIComponent([...article.tickers, ...article.tags].slice(0, 3).join(","))}&source=${encodeURIComponent(article.source)}`;
 

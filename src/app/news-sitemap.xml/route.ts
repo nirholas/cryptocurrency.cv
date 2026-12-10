@@ -16,7 +16,7 @@
  */
 
 import { NextResponse } from 'next/server';
-import { getLatestNews } from '@/lib/crypto-news';
+import { getHomepageNews } from '@/lib/crypto-news';
 import { generateArticleSlug } from '@/lib/archive-v2';
 
 const BASE_URL = process.env.NEXT_PUBLIC_APP_URL || 'https://cryptocurrency.cv';
@@ -55,8 +55,11 @@ const googleNewsLangMap: Record<string, string> = {
 
 export async function GET() {
   try {
-    // Get latest news (Google News only cares about articles from last 2 days)
-    const { articles } = await getLatestNews(100);
+    // Google News only cares about articles from the last 2 days. Draw from the
+    // homepage feeds: they are the pool the article page resolves slugs against, so
+    // every URL listed here renders an article instead of "Article not found".
+    const { latest } = await getHomepageNews({ latestLimit: 50 });
+    const articles = latest.articles;
     
     // Filter to articles from last 48 hours
     const now = new Date();
