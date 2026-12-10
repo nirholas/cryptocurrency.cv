@@ -1,58 +1,147 @@
-# cryptocurrency.cv (Free Crypto News)
+# Free Crypto News (cryptocurrency.cv)
 
-> Free, real-time cryptocurrency news API aggregating 300+ sources. No API key required. REST JSON, RSS/Atom feeds, WebSocket streaming, AI analysis, historical archive, MCP server, ChatGPT plugin. Source-available (all rights reserved); the hosted API is free to use.
+> Free, real-time cryptocurrency news and market intelligence API aggregating 300+ sources. The anonymous tier needs no API key but has fair-use rate limits (see Access and rate limits); premium routes accept USDC micropayments via x402. REST JSON, RSS/Atom feeds, WebSocket/SSE streaming, AI analysis, historical archive, MCP server, ChatGPT plugin.
+> Source-available, all rights reserved; the hosted API is free to use. See LICENSE. https://cryptocurrency.cv
 
-Free Crypto News is a source-available project by [nirholas](https://github.com/nirholas) deployed at https://cryptocurrency.cv. It aggregates crypto news from CoinDesk, The Block, Decrypt, CoinTelegraph, Bitcoin Magazine, Blockworks, The Defiant, and 290+ additional sources. All endpoints are free, unauthenticated, and CORS-enabled.
+Free Crypto News is a source-available project by [nirholas](https://github.com/nirholas) deployed at https://cryptocurrency.cv (the site is branded Crypto Vision, the project and repository are Free Crypto News). It aggregates crypto news from CoinDesk, The Block, Decrypt, CoinTelegraph, Bitcoin Magazine, Blockworks, The Defiant, and 300+ additional sources. Endpoints return JSON and are CORS-enabled.
 
-## API Endpoints
+## Access and rate limits
 
-- [Latest news](https://cryptocurrency.cv/api/news): `GET /api/news` — latest articles from all sources (limit, source, page params)
-- [Search](https://cryptocurrency.cv/api/search): `GET /api/search?q={keywords}` — full-text search across all sources
-- [Bitcoin news](https://cryptocurrency.cv/api/bitcoin): `GET /api/bitcoin` — Bitcoin-specific articles
-- [DeFi news](https://cryptocurrency.cv/api/defi): `GET /api/defi` — DeFi, yield farming, DEX news
-- [Breaking news](https://cryptocurrency.cv/api/breaking): `GET /api/breaking` — articles from last 2 hours
-- [Trending topics](https://cryptocurrency.cv/api/trending): `GET /api/trending` — trending keywords and topics
-- [Sources list](https://cryptocurrency.cv/api/sources): `GET /api/sources` — all 300+ sources with status
-- [Sentiment](https://cryptocurrency.cv/api/sentiment): `GET /api/sentiment` — AI-powered sentiment analysis
+- Free tier, no key, 120 requests/hour per IP: `/api/news*`, `/api/prices*`, `/api/sources*`, `/api/market*`, `/api/coins*`, `/api/archive*`, `/api/article*`, `/api/articles*`, `/api/signals*`, `/api/exchanges*`, `/api/rss*`, `/api/atom*`, `/api/fear-greed`, `/api/trending`, `/api/unlocks`.
+- Anonymous `/api/news` returns at most 3 articles and `/api/prices` at most 3 coins. The response carries `free_tier`, `limited`, `maxResults` and `upgrade` fields.
+- Every other anonymous route, including the AI routes, is limited to 20 requests/hour per IP (10 for browsers). The AI routes also need an AI provider configured on the host and can return an error when it is out of quota.
+- Exempt from limits: `/api/health`, `/api/version`, `/api/openapi.json`, `/api/mcp`, `/api/sse`.
+- Paid: `/api/v1/*` and `/api/premium/*` use x402 (USDC) or an API key. Free API keys are no longer issued.
+- Source of truth: `src/middleware/config.ts`, docs/API.md, docs/X402.md.
+
+## Endpoints (anonymous, no key)
+
+- [Latest news](https://cryptocurrency.cv/api/news): `GET /api/news` - latest articles from all sources (limit, source, page, category, lang params)
+- [Search](https://cryptocurrency.cv/api/search): `GET /api/search?q={keywords}` - full-text search across all sources
+- [Bitcoin news](https://cryptocurrency.cv/api/bitcoin): `GET /api/bitcoin` - Bitcoin-specific articles
+- [DeFi news](https://cryptocurrency.cv/api/defi): `GET /api/defi` - DeFi, yield farming, DEX news
+- [Breaking news](https://cryptocurrency.cv/api/breaking): `GET /api/breaking` - articles from last 2 hours
+- [Trending topics](https://cryptocurrency.cv/api/trending): `GET /api/trending` - trending keywords and topics
+- [Sources list](https://cryptocurrency.cv/api/sources): `GET /api/sources` - all sources with status
+- [Sentiment](https://cryptocurrency.cv/api/sentiment): `GET /api/sentiment` - AI-powered sentiment analysis
 - [Prices](https://cryptocurrency.cv/api/prices): `GET /api/prices?coin={id}` - spot prices with market cap and 24h volume/change
 - [Market data](https://cryptocurrency.cv/api/market/coins): `GET /api/market/coins` - top coins by market cap (sub-routes: history, ohlc, tickers, exchanges, defi, derivatives, categories, search)
-- [Fear & Greed](https://cryptocurrency.cv/api/fear-greed): `GET /api/fear-greed` — crypto fear & greed index
-- [Source health](https://cryptocurrency.cv/api/sources/health): `GET /api/sources/health` — per-source success rate, latency and last error (`?status=failing`, `?category=`, `?summary=1`)
-- [Feed index](https://cryptocurrency.cv/api/feeds): `GET /api/feeds` — every RSS/Atom/JSON feed, one per topic
-- [RSS feed](https://cryptocurrency.cv/api/rss): `GET /api/rss?feed=<topic>` — RSS 2.0; `feed` accepts any slug from /api/feeds (default `all`)
-- [Atom feed](https://cryptocurrency.cv/api/atom): `GET /api/atom?feed=<topic>` — Atom; same `feed` slugs as the RSS endpoint
+- [Fear & Greed](https://cryptocurrency.cv/api/fear-greed): `GET /api/fear-greed` - crypto fear & greed index
+- [Archive](https://cryptocurrency.cv/api/archive): `GET /api/archive?date=2024-01|ticker=BTC|q=...` - historical archive
+- [Source health](https://cryptocurrency.cv/api/sources/health): `GET /api/sources/health` - per-source success rate, latency and last error (`?status=failing`, `?category=`, `?summary=1`)
+- [Feed index](https://cryptocurrency.cv/api/feeds): `GET /api/feeds` - every RSS/Atom/JSON feed, one per topic
+- [RSS feed](https://cryptocurrency.cv/api/rss): `GET /api/rss?feed=<topic>` - RSS 2.0; `feed` accepts any slug from /api/feeds (default `all`)
+- [Atom feed](https://cryptocurrency.cv/api/atom): `GET /api/atom?feed=<topic>` - Atom; same `feed` slugs as the RSS endpoint
 
 ## AI & LLM Features
 
-- [AI analysis](https://cryptocurrency.cv/api/ai): `GET /api/ai` — summarize, sentiment, facts, fact-check, translate articles
-- [Ask](https://cryptocurrency.cv/api/ask): `GET /api/ask?q={question}` — ask natural language questions about crypto news
+- [AI analysis](https://cryptocurrency.cv/api/ai): `GET /api/ai` - summarize, sentiment, facts, fact-check, translate articles
+- [Ask](https://cryptocurrency.cv/api/ask): `GET /api/ask?q={question}` - ask natural language questions about crypto news
 - [Narratives](https://cryptocurrency.cv/api/ai/narratives): emerging market narratives detection
 - [Predictions](https://cryptocurrency.cv/api/predictions): AI-generated price and event predictions
 - [Research](https://cryptocurrency.cv/api/ai/research): deep research mode on topics
 - [RAG](https://cryptocurrency.cv/api/rag): retrieval-augmented generation over news archive
-- [MCP server (hosted)](https://cryptocurrency.cv/api/mcp): Streamable-HTTP MCP endpoint for Claude Desktop, Claude Code, Cursor; zero install
-- [MCP server (local)](https://www.npmjs.com/package/@nirholas/free-crypto-news-mcp): stdio server, `npx -y @nirholas/free-crypto-news-mcp` (source in `mcp/`)
+- [MCP server (hosted)](https://cryptocurrency.cv/api/mcp): Streamable HTTP MCP endpoint with 47 tools. Claude Code: `claude mcp add --transport http crypto-news https://cryptocurrency.cv/api/mcp`
+- [MCP server (local)](https://www.npmjs.com/package/@nirholas/free-crypto-news-mcp): stdio server with 59 tools, `npx -y @nirholas/free-crypto-news-mcp` (source in `mcp/`; from a checkout: `cd mcp && npm install && npm run build && node dist/index.js`)
 - [ChatGPT plugin](https://cryptocurrency.cv/.well-known/ai-plugin.json): OpenAI plugin manifest
 
-## Documentation
+## Payment (x402) for premium and metered endpoints
+
+Premium and high-cost endpoints (`/api/premium/*`, `/api/v1/*` metered variants) accept x402 USDC micropayments, $0.001-$0.25 per request, with no signup.
+
+```javascript
+import { wrapFetchWithPayment } from "@x402/fetch";
+const payFetch = wrapFetchWithPayment(fetch, wallet);
+const res = await payFetch("https://cryptocurrency.cv/api/v1/news");
+```
+
+Or install the agentcash MCP server: `npx agentcash install`
+
+Network: Arbitrum (eip155:42161) | Asset: USDC | Default price: $0.001
+
+## Key Metered Endpoints
+
+### News & Content
+- `GET /api/v1/news` - latest articles from 300+ sources ($0.001)
+- `GET /api/v1/breaking` - breaking news ($0.001)
+- `GET /api/v1/bitcoin` - Bitcoin-specific news ($0.001)
+- `GET /api/v1/categories` - news categories ($0.001)
+- `GET /api/v1/sources` - all sources with status ($0.001)
+
+### Market Data
+- `GET /api/v1/coins` - top coins with prices and market cap ($0.001)
+- `GET /api/v1/market-data` - global market overview ($0.002)
+- `GET /api/v1/trending` - trending coins ($0.001)
+- `GET /api/v1/fear-greed` - Fear & Greed Index ($0.002)
+- `GET /api/market/gainers` - biggest gainers ($0.001)
+- `GET /api/market/losers` - biggest losers ($0.001)
+- `GET /api/v1/exchanges` - exchange data ($0.002)
+
+### AI Analysis
+- `GET /api/v1/sentiment?asset=BTC` - AI sentiment ($0.005)
+- `GET /api/v1/ask?q={question}` - ask anything about crypto ($0.005)
+- `GET /api/v1/forecast?coinId=bitcoin` - AI price forecast ($0.005)
+- `GET /api/v1/digest` - daily market digest ($0.005)
+- `GET /api/v1/narratives` - emerging narratives ($0.005)
+- `GET /api/ai/research?topic={topic}` - deep research ($0.01)
+
+### DeFi & On-Chain
+- `GET /api/defi` - DeFi protocol overview ($0.001)
+- `GET /api/defi/yields` - yield opportunities ($0.001)
+- `GET /api/v1/dex` - DEX volumes ($0.002)
+- `GET /api/v1/whale-alerts` - large transactions ($0.003)
+- `GET /api/onchain/exchange-flows` - exchange flows ($0.001)
+
+### Derivatives & Trading
+- `GET /api/derivatives` - futures/options overview ($0.001)
+- `GET /api/v1/signals` - AI trading signals ($0.005)
+- `GET /api/v1/liquidations` - liquidation data ($0.003)
+- `GET /api/funding-rates` - perpetual funding rates ($0.001)
+- `GET /api/v1/arbitrage` - arbitrage opportunities ($0.003)
+
+### Multi-Chain
+- `GET /api/solana/*` - Solana tokens, DeFi, NFTs, wallet data
+- `GET /api/bitcoin/*` - blocks, mempool, difficulty, addresses
+- `GET /api/aptos/*` - Aptos transactions, resources, events
+- `GET /api/sui/*` - Sui balances, objects, transactions
+- `GET /api/l2/*` - Layer 2 activity, projects, risk scores
+
+### Social Intelligence
+- `GET /api/social/sentiment` - social media sentiment ($0.001)
+- `GET /api/social/trending-narratives` - trending narratives ($0.001)
+- `GET /api/social/x/sentiment` - X/Twitter crypto sentiment ($0.001)
+- `GET /api/influencers` - crypto influencer data ($0.001)
+
+### Premium ($0.01-$0.25)
+- `GET /api/premium/ai/signals` - AI trading signals ($0.05)
+- `GET /api/premium/ai/analyze` - deep market analysis ($0.05)
+- `GET /api/premium/whales/transactions` - whale tracking ($0.05)
+- `GET /api/premium/smart-money` - institutional flows ($0.05)
+- `GET /api/premium/stream/prices` - real-time price SSE ($0.05)
+- `GET /api/premium/pass/hour` - 1hr unlimited access ($0.25)
+
+## Discovery & Documentation
 
 - [Full LLM docs](https://cryptocurrency.cv/llms-full.txt): complete inline API reference for LLMs
-- [OpenAPI spec](https://cryptocurrency.cv/api/openapi.json): machine-readable OpenAPI 3.1 specification
+- [OpenAPI spec](https://cryptocurrency.cv/api/openapi.json): machine-readable OpenAPI 3.1, 390+ documented paths with x-payment-info
+- [x402 discovery](https://cryptocurrency.cv/.well-known/x402): x402scan resource listing
+- [Agent capabilities](https://cryptocurrency.cv/.well-known/agents.json): skills, workflows, payment info
 - [API docs](https://cryptocurrency.cv/api-reference): human-readable API documentation
-- [README](https://raw.githubusercontent.com/nirholas/cryptocurrency.cv/main/README.md): full project README with quickstart
 - [Quickstart](https://cryptocurrency.cv/docs/quickstart): 5-minute integration guide
+- [README](https://raw.githubusercontent.com/nirholas/cryptocurrency.cv/main/README.md): full project README with quickstart
 
-## SDKs & Integrations
+## SDKs & Tools
 
-- [TypeScript SDK](https://github.com/nirholas/cryptocurrency.cv/tree/main/sdk/typescript): official TypeScript/JavaScript SDK, `npm install @nirholas/crypto-news`
-- [Python SDK](https://github.com/nirholas/cryptocurrency.cv/tree/main/sdk/python): single-file Python client (copy it, no PyPI package)
-- [React hooks](https://github.com/nirholas/cryptocurrency.cv/tree/main/sdk/react): `useCryptoNews()` React hook source
-- [CLI tool](https://github.com/nirholas/cryptocurrency.cv/tree/main/cli): command-line interface
+- [TypeScript/JavaScript SDK](https://github.com/nirholas/cryptocurrency.cv/tree/main/sdk/typescript): `npm install @nirholas/crypto-news`
+- [Python SDK](https://github.com/nirholas/cryptocurrency.cv/tree/main/sdk/python): install from the repository (`pip install ./sdk/python`)
+- [React hooks](https://github.com/nirholas/cryptocurrency.cv/tree/main/sdk/react): `useCryptoNews()` React hook
+- [CLI tool](https://github.com/nirholas/cryptocurrency.cv/tree/main/cli): command-line interface (`cd cli && npm install && node index.js`)
 - [Embeddable widget](https://github.com/nirholas/cryptocurrency.cv/tree/main/widget): drop-in HTML widget
 - [VS Code Copilot extension](https://github.com/nirholas/cryptocurrency.cv/tree/main/copilot-extension): GitHub Copilot integration
+- **x402**: `@x402/fetch` (npm), `x402-client` (Python)
 
-## Repository
+## Project
 
 - [GitHub repository](https://github.com/nirholas/cryptocurrency.cv): source code, issues, contributions
 - [CHANGELOG](https://github.com/nirholas/cryptocurrency.cv/blob/main/CHANGELOG.md): version history
-- [License](https://github.com/nirholas/cryptocurrency.cv/blob/main/LICENSE): source-available, all rights reserved; hosted API free to use
+- [License](https://github.com/nirholas/cryptocurrency.cv/blob/main/LICENSE): source-available, all rights reserved; the hosted API is free to use

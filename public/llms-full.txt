@@ -1,6 +1,6 @@
-# free-crypto-news — Full LLM Reference
+# free-crypto-news - Full LLM Reference
 
-> Free, real-time cryptocurrency news API aggregating 130+ sources. No API key required.
+> Free, real-time cryptocurrency news API aggregating 300+ sources. The anonymous tier needs no API key (fair-use rate limits apply).
 > REST JSON, RSS/Atom, WebSocket, AI analysis, historical archive, MCP server, ChatGPT plugin.
 > Source-available, all rights reserved; the hosted API is free to use. See LICENSE. https://cryptocurrency.cv
 
@@ -15,15 +15,15 @@ and 500 recent articles) is available at https://cryptocurrency.cv/api/llms-full
 ## Overview
 
 **Base URL:** `https://cryptocurrency.cv`
-**Authentication:** None required (all endpoints are public)
-**Rate limiting:** Fair-use policy, no hard limits for reasonable use
+**Authentication:** None for the anonymous tier. Paid routes (`/api/v1/*`, `/api/premium/*`) use x402 USDC micropayments or an `X-API-Key`; free API keys are no longer issued.
+**Rate limiting (per IP, anonymous):** 120 requests/hour on `/api/news*`, `/api/prices*`, `/api/sources*`, `/api/market*`, `/api/coins*`, `/api/archive*`, `/api/article*`, `/api/articles*`, `/api/signals*`, `/api/exchanges*`, `/api/rss*`, `/api/atom*`, `/api/fear-greed`, `/api/trending`, `/api/unlocks`; 20 requests/hour (10 for browsers) on every other route, including the AI routes. `/api/health`, `/api/version`, `/api/openapi.json`, `/api/mcp` and `/api/sse` are exempt. Anonymous `/api/news` returns at most 3 articles and `/api/prices` at most 3 coins, flagged by `free_tier`, `limited`, `maxResults` and `upgrade` in the response (source: `src/middleware/config.ts`).
 **CORS:** Open (`Access-Control-Allow-Origin: *`)
 **Format:** JSON (default), RSS, Atom, plain text where noted
 **License:** Source-available, all rights reserved; the hosted API is free to use. See LICENSE.
 
-Aggregates cryptocurrency news from 130+ sources: CoinDesk, The Block, Decrypt,
+Aggregates cryptocurrency news from 300+ sources: CoinDesk, The Block, Decrypt,
 CoinTelegraph, Bitcoin Magazine, Blockworks, The Defiant, BeInCrypto, NewsBTC,
-CryptoSlate, Messari, Delphi Digital, Bankless, Unchained, Pomp Letters, and 115+ more.
+CryptoSlate, Messari, Delphi Digital, Bankless, Unchained, Pomp Letters, and 290+ more.
 
 ---
 
@@ -32,8 +32,8 @@ CryptoSlate, Messari, Delphi Digital, Bankless, Unchained, Pomp Letters, and 115
 ### GET /api/news
 Returns latest cryptocurrency news from all sources.
 
-Params: `limit` (1–100, default 20), `source` (e.g. `coindesk`), `page`,
-`category` (bitcoin|defi|ethereum|altcoin|nft|regulation|general), `lang`
+Params: `limit` (1-100, default 20), `source` (e.g. `coindesk`), `page`,
+`category` (one of the values listed in `availableCategories` in the response, for example general, bitcoin, defi, ethereum, nft, etf, institutional, solana, layer2), `lang`
 
 Example: `GET /api/news?limit=5&source=coindesk&category=bitcoin`
 
@@ -80,7 +80,7 @@ Articles from the last 2 hours. Params: `limit` (default 5)
 Trending keywords and topics across all sources.
 
 ### GET /api/sources
-All 130+ news sources with status, RSS URL, language. Returns `sources[]`, `totalActive`.
+All 300+ news sources with status, RSS URL, language. Returns `sources[]`, `totalActive`.
 
 ### GET /api/news/categories
 List of available news categories with article counts.
@@ -245,7 +245,7 @@ Prediction market data aggregation.
 ## RAG (Retrieval-Augmented Generation)
 
 ### GET /api/rag
-Top-level RAG endpoint — status and capabilities.
+Top-level RAG endpoint - status and capabilities.
 
 ### GET /api/rag/ask
 RAG-powered natural language Q&A. Params: `q`
@@ -528,7 +528,7 @@ Order book data.
 
 ### GET /api/archive
 Historical news by date. Params: `date` (YYYY-MM-DD), `year`, `month`
-Archive covers 2010–present with full metadata and market context.
+Archive covers 2010-present with full metadata and market context.
 
 ### GET /api/archive/v2
 Enhanced archive API with richer filtering.
@@ -540,9 +540,9 @@ IPFS-pinned archive access.
 Archive ingestion status.
 
 Flat file indexes (direct HTTP):
-- `GET /archive/indexes/by-date.json` — date → article IDs
-- `GET /archive/indexes/by-source.json` — source → article IDs
-- `GET /archive/indexes/by-ticker.json` — ticker → article IDs
+- `GET /archive/indexes/by-date.json` - date → article IDs
+- `GET /archive/indexes/by-source.json` - source → article IDs
+- `GET /archive/indexes/by-ticker.json` - ticker → article IDs
 
 ---
 
@@ -665,25 +665,25 @@ V1 usage stats.
 
 Premium endpoints require an API key (header: `X-API-Key`).
 
-- `GET /api/premium/ai/analyze` — deep AI analysis
-- `GET /api/premium/ai/compare` — multi-asset AI comparison
-- `GET /api/premium/ai/sentiment` — premium sentiment with finer granularity
-- `GET /api/premium/ai/signals` — premium trading signals
-- `GET /api/premium/ai/summary` — premium AI summaries
-- `GET /api/premium/alerts/custom` — custom alert rules
-- `GET /api/premium/alerts/whales` — premium whale alerts
-- `GET /api/premium/analytics/screener` — news-based screener
-- `GET /api/premium/api-keys` — API key management
-- `GET /api/premium/defi/protocols` — premium DeFi protocol data
-- `GET /api/premium/export/portfolio` — portfolio data export
-- `GET /api/premium/market/coins` — premium coin data
-- `GET /api/premium/market/history` — premium price history
-- `GET /api/premium/portfolio/analytics` — portfolio analytics
-- `GET /api/premium/screener/advanced` — advanced screener
-- `GET /api/premium/smart-money` — smart money tracking
-- `GET /api/premium/streams/prices` — real-time price streams
-- `GET /api/premium/whales/alerts` — whale alert stream
-- `GET /api/premium/whales/transactions` — whale transaction details
+- `GET /api/premium/ai/analyze` - deep AI analysis
+- `GET /api/premium/ai/compare` - multi-asset AI comparison
+- `GET /api/premium/ai/sentiment` - premium sentiment with finer granularity
+- `GET /api/premium/ai/signals` - premium trading signals
+- `GET /api/premium/ai/summary` - premium AI summaries
+- `GET /api/premium/alerts/custom` - custom alert rules
+- `GET /api/premium/alerts/whales` - premium whale alerts
+- `GET /api/premium/analytics/screener` - news-based screener
+- `GET /api/premium/api-keys` - API key management
+- `GET /api/premium/defi/protocols` - premium DeFi protocol data
+- `GET /api/premium/export/portfolio` - portfolio data export
+- `GET /api/premium/market/coins` - premium coin data
+- `GET /api/premium/market/history` - premium price history
+- `GET /api/premium/portfolio/analytics` - portfolio analytics
+- `GET /api/premium/screener/advanced` - advanced screener
+- `GET /api/premium/smart-money` - smart money tracking
+- `GET /api/premium/streams/prices` - real-time price streams
+- `GET /api/premium/whales/alerts` - whale alert stream
+- `GET /api/premium/whales/transactions` - whale transaction details
 
 ---
 
@@ -707,16 +707,16 @@ Premium endpoints require an API key (header: `X-API-Key`).
 ## Response Common Fields
 
 All news endpoints return articles with:
-- `id` — unique article identifier
-- `title` — article headline
-- `link` — canonical URL
-- `description` — article summary (≤ 500 chars)
-- `pubDate` — ISO 8601 publication timestamp
-- `source` / `sourceKey` — human/machine-readable source name
-- `category` — general|bitcoin|defi|ethereum|nft|regulation|altcoin
-- `timeAgo` — human-readable recency ("2h ago")
-- `sentiment` — bullish|bearish|neutral (optional)
-- `tags` — extracted topic tags array
+- `id` - unique article identifier
+- `title` - article headline
+- `link` - canonical URL
+- `description` - article summary (≤ 500 chars)
+- `pubDate` - ISO 8601 publication timestamp
+- `source` / `sourceKey` - human/machine-readable source name
+- `category` - general|bitcoin|defi|ethereum|nft|regulation|altcoin
+- `timeAgo` - human-readable recency ("2h ago")
+- `sentiment` - bullish|bearish|neutral (optional)
+- `tags` - extracted topic tags array
 
 ---
 
@@ -727,14 +727,15 @@ All news endpoints return articles with:
 {
   "mcpServers": {
     "free-crypto-news": {
-      "command": "node",
-      "args": ["/path/to/free-crypto-news/mcp/index.js"]
+      "command": "npx",
+      "args": ["-y", "@nirholas/free-crypto-news-mcp"]
     }
   }
 }
 ```
-MCP tools: get_latest_news, search_news, get_sentiment, get_trending,
-get_bitcoin_news, get_defi_news
+The local stdio server exposes 59 tools (for example get_latest_news, get_breaking_news,
+search_news, get_article, get_archive, get_sentiment, get_trending_topics; full list in
+mcp/README.md). The hosted endpoint https://cryptocurrency.cv/api/mcp lists 47 tools.
 
 ### ChatGPT Plugin
 Manifest: https://cryptocurrency.cv/.well-known/ai-plugin.json
@@ -868,38 +869,38 @@ Canonical response shapes for all news endpoints.
 
 ### NewsArticle
 ```
-title:       string   — Headline text
-link:        string   — Original article URL
-description: string   — Short summary / lede
-pubDate:     string   — ISO 8601 publication date
-source:      string   — Human-readable source name (e.g. "CoinDesk")
-sourceKey:   string   — Machine key (e.g. "coindesk") for ?source= filter
-category:    string   — Enum: general | bitcoin | defi
-timeAgo:     string   — Human-readable relative time (e.g. "2 hours ago")
+title:       string   - Headline text
+link:        string   - Original article URL
+description: string   - Short summary / lede
+pubDate:     string   - ISO 8601 publication date
+source:      string   - Human-readable source name (e.g. "CoinDesk")
+sourceKey:   string   - Machine key (e.g. "coindesk") for ?source= filter
+category:    string   - Enum: general | bitcoin | defi
+timeAgo:     string   - Human-readable relative time (e.g. "2 hours ago")
 ```
 
 ### NewsResponse
 ```
-articles: NewsArticle[]  — Array of article objects
-total:    integer        — Total matches available
-page:     integer        — Current page (1-based)
-limit:    integer        — Page size used
+articles: NewsArticle[]  - Array of article objects
+total:    integer        - Total matches available
+page:     integer        - Current page (1-based)
+limit:    integer        - Page size used
 ```
 
 ### SourceInfo
 ```
-name:        string   — Human-readable source name
-key:         string   — Machine identifier (use with ?source=)
-url:         string   — Source homepage
-category:    string   — Primary content category
-articleCount:integer  — Number of articles in archive
-lastSeen:    string   — ISO date of most recent article
+name:        string   - Human-readable source name
+key:         string   - Machine identifier (use with ?source=)
+url:         string   - Source homepage
+category:    string   - Primary content category
+articleCount:integer  - Number of articles in archive
+lastSeen:    string   - ISO date of most recent article
 ```
 
 ### SourcesResponse
 ```
-sources:    SourceInfo[]  — Array of source objects
-total:      integer       — Total number of sources
+sources:    SourceInfo[]  - Array of source objects
+total:      integer       - Total number of sources
 ```
 
 ---
