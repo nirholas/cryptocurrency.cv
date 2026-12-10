@@ -258,22 +258,28 @@ export function CollectionPageStructuredData({
 }
 
 /**
- * SoftwareApplication structured data for the API product
+ * SoftwareApplication structured data for the API product. Every claim here is
+ * checkable: the source count comes from /api/sources, the free tier and its limits
+ * from src/middleware/config.ts, the SDK languages from sdk/, the tool surface from mcp/.
  */
 export function SoftwareApplicationStructuredData() {
   const data = {
     '@context': 'https://schema.org',
     '@type': 'SoftwareApplication',
-    name: 'Crypto Vision API',
-    applicationCategory: 'FinanceApplication',
+    name: 'Crypto Vision News API',
+    alternateName: 'Free Crypto News API',
+    applicationCategory: 'DeveloperApplication',
     operatingSystem: 'Any',
     description:
-      'Free cryptocurrency API — real-time prices, news, and market data for Bitcoin, Ethereum, DeFi, Solana & altcoins. 350+ endpoints, RSS/Atom feeds, JSON REST API, SDKs, and AI integrations. No API key required.',
+      'Free cryptocurrency news API: REST JSON, RSS and Atom feeds, search, sentiment and an MCP server over 300+ news sources. Anonymous use needs no API key.',
     url: 'https://cryptocurrency.cv/developers',
+    documentation: 'https://cryptocurrency.cv/api-reference',
+    codeRepository: 'https://github.com/nirholas/cryptocurrency.cv',
     offers: {
       '@type': 'Offer',
       price: '0',
       priceCurrency: 'USD',
+      description: 'Free anonymous tier with fair-use rate limits',
     },
     creator: {
       '@type': 'Organization',
@@ -282,13 +288,12 @@ export function SoftwareApplicationStructuredData() {
     },
     featureList: [
       'JSON REST API',
-      'RSS/Atom Feeds',
-      'WebSocket Real-time Updates',
-      'Historical News Archive',
-      'Market Context Data',
-      'AI/LLM Ready',
-      'SDKs for Python, TypeScript, Go, React, PHP',
-      'No API key required',
+      'RSS and Atom feeds',
+      'Server-Sent Events stream',
+      'Historical news archive',
+      'Sentiment analysis',
+      'MCP server for AI agents',
+      'SDKs for Python, TypeScript, Go, React, PHP and more',
     ],
   };
   return (

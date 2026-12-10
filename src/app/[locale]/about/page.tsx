@@ -11,7 +11,6 @@ import { Link } from '@/i18n/navigation';
 import { Badge } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
 import { Card, CardContent } from '@/components/ui/Card';
-import { OrganizationStructuredData } from '@/components/StructuredData';
 import { generateSEOMetadata } from '@/lib/seo';
 import {
   Zap,
@@ -202,7 +201,6 @@ export default async function AboutPage({ params }: Props) {
   return (
     <>
       <Header />
-      <OrganizationStructuredData />
       <main className="container-main py-10">
         {/* Hero */}
         <section className="mb-20 pt-8 text-center">

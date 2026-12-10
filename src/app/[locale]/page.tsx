@@ -19,8 +19,6 @@ import NewsletterCTA from '@/components/NewsletterCTA';
 import ExploreMore from '@/components/ExploreMore';
 import NewsCard, { FeaturedCard } from '@/components/NewsCard';
 import {
-  WebsiteStructuredData,
-  OrganizationStructuredData,
   NewsListStructuredData,
 } from '@/components/StructuredData';
 import {
@@ -60,7 +58,7 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
   return generateSEOMetadata({
     title: 'Crypto Vision — Live Crypto Prices, Breaking News & Market Intelligence',
     description:
-      'Live cryptocurrency prices, breaking news, and market analysis. 350+ free API endpoints, developer SDKs, embeddable widgets, and AI integrations. Bitcoin, Ethereum, DeFi & more — updated every minute.',
+      'Live cryptocurrency prices, breaking news and market data from 300+ sources, with a free REST API, RSS feeds, SDKs and an MCP server for AI agents.',
     path: '',
     locale,
     tags: [
@@ -242,8 +240,6 @@ export default async function HomePage({ params }: Props) {
 
   return (
     <>
-      <WebsiteStructuredData />
-      <OrganizationStructuredData />
       {articles.length > 0 && <NewsListStructuredData articles={articles} />}
 
       <Header />
