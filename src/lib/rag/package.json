@@ -49,7 +49,7 @@
     "url": "https://github.com/nirholas/crypto-news-rag/issues"
   },
   "engines": {
-    "node": ">=18.0.0"
+    "node": "^22.20.0 || >=24.5.0"
   },
   "dependencies": {
     "groq-sdk": "^0.8.0"

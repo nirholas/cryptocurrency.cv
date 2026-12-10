@@ -50,7 +50,7 @@
   },
   "homepage": "https://cryptocurrency.cv/x402/conformance",
   "engines": {
-    "node": ">=18"
+    "node": "^22.20.0 || >=24.5.0"
   },
   "devDependencies": {
     "@types/node": "^22.0.0",
