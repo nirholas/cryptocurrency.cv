@@ -55,7 +55,7 @@ const clients = new Map<string, {
 
 // Generate unique client ID
 function generateClientId(): string {
-  return `ws_${Date.now()}_${Math.random().toString(36).substr(2, 9)}`;
+  return `ws_${crypto.randomUUID()}`;
 }
 
 // Default subscription

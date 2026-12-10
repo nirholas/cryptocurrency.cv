@@ -309,7 +309,7 @@ export function buildBazaarExtensions(path: string, method: string) {
  * Includes all required parameters: id, method, intent, realm, expires, request.
  */
 export function buildMppChallenge(pathname: string, amountAtomic: string, origin: string = BASE_URL): string {
-  const id = `ch_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 8)}`;
+  const id = `ch_${crypto.randomUUID()}`;
   const expires = new Date(Date.now() + 300_000).toISOString(); // 5 minutes
   const requestObj = {
     currency: USDC_ASSET,

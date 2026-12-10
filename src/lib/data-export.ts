@@ -1063,7 +1063,7 @@ export interface ExportJob {
 const exportJobs = new Map<string, ExportJob>();
 
 export function createExportJob(options: ExportOptions): string {
-  const id = `export_${Date.now()}_${Math.random().toString(36).substr(2, 9)}`;
+  const id = `export_${crypto.randomUUID()}`;
   
   exportJobs.set(id, {
     id,

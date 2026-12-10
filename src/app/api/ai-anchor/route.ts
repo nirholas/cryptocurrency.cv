@@ -207,7 +207,7 @@ export async function POST(request: NextRequest) {
       const script = customScript || await generateScript(articles, style);
       const estimatedDuration = Math.min(estimateDuration(script), duration);
       
-      const jobId = `video_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
+      const jobId = `video_${crypto.randomUUID()}`;
       
       const job: VideoJob = {
         id: jobId,

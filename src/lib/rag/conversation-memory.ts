@@ -345,7 +345,7 @@ Please answer the question based on these articles:`;
 export function generateConversationId(sessionId?: string, userId?: string): string {
   if (sessionId) return `session:${sessionId}`;
   if (userId) return `user:${userId}`;
-  return `anon:${Date.now()}:${Math.random().toString(36).substring(7)}`;
+  return `anon:${crypto.randomUUID()}`;
 }
 
 /**
