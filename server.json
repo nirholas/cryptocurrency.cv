@@ -2,11 +2,28 @@
   "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
   "name": "io.github.nirholas/free-crypto-news",
   "title": "Free Crypto News",
-  "description": "Free crypto news MCP server — 38 tools, 130+ sources, market data, sentiment, whale alerts & more",
+  "description": "Crypto news, prices, DeFi and on-chain data from 300+ sources, with search and sentiment tools.",
   "repository": {
     "url": "https://github.com/nirholas/cryptocurrency.cv",
-    "source": "github"
+    "source": "github",
+    "subfolder": "mcp"
   },
-  "version": "1.0.2"
+  "websiteUrl": "https://cryptocurrency.cv",
+  "version": "4.0.0",
+  "packages": [
+    {
+      "registryType": "npm",
+      "identifier": "@nirholas/free-crypto-news-mcp",
+      "version": "4.0.0",
+      "transport": {
+        "type": "stdio"
+      }
+    }
+  ],
+  "remotes": [
+    {
+      "type": "streamable-http",
+      "url": "https://cryptocurrency.cv/api/mcp"
+    }
+  ]
 }
-
