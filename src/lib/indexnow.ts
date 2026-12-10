@@ -28,7 +28,7 @@ import { logger } from '@/lib/logger';
  * Only fires in production. Always swallows errors so it never blocks
  * the main ingestion flow.
  *
- * @param urls - List of full URLs to submit (e.g. ["https://cryptocurrency.cv/en/article/abc123"])
+ * @param urls - List of full URLs to submit (e.g. ["https://cryptocurrency.cv/article/abc123"])
  */
 export async function notifyIndexNow(urls: string[]): Promise<void> {
   if (process.env.NODE_ENV !== 'production') {

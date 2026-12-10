@@ -427,7 +427,7 @@ export async function POST(request: NextRequest) {
     // Notify IndexNow about newly archived articles (best-effort, production only)
     if (githubResult.success) {
       const articleUrls = articles.map(
-        a => `https://cryptocurrency.cv/en/article/${a.id}`
+        a => `https://cryptocurrency.cv/article/${a.id}`
       );
       notifyIndexNow(articleUrls);
     }

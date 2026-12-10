@@ -15,7 +15,7 @@ export function WebsiteStructuredData() {
     url: 'https://cryptocurrency.cv',
     potentialAction: {
       '@type': 'SearchAction',
-      target: 'https://cryptocurrency.cv/en/search?q={search_term_string}',
+      target: 'https://cryptocurrency.cv/search?q={search_term_string}',
       'query-input': 'required name=search_term_string',
     },
   };
@@ -269,7 +269,7 @@ export function SoftwareApplicationStructuredData() {
     operatingSystem: 'Any',
     description:
       'Free cryptocurrency API — real-time prices, news, and market data for Bitcoin, Ethereum, DeFi, Solana & altcoins. 350+ endpoints, RSS/Atom feeds, JSON REST API, SDKs, and AI integrations. No API key required.',
-    url: 'https://cryptocurrency.cv/en/developers',
+    url: 'https://cryptocurrency.cv/developers',
     offers: {
       '@type': 'Offer',
       price: '0',

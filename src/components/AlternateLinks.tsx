@@ -9,6 +9,16 @@ import { TRANSLATED_LOCALES, defaultLocale } from "@/i18n/config";
 const BASE_URL = process.env.NEXT_PUBLIC_APP_URL || "https://cryptocurrency.cv";
 
 /**
+ * Public URL for a path in a locale. Production runs next-intl with localePrefix
+ * 'as-needed': the default locale is served at the bare path and `/en/...` answers 307,
+ * so canonical, hreflang and og:url must use the bare form for it.
+ */
+export function localizedUrl(locale: string, path: string): string {
+  const suffix = path ? (path.startsWith("/") ? path : `/${path}`) : "";
+  return locale === defaultLocale ? `${BASE_URL}${suffix}` : `${BASE_URL}/${locale}${suffix}`;
+}
+
+/**
  * Returns alternate language URLs for SEO metadata.
  * Used by seo.ts for generating hreflang alternates.
  *
@@ -20,10 +30,9 @@ export function getAlternateLanguages(path: string): {
   languages: Record<string, string>;
 } {
   const languages: Record<string, string> = {};
-  const suffix = path ? (path.startsWith("/") ? path : `/${path}`) : "";
-  languages["x-default"] = `${BASE_URL}/${defaultLocale}${suffix}`;
+  languages["x-default"] = localizedUrl(defaultLocale, path);
   for (const locale of TRANSLATED_LOCALES) {
-    languages[locale] = `${BASE_URL}/${locale}${suffix}`;
+    languages[locale] = localizedUrl(locale, path);
   }
   return { languages };
 }

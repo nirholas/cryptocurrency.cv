@@ -14,7 +14,7 @@
  */
 
 import type { Metadata } from 'next';
-import { getAlternateLanguages } from '@/components/AlternateLinks';
+import { getAlternateLanguages, localizedUrl } from '@/components/AlternateLinks';
 
 const BASE_URL = process.env.NEXT_PUBLIC_APP_URL || 'https://cryptocurrency.cv';
 
@@ -30,6 +30,21 @@ interface SEOConfig {
   authors?: string[];
   tags?: string[];
   noindex?: boolean;
+}
+
+const MAX_DESCRIPTION_LENGTH = 160;
+
+/**
+ * Keep a meta description within 160 characters, cutting at a word boundary so it
+ * never ends mid-word in a search snippet.
+ */
+export function truncateDescription(description: string): string {
+  if (description.length <= MAX_DESCRIPTION_LENGTH) return description;
+  const room = MAX_DESCRIPTION_LENGTH - 3;
+  const cut = description.slice(0, room + 1);
+  const lastSpace = cut.lastIndexOf(' ');
+  const body = lastSpace > 0 ? cut.slice(0, lastSpace) : description.slice(0, room);
+  return `${body.replace(/[\s,;:.\-]+$/, '')}...`;
 }
 
 /**
@@ -49,13 +64,10 @@ export function generateSEOMetadata({
   tags = [],
   noindex = false,
 }: SEOConfig): Metadata {
-  const url = `${BASE_URL}/${locale}${path}`;
+  const url = localizedUrl(locale, path);
   const imageUrl = image.startsWith('http') ? image : `${BASE_URL}${image}`;
   
-  // Truncate description to 160 chars for SEO
-  const truncatedDescription = description.length > 160 
-    ? description.slice(0, 157) + '...' 
-    : description;
+  const truncatedDescription = truncateDescription(description);
 
   return {
     title,
@@ -144,7 +156,7 @@ export function generateArticleMetadata({
   })();
 
   return generateSEOMetadata({
-    title: `${title} | Crypto Vision`,
+    title,
     description,
     path: `/article/${slug}`,
     locale,
@@ -155,6 +167,18 @@ export function generateArticleMetadata({
     authors: author ? [author] : ['Crypto Vision'],
     tags: [...tags, category].filter(Boolean) as string[],
   });
+}
+
+/**
+ * Metadata for an article URL that resolves to no article. The page answers 404, and
+ * this keeps the URL out of the index and off any canonical or hreflang cluster.
+ */
+export function articleNotFoundMetadata(): Metadata {
+  return {
+    title: 'Article not found',
+    description: 'The requested article could not be found.',
+    robots: { index: false, follow: false },
+  };
 }
 
 /**
