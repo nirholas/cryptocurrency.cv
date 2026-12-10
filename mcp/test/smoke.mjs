@@ -16,11 +16,14 @@ import { once } from 'node:events';
 import { fileURLToPath } from 'node:url';
 import assert from 'node:assert/strict';
 import path from 'node:path';
+import { readFileSync } from 'node:fs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const root = path.resolve(here, '..');
 const entry = path.join(root, 'dist/index.js');
 const live = process.argv.includes('--live');
+const pkg = JSON.parse(readFileSync(path.join(root, 'package.json'), 'utf8'));
+const serverJson = JSON.parse(readFileSync(path.join(root, '..', 'server.json'), 'utf8'));
 
 const { TOOLS, TOOL_GROUPS } = await import(path.join(root, 'dist/tools.js'));
 
@@ -38,6 +41,14 @@ function check(name, fn) {
 // ---------------------------------------------------------------------------
 // Registry invariants (no process needed)
 // ---------------------------------------------------------------------------
+
+check('server.json registers this package at its version', () => {
+  assert.equal(serverJson.name, pkg.mcpName);
+  const npm = serverJson.packages.find((p) => p.registryType === 'npm');
+  assert.equal(npm.identifier, pkg.name);
+  assert.equal(npm.version, pkg.version);
+  assert.equal(serverJson.version, pkg.version);
+});
 
 console.log('registry');
 
@@ -126,6 +137,7 @@ try {
 
   check('initialize returns the server identity', () => {
     assert.equal(init.result.serverInfo.name, 'free-crypto-news');
+    assert.equal(init.result.serverInfo.version, pkg.version, 'serverInfo.version is the installed package version');
     assert.ok(init.result.capabilities.tools, 'tools capability missing');
     assert.ok(init.result.capabilities.resources, 'resources capability missing');
     assert.ok(init.result.capabilities.prompts, 'prompts capability missing');

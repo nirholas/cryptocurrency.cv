@@ -1,6 +1,6 @@
 {
   "name": "@nirholas/free-crypto-news-mcp",
-  "version": "4.0.0",
+  "version": "4.0.1",
   "mcpName": "io.github.nirholas/free-crypto-news",
   "description": "MCP server for cryptocurrency.cv: real-time crypto news, prices, DeFi, derivatives and on-chain data for Claude, Cursor, ChatGPT and any Model Context Protocol client",
   "type": "module",

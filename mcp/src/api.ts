@@ -7,10 +7,13 @@
  * stack trace and never leak one to the model.
  */
 
+import { createRequire } from 'node:module';
+
 export const DEFAULT_API_BASE = 'https://cryptocurrency.cv';
 export const DEFAULT_TIMEOUT_MS = 10_000;
 export const SERVER_NAME = 'free-crypto-news';
-export const SERVER_VERSION = '4.0.0';
+/** Read from package.json so serverInfo and the User-Agent always match the installed release. */
+export const SERVER_VERSION: string = (createRequire(import.meta.url)('../package.json') as { version: string }).version;
 export const USER_AGENT = `free-crypto-news-mcp/${SERVER_VERSION} (+https://cryptocurrency.cv)`;
 
 /** Tool output is capped so a single call cannot flood the model's context. */

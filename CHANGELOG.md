@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### MCP server (`@nirholas/free-crypto-news-mcp` 4.0.1, published 2026-12-10)
+- **The package carries `mcpName`**, so the MCP Registry can verify `io.github.nirholas/free-crypto-news` against npm. `server.json` lists 4.0.1.
+- **`serverInfo.version` and the User-Agent report the installed release** - both said 4.0.0 from a hardcoded constant; they now read `package.json`. The smoke test checks both and the `server.json` versions.
+
 ### Security
 - **Server-side fetches can no longer be steered to internal addresses by DNS rebinding** - `safeFetch` checked that a URL's hostname resolved to a public address, but the connection then resolved the name again, so a hostname that answered a public address first and `127.0.0.1` second got through. The address is now checked at connect time, on the same lookup the socket uses.
 - **Newsletter tokens stay secret and each one does one job** - `POST /api/newsletter` returned the new subscriber's verification and unsubscribe tokens to whoever submitted the address, so anyone could confirm a stranger's email, and either token was accepted for both verifying and unsubscribing. Tokens now reach the subscriber only by email, each works only for its own action, and subscriber stats need admin auth.
