@@ -2,8 +2,8 @@
 name: Free Crypto News API
 type: api
 category: cryptocurrency
-auth: none
-pricing: free
+auth: none (anonymous free tier, fair-use limits)
+pricing: free anonymous tier, pay-per-call x402 for premium routes
 endpoints: 450+
 sources: 300+
 llms_txt: https://cryptocurrency.cv/llms.txt
@@ -15,6 +15,8 @@ license: source-available (all rights reserved), hosted API free to use
 🌐 **Languages (42):** English | [العربية](locales/README.ar.md) | [Български](locales/README.bg.md) | [বাংলা](locales/README.bn.md) | [Čeština](locales/README.cs.md) | [Dansk](locales/README.da.md) | [Deutsch](locales/README.de.md) | [Ελληνικά](locales/README.el.md) | [Español](locales/README.es.md) | [فارسی](locales/README.fa.md) | [Suomi](locales/README.fi.md) | [Français](locales/README.fr.md) | [עברית](locales/README.he.md) | [हिन्दी](locales/README.hi.md) | [Hrvatski](locales/README.hr.md) | [Magyar](locales/README.hu.md) | [Indonesia](locales/README.id.md) | [Italiano](locales/README.it.md) | [日本語](locales/README.ja.md) | [한국어](locales/README.ko.md) | [Melayu](locales/README.ms.md) | [Nederlands](locales/README.nl.md) | [Norsk](locales/README.no.md) | [Polski](locales/README.pl.md) | [Português](locales/README.pt.md) | [Română](locales/README.ro.md) | [Русский](locales/README.ru.md) | [Slovenčina](locales/README.sk.md) | [Slovenščina](locales/README.sl.md) | [Српски](locales/README.sr.md) | [Svenska](locales/README.sv.md) | [Kiswahili](locales/README.sw.md) | [தமிழ்](locales/README.ta.md) | [తెలుగు](locales/README.te.md) | [ไทย](locales/README.th.md) | [Filipino](locales/README.tl.md) | [Türkçe](locales/README.tr.md) | [Українська](locales/README.uk.md) | [اردو](locales/README.ur.md) | [Tiếng Việt](locales/README.vi.md) | [简体中文](locales/README.zh-CN.md) | [繁體中文](locales/README.zh-TW.md) · [all translations](locales/README.md)
 
 # 🆓 Free Crypto News API 
+
+Free Crypto News API is a REST API, RSS and Atom feed set, and MCP server that aggregates crypto news from 300+ sources and adds search, sentiment, a historical archive and market data, hosted at [cryptocurrency.cv](https://cryptocurrency.cv).
 
 <p align="center">
   <a href="https://github.com/nirholas/cryptocurrency.cv/stargazers"><img src="https://img.shields.io/github/stars/nirholas/cryptocurrency.cv?style=for-the-badge&logo=github&color=yellow" alt="GitHub Stars"></a>
@@ -43,7 +45,7 @@ license: source-available (all rights reserved), hosted API free to use
   <img src=".github/demo.svg" alt="Free Crypto News API Demo" width="700">
 </p>
 
-Real-time crypto news from **300+ sources** with one HTTP call. No API key, no signup, no rate-limit paperwork. Live at **[cryptocurrency.cv](https://cryptocurrency.cv)**.
+Real-time crypto news from **300+ sources** with one HTTP call. The anonymous tier needs no API key and no signup, and is capped by fair-use [rate limits](#rate-limits-and-access). Live at **[cryptocurrency.cv](https://cryptocurrency.cv)**.
 
 **For AI agents:** `curl https://cryptocurrency.cv/api/news` • [llms.txt](https://cryptocurrency.cv/llms.txt) • [llms-full.txt](https://cryptocurrency.cv/llms-full.txt) • [OpenAPI](https://cryptocurrency.cv/api/openapi.json) • MCP: `https://cryptocurrency.cv/api/mcp` • [AGENTS.md](AGENTS.md) • [SKILLS.md](SKILLS.md)
 
@@ -53,7 +55,7 @@ Real-time crypto news from **300+ sources** with one HTTP call. No API key, no s
 
 ## ⚡ Quick Start
 
-Thirty seconds, no key required. cURL works as-is:
+Thirty seconds, no key required for the anonymous tier. cURL works as-is:
 
 ```bash
 # Latest headlines from every source
@@ -65,10 +67,10 @@ curl https://cryptocurrency.cv/api/breaking
 # Full-text search
 curl "https://cryptocurrency.cv/api/search?q=bitcoin%20etf"
 
-# Filter by category, cap the result size
+# Filter by category (anonymous calls return at most 3 articles, see rate limits below)
 curl "https://cryptocurrency.cv/api/news?category=defi&limit=20"
 
-# Ask a question, answered from today's news (AI)
+# Ask a question, answered from today's news (AI, needs a configured AI provider)
 curl "https://cryptocurrency.cv/api/ask?q=why%20is%20ETH%20up%20today"
 ```
 
@@ -91,6 +93,8 @@ Every endpoint returns JSON, is CORS-enabled, and works from a browser, a script
 }
 ```
 
+Anonymous `/api/news` calls return at most 3 articles and add `free_tier`, `limited`, `maxResults` and `upgrade` fields so a client can tell the list was capped. Details in [Rate limits and access](#rate-limits-and-access).
+
 From code, `npm install @nirholas/crypto-news`:
 
 ```ts
@@ -106,34 +110,39 @@ Python, Go, PHP, Rust, Ruby, Swift, Kotlin, Java, C#, and R clients live in [`sd
 
 | Capability | Details |
 | --- | --- |
-| **Sources** | 300+ RSS feeds in 21 categories plus 77 international outlets (KO, ZH, JA, ES and more) with on-the-fly translation. Tiered by credibility. [Details](docs/reference/international-sources.md) |
+| **Sources** | 300+ sources, including 77 international outlets in 18 languages (KO, ZH, JA, ES and more) with on-the-fly translation. Tiered by credibility. [Details](docs/reference/international-sources.md) |
 | **Endpoints** | 450+ routes: news, search, categories, market data, DeFi, whales, regulatory, portfolio, trading signals, feeds. [Catalog](docs/reference/endpoints.md) |
 | **Historical archive** | 662,047 articles from September 2017 onward, searchable by date, ticker, sentiment and full text. [Archive](docs/reference/archive.md) |
-| **AI endpoints** | Summaries, sentiment, fact-checks, narratives, research mode, RAG over the archive, daily briefs. Free, powered by Groq. [AI docs](docs/AI-FEATURES.md) |
-| **MCP server** | Hosted Streamable-HTTP endpoint plus a local stdio server, 40+ tools. [Below](#-mcp-server) |
+| **AI endpoints** | Summaries, sentiment, fact-checks, narratives, research mode, RAG over the archive, daily briefs. Run on a configurable provider (OpenAI, Anthropic, Groq, OpenRouter or Gemini); anonymous callers share the 20 requests/hour limit. [AI docs](docs/AI-FEATURES.md) |
+| **MCP server** | Hosted Streamable-HTTP endpoint (47 tools) plus a local stdio server (59 tools). [Below](#-mcp-server) |
 | **Feeds and streaming** | RSS 2.0, Atom, OPML, Server-Sent Events, WebSocket. [Realtime](docs/REALTIME.md) |
 | **Widgets** | Drop-in HTML/JS news ticker and carousel. [`widget/`](widget/) |
-| **Web app** | 89 pages: dashboards, portfolio, watchlists, alerts, charts, installable PWA. [Pages](docs/reference/pages.md) |
+| **Web app** | 100+ pages: dashboards, portfolio, watchlists, alerts, charts, installable PWA. [Pages](docs/reference/pages.md) |
 | **SDK examples** | Clients in [`sdk/`](sdk/), samples in [`examples/`](examples/), guides in [`docs/sdks/`](docs/sdks/index.md) |
 | **Agent-ready** | `llms.txt`, OpenAPI 3.1, `/.well-known/agent.json`, `/.well-known/ai-plugin.json`, x402 micropayments for premium routes. [AGENTS.md](AGENTS.md) |
 
+### Rate limits and access
+
+Limits come from `src/middleware/config.ts`; the narrative version is in [docs/API.md](docs/API.md) and [docs/X402.md](docs/X402.md).
+
+| Caller | Routes | Limit |
+| --- | --- | --- |
+| Anonymous | Free-tier routes: `/api/news*`, `/api/prices*`, `/api/sources*`, `/api/market*`, `/api/coins*`, `/api/archive*`, `/api/article*`, `/api/signals*`, `/api/exchanges*`, `/api/rss*`, `/api/atom*`, `/api/fear-greed`, `/api/trending`, `/api/unlocks` | 120 requests/hour per IP, no key |
+| Anonymous | Every other route, including the AI routes | 20 requests/hour per IP for scripts, 10 for browsers |
+| Anonymous | `/api/health`, `/api/version`, `/api/openapi.json`, `/api/mcp`, `/api/sse` | Exempt |
+| Paid | `/api/v1/*` and `/api/premium/*` | x402 micropayment in USDC, from $0.001 per call, no account ([x402 docs](docs/X402.md)) |
+
+Anonymous `/api/news` returns at most 3 articles and `/api/prices` at most 3 coins; the paid routes return full results. Cache on your side and identify your client with a `User-Agent`; abusive traffic gets throttled.
+
 ### How it compares
 
-|                   | Free Crypto News                | CryptoPanic  | Others   |
-| ----------------- | ------------------------------- | ------------ | -------- |
-| **Price**         | 🆓 Free                         | $29-299/mo   | Paid     |
-| **API Key**       | ❌ None needed                  | Required     | Required |
-| **Rate Limit**    | Unlimited\*                     | 100-1000/day | Limited  |
-| **Sources**       | 300+ English + 77 international | 1            | Varies   |
-| **Historical**    | 📚 662,000+ articles (2017-2026) | Limited      | None     |
-| **International** | 🌏 KO, ZH, JA, ES + translation | No           | No       |
-| **Self-host**     | ✅ Docker / Cloud Run / Vercel  | No           | No       |
-| **PWA**           | ✅ Installable                  | No           | No       |
-| **MCP**           | ✅ Hosted + local               | No           | No       |
-| **SDK examples**  | 12 languages                    | 0            | 1-2      |
-| **AI Features**   | 30+ AI endpoints (free)         | No           | No       |
+Pricing and limits of other providers change, so compare against their own pages. What this project offers, all verifiable in this repo:
 
-\* Fair use. Cache on your side and identify your client with a `User-Agent`; abusive traffic gets throttled.
+- One call aggregates 300+ sources, with 77 international outlets and optional translation.
+- A 662,047-article historical archive from 2017, queryable by date, ticker, sentiment and full text.
+- An anonymous tier with no key, plus pay-per-call x402 instead of a subscription for premium routes.
+- Hosted and local MCP servers, an OpenAPI 3.1 spec, `llms.txt` and `/.well-known` manifests for agents.
+- Self-hostable with Docker, Cloud Run or Cloudflare Workers, under the source-available [LICENSE](LICENSE).
 
 ---
 
@@ -144,10 +153,10 @@ A compact map of the API, grouped by area. The interactive explorer is at **[cry
 | Area | Endpoints | Notes |
 | --- | --- | --- |
 | **News** | `/api/news`, `/api/breaking`, `/api/search?q=`, `/api/news?category=` | `limit`, `source`, `page`, `category` params |
-| **Categories** | `/api/bitcoin`, `/api/defi`, `/api/news?category=institutional` | 21 categories, see the catalog |
+| **Categories** | `/api/bitcoin`, `/api/defi`, `/api/news?category=institutional` | 26 `category` values, listed in `availableCategories` of each `/api/news` response |
 | **International** | `/api/news/international?lang=ko`, `/api/news?translate=es` | 77 outlets, 18 translation targets |
-| **AI** | `/api/ask`, `/api/ai` (summarize, sentiment, fact-check), `/api/ai/summarize`, `/api/ai/narratives`, `/api/ai/research`, `/api/ai/brief`, `/api/rag`, `/api/predictions` | Free via Groq |
-| **Sentiment and social** | `/api/sentiment`, `/api/fear-greed`, `/api/trending`, `/api/social` | Includes X/Twitter sentiment without a key |
+| **AI** | `/api/ask`, `/api/ai` (summarize, sentiment, fact-check), `/api/ai/summarize`, `/api/ai/narratives`, `/api/ai/research`, `/api/ai/brief`, `/api/rag`, `/api/predictions` | 20 requests/hour anonymous; paid variants under `/api/premium/ai/` |
+| **Sentiment and social** | `/api/sentiment`, `/api/fear-greed`, `/api/trending`, `/api/social` | News sentiment plus social routes under `/api/social/*` |
 | **Market data** | `/api/market/coins`, `/api/prices`, `/api/defi`, `/api/gas`, `/api/yields`, `/api/hyperliquid` | Prices, DeFi, gas, derivatives |
 | **On-chain** | `/api/whales`, `/api/whale-alerts`, `/api/flows`, `/api/liquidations`, `/api/unlocks` | Whale alerts, exchange flows, unlock calendar |
 | **Portfolio and signals** | `/api/portfolio`, `/api/signals`, `/api/alerts` | Portfolio-aware news, trading signals |
@@ -160,7 +169,7 @@ A compact map of the API, grouped by area. The interactive explorer is at **[cry
 
 ### AI endpoint examples
 
-The AI routes need no key either. They run on the hosted Groq integration:
+The AI routes need no key but sit outside the free tier (20 requests/hour per IP) and depend on the host having an AI provider configured, so they can return an error when that provider is out of quota:
 
 ```bash
 # Natural-language question over today's news
@@ -197,7 +206,7 @@ Schema, directory layout and every query parameter: [docs/reference/archive.md](
 
 ## 🔮 MCP Server
 
-Use the whole API from Claude Desktop, Claude Code, Cursor, or any Model Context Protocol client. 40+ tools (news, search, archive, sentiment, market data, portfolio); the full tool list is in [mcp/README.md](mcp/README.md).
+Use the whole API from Claude Desktop, Claude Code, Cursor, or any Model Context Protocol client. The hosted endpoint lists 47 tools and the local stdio server 59 (news, search, archive, sentiment, market data, portfolio); the full local tool list is in [mcp/README.md](mcp/README.md).
 
 **Hosted endpoint, zero install.** A Streamable-HTTP server runs at `https://cryptocurrency.cv/api/mcp`:
 
@@ -251,7 +260,7 @@ Embed a live news feed in any page with one script tag. Source and examples in [
 
 ## 🐳 Self-Hosting
 
-Everything runs from one Next.js app. All environment variables are optional; without any, you get the full news API. Set `GROQ_API_KEY` (free at [console.groq.com](https://console.groq.com/keys)) to switch on the AI endpoints. The complete variable list, Kubernetes manifests and observability stack are in [docs/reference/self-hosting.md](docs/reference/self-hosting.md).
+Everything runs from one Next.js app. All environment variables are optional; without any, you get the full news API. Set one of `OPENAI_API_KEY`, `ANTHROPIC_API_KEY`, `GROQ_API_KEY` (free tier at [console.groq.com](https://console.groq.com/keys)), `OPENROUTER_API_KEY` or `GEMINI_API_KEY` to switch on the AI endpoints. The complete variable list, Kubernetes manifests and observability stack are in [docs/reference/self-hosting.md](docs/reference/self-hosting.md).
 
 **Docker**
 
@@ -298,18 +307,46 @@ Railway, Render, DigitalOcean, CasaOS, Unraid and Portainer templates are in the
 
 ## 🏗️ Architecture
 
-1. **Next.js 15 App Router** on the Edge and Node runtimes; [`src/app/api/`](src/app/api/) holds every route handler.
+1. **Next.js 16 App Router** on the Edge and Node runtimes; [`src/app/api/`](src/app/api/) holds every route handler.
 2. **Source registry** in [`src/lib/crypto-news.ts`](src/lib/crypto-news.ts) (RSS feeds by category) and [`src/lib/international-sources.ts`](src/lib/international-sources.ts); credibility tiers in [`src/lib/source-tiers.ts`](src/lib/source-tiers.ts).
 3. **Fetch layer** pulls feeds in parallel with per-source timeouts, dedupes by content hash, and normalises to the article schema above.
 4. **Caching** at three levels: in-memory, Redis (optional), and CDN `s-maxage` headers, so a cold fetch is rare.
-5. **AI layer** calls Groq for summaries, sentiment, fact-checks and briefs; RAG indexes the archive into pgvector ([docs/RAG.md](docs/RAG.md)).
+5. **AI layer** calls the first configured provider (OpenAI, Anthropic, Groq, OpenRouter or Gemini, see [`src/lib/ai-provider.ts`](src/lib/ai-provider.ts)) for summaries, sentiment, fact-checks and briefs; RAG indexes the archive into pgvector ([docs/RAG.md](docs/RAG.md)).
 6. **Archive** is append-only JSONL by month, enriched with tickers, entities, sentiment and market context, exposed through `/api/archive`.
 7. **Realtime** via SSE and a WebSocket server ([`ws-server.js`](ws-server.js)) fed by the same fetch layer.
-8. **Payments**: premium routes are gated by x402; the facilitator lives in [`x402-facilitator/`](x402-facilitator/). The discovery contract those routes publish is audited by [`sdk/x402-conformance/`](sdk/x402-conformance/), which also ships standalone: `npx @nirholas/x402-conformance <origin>`.
+8. **Payments**: premium routes are gated by x402; the facilitator lives in [`x402-facilitator/`](x402-facilitator/). The discovery contract those routes publish is audited by [`sdk/x402-conformance/`](sdk/x402-conformance/), which is built as the standalone package `@nirholas/x402-conformance` (not yet published to npm, so run it from that directory).
 9. **Agents**: MCP (hosted at `/api/mcp`, local in [`mcp/`](mcp/)), OpenAPI, `llms.txt`, and `/.well-known/*` manifests are generated from the same route metadata.
-10. **Web app**: 89 pages of React server and client components, installable as a PWA, localised into 42 languages.
+10. **Web app**: 100+ pages of React server and client components, installable as a PWA, with UI translations for 98 locales in [`messages/`](messages/).
 
 Deeper reading: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md), [docs/reference/architecture.md](docs/reference/architecture.md), [docs/SCALABILITY.md](docs/SCALABILITY.md).
+
+---
+
+## ❓ FAQ
+
+**What is Free Crypto News API?**
+A REST API, set of RSS and Atom feeds, and MCP server that aggregates crypto news from 300+ sources, with search, sentiment, a 662,047-article archive from 2017, market data and AI summaries. It is hosted at [cryptocurrency.cv](https://cryptocurrency.cv) and the source is in this repository.
+
+**Is it free?**
+The anonymous tier is free: news, prices, sources, market data, the archive and feeds need no payment. Premium routes under `/api/v1/*` and `/api/premium/*` are pay-per-call with USDC through x402, from $0.001 per call. See [Rate limits and access](#rate-limits-and-access) and [docs/X402.md](docs/X402.md).
+
+**Do I need an API key?**
+No for the anonymous tier: a plain `curl https://cryptocurrency.cv/api/news` works. Anonymous `/api/news` returns at most 3 articles, and free API keys are no longer issued. Paid tiers use an `X-API-Key` header or an x402 payment ([docs/PREMIUM.md](docs/PREMIUM.md)).
+
+**What are the rate limits?**
+120 requests/hour per IP on the free-tier routes, and 20 requests/hour per IP (10 for browsers) on other routes such as the AI endpoints. The exact route lists are in `src/middleware/config.ts`.
+
+**How do I use it from Claude, Cursor or another MCP client?**
+Claude Code: `claude mcp add --transport http crypto-news https://cryptocurrency.cv/api/mcp`. Claude Desktop, Cursor and Windsurf: add the hosted `url` entry or the local `npx -y @nirholas/free-crypto-news-mcp` entry shown in [MCP Server](#-mcp-server) to `claude_desktop_config.json` or `.cursor/mcp.json`.
+
+**How does it compare with other crypto news APIs?**
+See [How it compares](#how-it-compares). Other providers change their pricing and limits, so check their own pages for current numbers.
+
+**Can I self-host it?**
+Yes. It is one Next.js app (Node 22.20+ or 24.5+) with Docker, Cloud Run and Cloudflare Workers paths in [Self-Hosting](#-self-hosting). All environment variables are optional, and an AI provider key switches on the AI endpoints.
+
+**What is the license?**
+Source-available, all rights reserved. The hosted API is free to use; running, redistributing or building a competing hosted service from the code needs permission. See [LICENSE](LICENSE).
 
 ---
 
