@@ -289,6 +289,10 @@ bun run cf:build && bun run cf:deploy
 
 One-time setup (R2 bucket, secrets, custom domain): [docs/DEPLOY-CLOUDFLARE.md](docs/DEPLOY-CLOUDFLARE.md).
 
+**Floo**
+
+Connect your agent to the Floo MCP server (`https://api.getfloo.com/mcp`) and deploy this repo as a Node.js app with Floo managed Postgres, secrets and scheduled jobs. Build/start commands, env vars and custom domain: [docs/DEPLOY-FLOO.md](docs/DEPLOY-FLOO.md).
+
 **Vercel**
 
 [![Deploy with Vercel](https://vercel.com/button)](https://vercel.com/new/clone?repository-url=https%3A%2F%2Fgithub.com%2Fnirholas%2Fcryptocurrency.cv)
