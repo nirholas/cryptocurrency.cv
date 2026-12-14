@@ -1,6 +1,6 @@
 # Deployment
 
-Free Crypto News supports multiple deployment targets: **Vercel** (recommended), **Google Cloud Run**, **Cloudflare Workers**, **Docker / self-hosted**, **Railway**, and **manual builds**. Every target builds from the same commit with no code changes.
+Free Crypto News supports multiple deployment targets: **Vercel** (recommended), **Google Cloud Run**, **Cloudflare Workers**, **Floo**, **Docker / self-hosted**, **Railway**, and **manual builds**. Every target builds from the same commit with no code changes.
 
 ---
 
@@ -146,6 +146,14 @@ bun run cf:build && bun run cf:deploy
 ```
 
 Needs the Workers Paid plan. Secrets, local preview, custom domains and how each Node-only dependency is handled: [DEPLOY-CLOUDFLARE.md](DEPLOY-CLOUDFLARE.md).
+
+---
+
+## Floo
+
+The whole site runs on [Floo](https://getfloo.com) as a Node.js app, with Floo managed Postgres (`DATABASE_URL`), secrets, scheduled jobs for the `vercel.json` cron routes, and logs. Floo is managed through its MCP server and API, so there is no provider config file in the repo: connect your agent to `https://api.getfloo.com/mcp` and deploy with the same build and start commands as Railway/Render (`pnpm install --frozen-lockfile && pnpm run build`, then `pnpm run start`, health check `/api/health`).
+
+All environment variables are optional; set `CRON_SECRET`, a Floo Postgres `DATABASE_URL`, and one AI provider key (`OPENAI_API_KEY`, `ANTHROPIC_API_KEY`, `GROQ_API_KEY`, `OPENROUTER_API_KEY` or `GEMINI_API_KEY`) as Floo secrets to switch on crons, user features and the AI endpoints. Setup, cron mapping and custom domains: [DEPLOY-FLOO.md](DEPLOY-FLOO.md).
 
 ---
 
