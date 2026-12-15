@@ -106,6 +106,12 @@ export default function PrivacyPolicyPage() {
                 </a>
                 .
               </p>
+              <p className="mb-3">
+                <strong>Global Privacy Control.</strong> We treat a Global Privacy Control (GPC)
+                signal, or any other opt-out preference signal sent by your browser, as a request to
+                opt out of the sale or sharing of your personal information. When the signal is
+                present, we do not load third-party analytics or advertising scripts.
+              </p>
             </section>
 
             <section>

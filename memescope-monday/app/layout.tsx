@@ -1,11 +1,11 @@
 import type { Metadata } from "next"
 import { Outfit as FontHeading, Inter as FontSans } from "next/font/google"
 
-import PlausibleProvider from "next-plausible"
 import { Toaster } from "sonner"
 
 import Footer from "@/components/layout/footer"
 import Nav from "@/components/layout/nav"
+import { GpcPlausibleProvider } from "@/components/privacy/gpc"
 import { ThemeProvider } from "@/components/theme/theme-provider"
 
 import "./globals.css"
@@ -59,7 +59,7 @@ export default function RootLayout({
   return (
     <html lang="en" suppressHydrationWarning>
       <head>
-        <PlausibleProvider
+        <GpcPlausibleProvider
           domain="open-launch.com"
           customDomain="https://plausible.dailypings.com"
           selfHosted={true}

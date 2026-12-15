@@ -10,6 +10,7 @@ import FooterNewsletter from '@/components/FooterNewsletter';
 import FooterSection from '@/components/FooterSection';
 import LanguageSelector from '@/components/LanguageSelector';
 import BackToTop from '@/components/BackToTop';
+import { GpcStatus } from '@/components/GpcStatus';
 import Logo from '@/components/Logo';
 import { TrendingUp, Smartphone } from 'lucide-react';
 
@@ -313,6 +314,7 @@ export default function Footer() {
             <p className="text-text-tertiary text-xs tracking-wide">
               {t('copyright', { year: new Date().getFullYear() })}
             </p>
+            <GpcStatus className="text-text-tertiary mt-2 text-xs tracking-wide" />
           </div>
         </div>
       </footer>

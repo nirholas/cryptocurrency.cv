@@ -11,8 +11,7 @@ import { Inter, Source_Serif_4, JetBrains_Mono } from 'next/font/google';
 import { notFound } from 'next/navigation';
 import { NextIntlClientProvider } from 'next-intl';
 import { getMessages, setRequestLocale } from 'next-intl/server';
-import { Analytics } from '@vercel/analytics/next';
-import { SpeedInsights } from '@vercel/speed-insights/next';
+import { GpcAnalytics } from '@/components/GpcAnalytics';
 
 /**
  * Vercel injects VERCEL=1 at build time. Production runs on Cloud Run, where the
@@ -263,12 +262,7 @@ export default async function LocaleLayout({ children, params }: Props) {
               </ToastProvider>
             </ThemeProvider>
           </NextIntlClientProvider>
-          {isVercelHosted && (
-            <>
-              <Analytics />
-              <SpeedInsights />
-            </>
-          )}
+          {isVercelHosted && <GpcAnalytics />}
         </ClientOnly>
       </body>
     </html>

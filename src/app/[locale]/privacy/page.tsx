@@ -219,6 +219,17 @@ export default async function PrivacyPage({ params }: Props) {
                   </a>
                   .
                 </p>
+
+                <h3 id="global-privacy-control" className="font-serif text-lg font-semibold mt-6 mb-2">
+                  Global Privacy Control
+                </h3>
+                <p>
+                  We treat a Global Privacy Control (GPC) signal, or any other
+                  opt-out preference signal sent by your browser, as a request to
+                  opt out of the sale or sharing of your personal information.
+                  When the signal is present, we do not load third-party analytics
+                  or advertising scripts.
+                </p>
               </section>
 
               {/* 4. Third-Party Services */}

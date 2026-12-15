@@ -3,6 +3,8 @@ import Link from "next/link"
 
 import { RiGithubFill, RiTwitterXFill } from "@remixicon/react"
 
+import { GpcStatus } from "@/components/privacy/gpc"
+
 // Link groups for a columnar layout
 const discoverLinks = [
   { title: "Trending", href: "/trending" },
@@ -45,6 +47,7 @@ export default function FooterSection() {
               © {new Date().getFullYear()} Memescope Monday. All rights reserved. Not financial
               advice. DYOR.
             </p>
+            <GpcStatus className="text-muted-foreground text-sm" />
             <p className="text-muted-foreground mb-4 text-sm">
               Open source project by{" "}
               <Link
