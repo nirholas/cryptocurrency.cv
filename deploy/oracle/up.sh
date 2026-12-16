@@ -10,35 +10,48 @@
 #   sudo bash /opt/cryptocurrency-cv/up.sh                 # newest commit on main
 #   sudo CCV_COMMIT=<full hash> bash /opt/cryptocurrency-cv/up.sh
 #
-# Each commit becomes its own image, cryptocurrency-cv:<commit>, built with the
-# repo's Dockerfile while the current container keeps serving. Only after the
-# build succeeds is the app container switched, and if the new one does not
-# answer /api/health with HTTP 200 within three minutes the previous image is
-# started again. Running it for a commit that is already built only switches to
-# it, which is also how you roll back.
+#   visitor -> Caddy (TLS, 80/443) -> nginx (shared cache, 127.0.0.1:8080)
+#           -> app replicas (127.0.0.1:31xx or 32xx)
 #
-# In front of the app, one of:
+# This reproduces what the site had on Google Cloud: up to four instances
+# behind Cloud CDN. The app sets s-maxage on its API responses and its
+# per-visitor limits assume a shared cache answers most repeats, so the cache
+# is part of the site, not an optimisation.
+#
+# Deploys do not interrupt the site. Each commit becomes its own image, built
+# while the current one serves. The new replicas start next to the old ones on
+# a second set of ports ("blue" and "green"), each must answer real requests
+# (see check_replica), and only then does nginx switch. If any check fails the
+# new replicas are removed and nothing changes for visitors. Running it for a
+# commit that is already built only switches, which is also how you roll back.
+#
+# In front of nginx, one of:
 #   EDGE=caddy  (default) Caddy on ports 80/443 with automatic Let's Encrypt
 #               certificates. DNS stays wherever it is: point the A records of
 #               DOMAIN and www.DOMAIN at this server.
 #   EDGE=tunnel Cloudflare Tunnel (no inbound ports; the zone must be on
 #               Cloudflare). Needs ${ROOT}/tunnel.env with TUNNEL_TOKEN=...,
-#               and the tunnel's public hostnames pointed at http://localhost:3000.
-#   EDGE=none   app only, on 127.0.0.1:3000.
+#               and the tunnel's public hostnames pointed at http://localhost:8080.
+#   EDGE=none   nginx only, on 127.0.0.1:8080.
 #
-# The crons Cloud Scheduler and Vercel used to call (vercel.json) run as
-# systemd timers that call the app on 127.0.0.1 with CRON_SECRET from app.env.
+# systemd timers run the crons of vercel.json and a watchdog (watch.sh), which
+# restarts a replica that stopped answering and starts a proxy that exited.
 #
 # Environment:
 #   CCV_COMMIT      commit to deploy (default: head of main)
 #   CCV_REPO        git URL (default https://github.com/nirholas/cryptocurrency.cv)
 #   ROOT            install directory (default /opt/cryptocurrency-cv)
-#   DOMAIN          site host for Caddy (default cryptocurrency.cv)
-#   ACME_EMAIL      optional contact for Let's Encrypt expiry notices
+#   DOMAIN          site host (default cryptocurrency.cv)
+#   ACME_EMAIL      optional contact for Let's Encrypt
+#   REPLICAS        app containers (default: one per CPU less one, 1 to 4)
+#   HEAP_MB         Node heap per replica (default: RAM left after 9 GB for the
+#                   build and system, split evenly, 1024 to 5120)
+#   BUILD_ATTEMPTS  tries before a build counts as failed (default 4). The
+#                   build downloads Google Fonts, and one dropped connection
+#                   fails it; finished steps are cached between tries.
+#   BUILD_ONLY=1    build the image and stop
+#   DRAIN_SECONDS   time old replicas get to finish requests (default 35)
 #   KEEP_IMAGES     built images kept, current included (default 3)
-#
-# Every container uses --restart unless-stopped and Docker starts on boot, so a
-# reboot needs no action.
 
 set -uo pipefail
 
@@ -47,6 +60,7 @@ REPO="${CCV_REPO:-https://github.com/nirholas/cryptocurrency.cv}"
 EDGE="${EDGE:-caddy}"
 DOMAIN="${DOMAIN:-cryptocurrency.cv}"
 KEEP="${KEEP_IMAGES:-3}"
+DRAIN="${DRAIN_SECONDS:-35}"
 SRC="${ROOT}/src"
 
 log() { printf '[up] %s\n' "$*"; }
@@ -54,7 +68,19 @@ die() { printf '[up] ERROR: %s\n' "$*" >&2; exit 1; }
 
 [[ "$(id -u)" -eq 0 ]] || die "run as root"
 [[ -f "${ROOT}/app.env" ]] || die "${ROOT}/app.env is missing (run provision.sh)"
+grep -q '^CRON_SECRET=.' "${ROOT}/app.env" || die "app.env has no CRON_SECRET: replicas would reject each other's cookies"
 case "${EDGE}" in caddy|tunnel|none) ;; *) die "EDGE must be caddy, tunnel or none" ;; esac
+
+# One deploy at a time.
+exec 9>"${ROOT}/up.lock"
+flock -n 9 || die "another up.sh is running"
+
+cpus="$(nproc)"
+mem_mb="$(awk '/^MemTotal:/ {print int($2 / 1024)}' /proc/meminfo)"
+clamp() { local v="$1"; (( v < $2 )) && v="$2"; (( v > $3 )) && v="$3"; echo "${v}"; }
+REPLICAS="${REPLICAS:-$(clamp $((cpus - 1)) 1 4)}"
+[[ "${REPLICAS}" =~ ^[1-9]$ ]] || die "REPLICAS must be 1 to 9"
+HEAP_MB="${HEAP_MB:-$(clamp $(((mem_mb - 9000) / REPLICAS)) 1024 5120)}"
 
 COMMIT="${CCV_COMMIT:-$(git ls-remote "${REPO}" refs/heads/main | cut -f1)}"
 [[ "${COMMIT}" =~ ^[0-9a-f]{40}$ ]] || die "CCV_COMMIT must be a full 40-character commit hash (got '${COMMIT}')"
@@ -73,68 +99,316 @@ else
   git -C "${SRC}" fetch -q --depth 1 origin "${COMMIT}" && git -C "${SRC}" checkout -q -f FETCH_HEAD \
     && git -C "${SRC}" clean -qfdx || die "could not fetch ${COMMIT} from ${REPO}"
   started=$(date +%s)
-  docker build -q -t "${IMAGE}" \
-    --build-arg GIT_SHA="${COMMIT}" --build-arg BUILD_TIME="$(date -u +%FT%TZ)" \
-    "${SRC}" >/dev/null || die "build of ${COMMIT} failed; the running site is unchanged"
+  built=0
+  for attempt in $(seq 1 "${BUILD_ATTEMPTS:-4}"); do
+    if docker build --progress=plain -t "${IMAGE}" \
+      --build-arg GIT_SHA="${COMMIT}" --build-arg BUILD_TIME="$(date -u +%FT%TZ)" \
+      "${SRC}" > "${ROOT}/build.log" 2>&1; then
+      built=1
+      break
+    fi
+    log "build attempt ${attempt} failed: $(grep -m1 -iE 'timed out|ECONN|Error:|ERROR' "${ROOT}/build.log" | cut -c1-160)"
+    sleep 10
+  done
+  (( built )) || die "build of ${COMMIT} failed; the running site is unchanged (see ${ROOT}/build.log)"
   log "built ${IMAGE} in $(( ($(date +%s) - started) / 60 )) min"
 fi
+if [[ "${BUILD_ONLY:-0}" == "1" ]]; then
+  log "BUILD_ONLY=1: image ready, the live site is unchanged"
+  exit 0
+fi
 
-# --- switch the app container, with automatic rollback -------------------------
-start_app() {
-  docker rm -f app >/dev/null 2>&1
-  docker run -d --name app --restart unless-stopped --init \
-    --env-file "${ROOT}/app.env" -p 127.0.0.1:3000:3000 "$1" >/dev/null
+# --- start the new replicas next to the live ones --------------------------------
+live="$(cat "${ROOT}/live" 2>/dev/null || true)"
+if [[ "${live}" == "blue" ]]; then next=green base=3200; else next=blue base=3100; fi
+previous="$(cat "${ROOT}/current" 2>/dev/null || true)"
+
+remove_color() {
+  docker ps -aq --filter "label=ccv.color=$1" | xargs -r docker rm -f >/dev/null 2>&1
 }
-healthy() {
-  local code
-  for _ in $(seq 1 90); do
-    code="$(curl -s -o /dev/null -w '%{http_code}' -m 10 http://127.0.0.1:3000/api/health || true)"
-    [[ "${code}" == "200" ]] && return 0
+start_replica() { # number
+  # host-gateway: the site's own public name resolves to this server's edge
+  # inside the container, so self-requests never depend on public DNS.
+  docker run -d --name "app-${next}-$1" --label "ccv.color=${next}" --label ccv.role=app \
+    --restart unless-stopped --init --memory "$((HEAP_MB + 3072))m" \
+    --add-host "${DOMAIN}:host-gateway" \
+    --env-file "${ROOT}/app.env" \
+    -e NODE_OPTIONS="--max-old-space-size=${HEAP_MB}" -e WARM_LOOPBACK=1 \
+    --health-cmd 'wget -q -T 8 -O /dev/null http://127.0.0.1:3000/api/version' \
+    --health-interval 20s --health-timeout 10s --health-retries 4 --health-start-period 60s \
+    -p "127.0.0.1:$((base + $1)):3000" "${IMAGE}" >/dev/null
+}
+get() { curl -s -m "${3:-25}" -o "$2" -w '%{http_code}' -H 'X-Forwarded-Proto: https' -H "Host: ${DOMAIN}" "$1" || true; }
+check_replica() { # port; succeeds once the replica really serves the site
+  local url="http://127.0.0.1:$1" out code i
+  out="$(mktemp)"
+  for i in $(seq 1 60); do
+    code="$(get "${url}/api/version" "${out}" 10)"
+    [[ "${code}" == 200 ]] && grep -q "${COMMIT}" "${out}" && break
+    (( i == 60 )) && { rm -f "${out}"; log "port $1: /api/version answered '${code}'"; return 1; }
     sleep 2
   done
+  code="$(get "${url}/" "${out}")"
+  if [[ "${code}" != 200 ]] || ! grep -qi '</html>' "${out}"; then
+    rm -f "${out}"; log "port $1: / answered '${code}'"; return 1
+  fi
+  # Fills the news aggregate; feeds can be slow on the first pass.
+  "${ROOT}/cron.sh" warm "$1" >/dev/null 2>&1
+  for i in 1 2 3 4 5 6; do
+    code="$(get "${url}/api/news?limit=3" "${out}" 40)"
+    [[ "${code}" == 200 ]] && grep -q '"title"' "${out}" && { rm -f "${out}"; return 0; }
+    sleep 5
+  done
+  rm -f "${out}"; log "port $1: /api/news answered '${code}' without articles"
   return 1
 }
 
-previous="$(docker inspect -f '{{.Config.Image}}' app 2>/dev/null || true)"
-start_app "${IMAGE}"
-if healthy; then
-  log "app is serving ${COMMIT}"
-  echo "${COMMIT}" > "${ROOT}/current"
+# --- cron runner (also used by check_replica) --------------------------------------
+cat > "${ROOT}/cron.sh" <<'CRON'
+#!/usr/bin/env bash
+# cron.sh <name> [port]: call /api/cron/<name> on the live app replicas.
+# `warm` runs on every replica, because each keeps its own in-memory cache;
+# any other job runs once. With a port, only that replica is called.
+set -uo pipefail
+root="$(cd "$(dirname "$0")" && pwd)"
+secret="$(sed -n 's/^CRON_SECRET=//p' "${root}/app.env" | head -n 1)"
+if [[ -n "${2:-}" ]]; then
+  ports=("$2")
 else
-  docker logs --tail 40 app 2>&1 | sed 's/^/[app] /'
-  if [[ -n "${previous}" && "${previous}" != "${IMAGE}" ]]; then
-    log "new release did not answer 200; starting the previous one again (${previous})"
-    start_app "${previous}"
-    healthy && die "rolled back to ${previous}; ${COMMIT} needs fixing"
-    die "previous release is not healthy either: docker logs app"
-  fi
-  die "the app did not answer 200: docker logs app"
+  mapfile -t ports < <(sed -nE 's/.*server 127\.0\.0\.1:([0-9]+).*/\1/p' "${root}/edge/upstream.conf")
+  [[ "$1" == "warm" ]] || ports=("${ports[0]}")
 fi
+call() {
+  local code
+  code="$(curl -s -o /dev/null -w '%{http_code}' -m 280 -H @- "http://127.0.0.1:$2/api/cron/$1" <<< "Authorization: Bearer ${secret}")"
+  echo "/api/cron/$1 on $2 -> ${code}"
+  [[ "${code}" == 2* ]]
+}
+pids=() rc=0
+for port in "${ports[@]}"; do call "$1" "${port}" & pids+=($!); done
+for pid in "${pids[@]}"; do wait "${pid}" || rc=1; done
+exit "${rc}"
+CRON
+chmod 700 "${ROOT}/cron.sh"
 
-# --- edge --------------------------------------------------------------------------
+remove_color "${next}"
+log "starting ${REPLICAS} ${next} replicas (${HEAP_MB} MB heap each)"
+ok=1
+for n in $(seq 1 "${REPLICAS}"); do start_replica "${n}" || ok=0; done
+if (( ok )); then
+  for n in $(seq 1 "${REPLICAS}"); do
+    check_replica "$((base + n))" || { ok=0; docker logs --tail 40 "app-${next}-${n}" 2>&1 | sed 's/^/[app] /'; break; }
+  done
+fi
+if (( ! ok )); then
+  remove_color "${next}"
+  [[ -n "${live}" ]] && die "${COMMIT} did not pass its checks; the site still serves ${previous}"
+  die "${COMMIT} did not pass its checks"
+fi
+log "${REPLICAS} replicas answer with ${COMMIT}"
+
+# --- nginx: shared cache and load balancer ------------------------------------------
+# Directories, not single files, are mounted into the proxies: replacing a
+# bind-mounted file leaves the container looking at the old one.
+install -d -m 0755 "${ROOT}/edge" "${ROOT}/caddy"
+cp -f "${ROOT}/edge/upstream.conf" "${ROOT}/upstream.previous" 2>/dev/null || true
+{
+  echo "# Written by up.sh: ${next}, ${COMMIT}"
+  echo "upstream ccv_app {"
+  echo "    least_conn;"
+  for n in $(seq 1 "${REPLICAS}"); do echo "    server 127.0.0.1:$((base + n)) max_fails=3 fail_timeout=10s;"; done
+  echo "    keepalive 64;"
+  echo "}"
+} > "${ROOT}/edge/upstream.conf"
+
+domain_re="${DOMAIN//./\\.}"
+if [[ "${EDGE}" == "tunnel" ]]; then client_ip='$http_cf_connecting_ip'; else client_ip='$http_x_forwarded_for'; fi
+cat > "${ROOT}/edge/nginx.conf" <<'NGINX'
+worker_processes auto;
+worker_rlimit_nofile 65535;
+worker_shutdown_timeout 320s;
+error_log /dev/stderr warn;
+pid /run/nginx.pid;
+events { worker_connections 8192; }
+
+http {
+include /etc/nginx/mime.types;
+default_type application/octet-stream;
+sendfile on;
+keepalive_timeout 75s;
+map_hash_bucket_size 256;
+include /etc/nginx/ccv/upstream.conf;
+
+# Written by up.sh. Honours the Cache-Control the app sends, as Cloud CDN did:
+# s-maxage, stale-while-revalidate, one upstream request per expired entry, and
+# a stale copy for up to a day when the app fails.
+proxy_cache_path /var/cache/nginx/ccv levels=1:2 keys_zone=ccv:64m max_size=8g inactive=24h use_temp_path=off;
+
+log_format ccv '$time_iso8601 "$request_method $uri" $status $body_bytes_sent '
+               '$request_time $upstream_cache_status $upstream_addr';
+
+# The API answers the site's own pages in full and anonymous callers with a
+# sample, at the same URL. Each kind of caller gets its own cache entry.
+map "$cookie_fcn_fp|$http_sec_fetch_site|$http_origin|$http_referer" $ccv_caller {
+    default anon;
+    "~^[^|]+\|same-(origin|site)\|" own;
+    "~^[^|]+\|[^|]*\|https://(www\.)?__DOMAIN_RE__\|" own;
+    "~^[^|]+\|[^|]*\|\|https://(www\.)?__DOMAIN_RE__/" own;
+    "~\|https://([a-z0-9-]+\.)*(sperax\.(io|chat)|x402scan\.com)(/|\||$)" partner;
+}
+# The app marks full answers with X-SperaxOS. A caller with a forged or expired
+# cookie gets the sample, which must not be stored as the site's own copy.
+map "$ccv_caller:$upstream_http_x_speraxos" $ccv_wrong_caller {
+    default 0;
+    "~^anon:." 1;
+    "~^(own|partner):$" 1;
+}
+# Never store or reuse answers to requests that carry a credential or payment.
+map "$http_authorization$http_x_api_key$http_x_payment$http_payment_signature$http_x_fcn_internal$http_x_speraxos_signature$http_x_speraxos_token$http_x_batch_auth$arg_api_key" $ccv_private {
+    default 1;
+    "" 0;
+}
+map $upstream_status $ccv_not_storable { default 1; "~(200|204|301|308|404|410)$" 0; }
+
+proxy_http_version 1.1;
+proxy_set_header Connection "";
+proxy_set_header Host $http_host;
+proxy_set_header X-Real-IP __CLIENT_IP__;
+proxy_set_header X-Forwarded-For __CLIENT_IP__;
+proxy_set_header X-Forwarded-Proto https;
+proxy_connect_timeout 3s;
+proxy_send_timeout 60s;
+proxy_read_timeout 300s;
+proxy_next_upstream error;
+proxy_next_upstream_tries 2;
+proxy_buffer_size 32k;
+proxy_buffers 16 32k;
+proxy_busy_buffers_size 64k;
+
+server {
+    listen 127.0.0.1:8080 default_server;
+    server_name _;
+    server_tokens off;
+    access_log /dev/stdout ccv;
+    client_max_body_size 11m;
+    large_client_header_buffers 4 32k;
+
+    proxy_cache_lock on;
+    proxy_cache_lock_timeout 10s;
+    proxy_cache_lock_age 25s;
+    proxy_cache_background_update on;
+    proxy_cache_revalidate on;
+    proxy_cache_use_stale error timeout http_500 http_502 http_503 http_504;
+
+    location = /_edge/health { access_log off; return 200 "ok\n"; }
+
+    # Timers on this server call the replicas directly; nobody else needs these.
+    location ^~ /api/cron/ { return 403; }
+
+    # Event streams and MCP: pass every byte on as it arrives.
+    location ~ ^/api/(mcp$|sse|.*stream) {
+        proxy_pass http://ccv_app;
+        proxy_buffering off;
+        proxy_cache off;
+    }
+
+    location /api/ {
+        proxy_pass http://ccv_app;
+        proxy_cache ccv;
+        proxy_cache_key "$ccv_caller|$host$request_uri";
+        proxy_cache_bypass $ccv_private;
+        proxy_no_cache $ccv_private $ccv_wrong_caller $ccv_not_storable;
+        add_header X-Cache $upstream_cache_status always;
+    }
+
+    # Build assets, optimised images and plain files: the same for everyone.
+    # Cached copies of old chunks also keep pages opened before a deploy working.
+    location ~ ^/_next/(static|image) {
+        proxy_pass http://ccv_app;
+        proxy_cache ccv;
+        proxy_cache_key "$host$request_uri";
+        proxy_no_cache $ccv_not_storable;
+        add_header X-Cache $upstream_cache_status always;
+    }
+    location ~* \.(ico|png|jpe?g|gif|svg|webp|avif|woff2?|css|js|map|xml|json|txt|mp3|mp4|webmanifest)$ {
+        proxy_pass http://ccv_app;
+        proxy_cache ccv;
+        proxy_cache_key "$host$request_uri";
+        proxy_cache_bypass $ccv_private;
+        proxy_no_cache $ccv_private $ccv_not_storable;
+        add_header X-Cache $upstream_cache_status always;
+    }
+
+    # Pages carry a per-visitor cookie and a CSP nonce, so they are never shared.
+    location / {
+        proxy_pass http://ccv_app;
+        proxy_buffering off;
+    }
+}
+}
+NGINX
+sed -i -e "s/__DOMAIN_RE__/${domain_re//\\/\\\\}/g" -e "s/__CLIENT_IP__/${client_ip}/g" "${ROOT}/edge/nginx.conf"
+
+nginx_run=(docker run -d --name edge --restart unless-stopped --network host
+  -v "${ROOT}/edge":/etc/nginx/ccv:ro -v ccv_cache:/var/cache/nginx nginx:1.29-alpine
+  nginx -c /etc/nginx/ccv/nginx.conf -g 'daemon off;')
+if ! docker run --rm --network host -v "${ROOT}/edge":/etc/nginx/ccv:ro nginx:1.29-alpine nginx -t -c /etc/nginx/ccv/nginx.conf >/dev/null 2>"${ROOT}/nginx-test.log"; then
+  cp -f "${ROOT}/upstream.previous" "${ROOT}/edge/upstream.conf" 2>/dev/null
+  remove_color "${next}"
+  die "nginx rejected its configuration; nothing was switched: $(grep -m1 emerg "${ROOT}/nginx-test.log")"
+fi
+if [[ -n "$(docker ps -q --filter name='^edge$')" ]]; then
+  docker exec edge nginx -s reload >/dev/null 2>&1 || die "nginx reload failed: docker logs edge"
+else
+  docker rm -f edge >/dev/null 2>&1
+  "${nginx_run[@]}" >/dev/null || die "could not start nginx"
+fi
+for i in $(seq 1 30); do
+  served="$(curl -s -m 10 -H "Host: ${DOMAIN}" -H 'X-Forwarded-For: 127.0.0.1' http://127.0.0.1:8080/api/version | grep -c "${COMMIT}")"
+  [[ "${served}" == 1 ]] && break
+  sleep 1
+done
+if [[ "${served}" != 1 ]]; then
+  if [[ -n "${live}" ]]; then
+    cp -f "${ROOT}/upstream.previous" "${ROOT}/edge/upstream.conf"
+    docker exec edge nginx -s reload >/dev/null 2>&1
+    remove_color "${next}"
+    die "nginx did not reach the new replicas; switched back to ${previous}"
+  fi
+  die "nginx does not answer with ${COMMIT}: docker logs edge"
+fi
+echo "${next}" > "${ROOT}/live"
+echo "${COMMIT}" > "${ROOT}/current"
+log "site is serving ${COMMIT} (${next})"
+
+if [[ -n "${live}" && "${live}" != "${next}" ]]; then
+  log "letting ${live} finish its requests for ${DRAIN}s"
+  sleep "${DRAIN}"
+  remove_color "${live}"
+fi
+docker rm -f app >/dev/null 2>&1 # single container of earlier versions of this script
+
+# --- public edge -----------------------------------------------------------------------
 if [[ "${EDGE}" == "caddy" ]]; then
   docker rm -f cloudflared >/dev/null 2>&1
   {
     [[ -n "${ACME_EMAIL:-}" ]] && printf '{\n\temail %s\n}\n\n' "${ACME_EMAIL}"
-    printf '%s {\n\tencode zstd gzip\n\treverse_proxy 127.0.0.1:3000\n}\n\n' "${DOMAIN}"
-    printf 'www.%s {\n\tredir https://%s{uri} permanent\n}\n' "${DOMAIN}" "${DOMAIN}"
-  } > "${ROOT}/Caddyfile.new"
-  if [[ -n "$(docker ps -q --filter name='^caddy$')" ]] && cmp -s "${ROOT}/Caddyfile.new" "${ROOT}/Caddyfile"; then
-    rm -f "${ROOT}/Caddyfile.new"
-    log "caddy already running"
+    # Caddy compresses, so nginx keeps one uncompressed copy instead of one per
+    # Accept-Encoding. Caddy also replaces any X-Forwarded-For a visitor sends.
+    printf '%s {\n\tencode zstd gzip\n\treverse_proxy 127.0.0.1:8080 {\n\t\theader_up -Accept-Encoding\n\t\tflush_interval -1\n\t}\n}\n\n' "${DOMAIN}"
+    printf 'www.%s {\n\tredir https://%s{uri} 308\n}\n' "${DOMAIN}" "${DOMAIN}"
+  } > "${ROOT}/caddy/Caddyfile.new"
+  changed=1
+  cmp -s "${ROOT}/caddy/Caddyfile.new" "${ROOT}/caddy/Caddyfile" && changed=0
+  mv "${ROOT}/caddy/Caddyfile.new" "${ROOT}/caddy/Caddyfile"
+  if [[ -n "$(docker ps -q --filter name='^caddy$')" ]]; then
+    (( changed )) && { docker exec caddy caddy reload --config /etc/caddy/Caddyfile >/dev/null 2>&1 && log "caddy reloaded" || die "caddy rejected its configuration"; }
   else
-    mv "${ROOT}/Caddyfile.new" "${ROOT}/Caddyfile"
-    if [[ -n "$(docker ps -q --filter name='^caddy$')" ]]; then
-      docker exec caddy caddy reload --config /etc/caddy/Caddyfile >/dev/null && log "caddy reloaded"
-    else
-      docker rm -f caddy >/dev/null 2>&1
-      # Host network: Caddy binds 80/443 directly and reaches the app on
-      # 127.0.0.1, so only the host firewall (provision.sh) is involved.
-      docker run -d --name caddy --restart unless-stopped --network host \
-        -v "${ROOT}/Caddyfile":/etc/caddy/Caddyfile:ro -v caddy_data:/data -v caddy_config:/config \
-        caddy:2 >/dev/null
-      log "caddy started for ${DOMAIN} and www.${DOMAIN}"
-    fi
+    docker rm -f caddy >/dev/null 2>&1
+    docker run -d --name caddy --restart unless-stopped --network host \
+      -v "${ROOT}/caddy":/etc/caddy:ro -v caddy_data:/data -v caddy_config:/config \
+      caddy:2 >/dev/null || die "could not start caddy"
+    log "caddy started for ${DOMAIN} and www.${DOMAIN}"
   fi
 elif [[ "${EDGE}" == "tunnel" ]]; then
   docker rm -f caddy >/dev/null 2>&1
@@ -150,52 +424,71 @@ elif [[ "${EDGE}" == "tunnel" ]]; then
   fi
 fi
 
-# --- crons (same schedules as vercel.json and wrangler.jsonc) ----------------------
-cat > "${ROOT}/cron.sh" <<'CRON'
+# --- watchdog ------------------------------------------------------------------------------
+# Optional ${ROOT}/watch.env: WATCHDOG_PING_URL=<https URL> is requested each
+# minute the public site answers. Pointed at an outside monitor that expects
+# the ping, it raises an alarm when this whole server is gone.
+cat > "${ROOT}/watch.sh" <<'WATCH'
 #!/usr/bin/env bash
-# Call one cron route of the local app: cron.sh <name>  (route /api/cron/<name>)
 set -uo pipefail
-secret="$(sed -n 's/^CRON_SECRET=//p' "$(dirname "$0")/app.env" | head -n 1)"
-code="$(curl -s -o /dev/null -w '%{http_code}' -m 280 -H "Authorization: Bearer ${secret}" \
-  "http://127.0.0.1:3000/api/cron/$1")"
-echo "/api/cron/$1 -> ${code}"
-[[ "${code}" == 2* ]]
-CRON
-chmod 700 "${ROOT}/cron.sh"
-cat > /etc/systemd/system/ccv-cron@.service <<UNIT
-[Unit]
-Description=cryptocurrency.cv cron /api/cron/%i
-After=docker.service
+root="$(cd "$(dirname "$0")" && pwd)"
+domain=__DOMAIN__ edge=__EDGE__
+exec 9>"${root}/up.lock"; flock -n 9 || exit 0 # a deploy is running
+# One replica per run, so a shared cause (a dead upstream, say) never takes all down at once.
+bad="$(docker ps --filter label=ccv.role=app --filter health=unhealthy --format '{{.Names}}' | head -n 1)"
+[[ -n "${bad}" ]] && { echo "restarting ${bad}: it stopped answering"; docker restart "${bad}" >/dev/null; }
+for name in edge $([[ "${edge}" == caddy ]] && echo caddy) $([[ "${edge}" == tunnel ]] && echo cloudflared); do
+  [[ -n "$(docker ps -q --filter "name=^${name}$")" ]] || { echo "starting ${name}"; docker start "${name}" >/dev/null; }
+done
+used="$(df --output=pcent / | tail -n 1 | tr -dc 0-9)"
+(( used > 85 )) && { echo "disk ${used}% full: clearing the build cache"; docker builder prune -af >/dev/null 2>&1; }
+[[ "${edge}" == none ]] && exit 0
+if [[ "${edge}" == caddy ]] && ! curl -s -o /dev/null -m 10 --resolve "${domain}:443:127.0.0.1" "https://${domain}/_edge/health"; then
+  # No certificate yet. Caddy waits longer after each failed try, so once DNS
+  # points here, start its clock again (at most every 10 minutes).
+  ip="$(curl -s -m 10 https://checkip.amazonaws.com)"
+  seen="$(getent ahostsv4 "${domain}" | awk '{print $1; exit}')"
+  stamp="${root}/caddy.retry"
+  if [[ -n "${ip}" && "${ip}" == "${seen}" && -z "$(find "${stamp}" -mmin -10 2>/dev/null)" ]]; then
+    echo "DNS points here: asking caddy for the certificate again"
+    touch "${stamp}"; docker restart caddy >/dev/null
+  fi
+  exit 0
+fi
+# shellcheck source=/dev/null
+[[ -f "${root}/watch.env" ]] && . "${root}/watch.env"
+if [[ -n "${WATCHDOG_PING_URL:-}" ]]; then
+  code="$(curl -s -o /dev/null -m 20 -w '%{http_code}' "https://${domain}/api/version")"
+  [[ "${code}" == 200 ]] && curl -s -o /dev/null -m 10 "${WATCHDOG_PING_URL}"
+fi
+exit 0
+WATCH
+sed -i -e "s/__DOMAIN__/${DOMAIN}/" -e "s/__EDGE__/${EDGE}/" "${ROOT}/watch.sh"
+chmod 700 "${ROOT}/watch.sh"
 
-[Service]
-Type=oneshot
-ExecStart=${ROOT}/cron.sh %i
-UNIT
-timer() { # name OnCalendar
-  cat > "/etc/systemd/system/ccv-cron@$1.timer" <<UNIT
-[Unit]
-Description=cryptocurrency.cv cron /api/cron/$1
-
-[Timer]
-OnCalendar=$2
-AccuracySec=1s
-Persistent=false
-
-[Install]
-WantedBy=timers.target
-UNIT
+# --- timers (cron schedules of vercel.json) --------------------------------------------------
+unit() { # name description command
+  printf '[Unit]\nDescription=%s\nAfter=docker.service\n\n[Service]\nType=oneshot\nExecStart=%s\n' "$2" "$3" \
+    > "/etc/systemd/system/$1.service"
 }
-timer warm '*-*-* *:*:00'
-timer archive '*-*-* *:00:00'
-timer expire-subscriptions '*-*-* 03:15:00'
+timer() { # name description OnCalendar
+  printf '[Unit]\nDescription=%s\n\n[Timer]\nOnCalendar=%s\nAccuracySec=1s\n\n[Install]\nWantedBy=timers.target\n' "$2" "$3" \
+    > "/etc/systemd/system/$1.timer"
+}
+unit 'ccv-cron@' 'cryptocurrency.cv cron /api/cron/%i' "${ROOT}/cron.sh %i"
+unit ccv-watch 'cryptocurrency.cv watchdog' "${ROOT}/watch.sh"
+timer ccv-cron@warm 'cryptocurrency.cv warm' '*-*-* *:*:00'
+timer ccv-cron@archive 'cryptocurrency.cv archive' '*-*-* *:00:00'
+timer ccv-cron@expire-subscriptions 'cryptocurrency.cv expire-subscriptions' '*-*-* 03:15:00'
+timer ccv-watch 'cryptocurrency.cv watchdog' '*-*-* *:*:30'
 systemctl daemon-reload
-systemctl enable --now ccv-cron@warm.timer ccv-cron@archive.timer ccv-cron@expire-subscriptions.timer >/dev/null 2>&1
-log "cron timers: $(systemctl list-timers 'ccv-cron@*' --no-legend | wc -l) active"
+systemctl enable --now ccv-cron@warm.timer ccv-cron@archive.timer ccv-cron@expire-subscriptions.timer ccv-watch.timer >/dev/null 2>&1
+log "timers: $(systemctl list-timers 'ccv-*' --no-legend | wc -l) of 4 active"
 
-# --- keep the newest images, never the current or previous one ---------------------
+# --- keep the newest images, never the current or previous one --------------------------------
 kept=0
 while read -r ref; do
-  if [[ "${ref}" == "${IMAGE}" || "${ref}" == "${previous}" ]] || (( kept < KEEP )); then
+  if [[ "${ref}" == "${IMAGE}" || "${ref}" == "cryptocurrency-cv:${previous}" ]] || (( kept < KEEP )); then
     kept=$((kept + 1))
     continue
   fi

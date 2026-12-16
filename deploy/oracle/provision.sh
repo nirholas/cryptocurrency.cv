@@ -76,6 +76,15 @@ else
   log "swap: $(swapon --noheadings --show=NAME,SIZE | tr '\n' ' ')"
 fi
 
+# Event streams hold many sockets open, and Caddy wants larger UDP buffers for HTTP/3.
+cat > /etc/sysctl.d/91-ccv.conf <<'SYSCTL'
+net.core.somaxconn=8192
+net.ipv4.ip_local_port_range=10240 65000
+net.core.rmem_max=7500000
+net.core.wmem_max=7500000
+SYSCTL
+sysctl -q -p /etc/sysctl.d/91-ccv.conf || true
+
 # Host firewall: admit web traffic ahead of the image's final REJECT rule.
 open_port() { # proto port
   iptables -C INPUT -p "$1" --dport "$2" -m conntrack --ctstate NEW -j ACCEPT 2>/dev/null && return 0
@@ -101,7 +110,11 @@ if [[ ! -f "${ROOT}/app.env" ]]; then
   {
     echo "# cryptocurrency.cv runtime environment (KEY=value). Every key in .env.example is optional."
     echo "CRON_SECRET=$(openssl rand -hex 32)"
+    echo "NEXT_PUBLIC_APP_URL=https://cryptocurrency.cv"
   } > "${ROOT}/app.env"
-  log "wrote ${ROOT}/app.env with a new CRON_SECRET"
+  log "wrote a minimal ${ROOT}/app.env: no API keys, so AI features are off and market data uses keyless sources"
+else
+  log "app.env present with $(grep -c '^[A-Z]' "${ROOT}/app.env") settings"
 fi
+chmod 600 "${ROOT}/app.env"
 log "ready: install up.sh in ${ROOT} and run it"

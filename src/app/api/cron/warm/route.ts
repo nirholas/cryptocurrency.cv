@@ -22,6 +22,8 @@
 
 import { type NextRequest, NextResponse } from 'next/server';
 
+import { internalFetch } from '@/lib/internal-fetch';
+
 export const runtime = 'nodejs';
 
 /** `https://host` from a full URL or a bare host (VERCEL_URL is a bare host), without a trailing slash. */
@@ -34,6 +36,14 @@ const BASE = process.env.NEXT_PUBLIC_APP_URL
   : process.env.VERCEL_URL
     ? origin(process.env.VERCEL_URL)
     : 'http://localhost:3000';
+
+/**
+ * `WARM_LOOPBACK=1` (set by deploy/oracle/up.sh) warms the instance that answers this
+ * request, over loopback and signed as the site itself. Going through the public URL
+ * reaches one arbitrary replica, and only as an anonymous client with an hourly limit.
+ */
+const warmFetch = (route: string, init: RequestInit): Promise<Response> =>
+  process.env.WARM_LOOPBACK === '1' ? internalFetch(route, init) : fetch(`${BASE}${route}`, init);
 
 // Routes to warm, ordered by traffic volume & cold-start impact
 const WARM_ROUTES = [
@@ -75,7 +85,7 @@ export async function GET(request: NextRequest) {
     try {
       const controller = new AbortController();
       const timeout = setTimeout(() => controller.abort(), 15_000);
-      const res = await fetch(`${BASE}${route}`, {
+      const res = await warmFetch(route, {
         signal: controller.signal,
         headers: {
           'User-Agent': 'CronWarmer/1.0',

@@ -41,6 +41,12 @@ describe('GET /api/cron/warm', () => {
     expect(await warmedUrls('https://example.org/')).toContain('https://example.org/api/news?limit=10');
   });
 
+  it('warms its own instance, signed as the site, with WARM_LOOPBACK=1', async () => {
+    vi.stubEnv('WARM_LOOPBACK', '1');
+    vi.stubEnv('PORT', '3000');
+    expect(await warmedUrls('https://example.org')).toContain('http://127.0.0.1:3000/api/news?limit=10');
+  });
+
   it('falls back to its own container port with no app URL', async () => {
     expect(await warmedUrls(undefined)).toContain('http://localhost:3000/api/news?limit=10');
   });

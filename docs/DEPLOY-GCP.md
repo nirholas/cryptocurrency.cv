@@ -1,5 +1,9 @@
 # Deploying cryptocurrency.cv to Google Cloud Run
 
+> **No longer in use.** The Google Cloud billing account closed on 2026-12-10. The
+> site moves to its own Oracle Cloud server: [deploy/oracle/](../deploy/oracle/README.md).
+> This page stays as the record of what that setup provided.
+
 Production moved off Vercel on 2026-07-19 after Vercel disabled the deployment
 (`x-vercel-error: DEPLOYMENT_DISABLED`). The app now runs on Google Cloud Run
 behind a global external HTTPS load balancer, in the same GCP project and with
@@ -57,7 +61,12 @@ gcloud run services update cryptocurrency-cv \
 ```
 
 Never use `--set-env-vars` for a single key (it replaces the whole set).
-Currently set: `CRON_SECRET` (protects `/api/cron/warm`).
+Set on the last revision (`cryptocurrency-cv-00032`, 2026-12-10, 8 GiB, up to 4
+instances): `CRON_SECRET`, `NEXT_PUBLIC_APP_URL`, `NODE_OPTIONS`, `GROQ_API_KEY`,
+`GEMINI_API_KEY`, `GEMINI_MODEL`, `OPENROUTER_FALLBACK_KEYS`, `COINGECKO_API_KEY`,
+`CMC_API_KEY`, `CRYPTOPANIC_API_KEY`, `ETHERSCAN_API_KEY` and
+`BINANCE_LIQUIDATIONS_RELAY_URL` (a relay in europe-west1, because Binance refuses
+US addresses; the current code connects to Binance directly).
 
 Recommended next: `GROQ_API_KEY` (free, enables AI summaries + translation),
 `UPSTASH_REDIS_REST_URL`/`UPSTASH_REDIS_REST_TOKEN` (persistent cache),
