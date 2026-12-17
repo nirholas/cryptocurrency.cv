@@ -54,7 +54,10 @@ main() {
   fi
   [[ "${DOMAIN}" =~ ^[A-Za-z0-9]([A-Za-z0-9.-]*[A-Za-z0-9])$ && "${DOMAIN}" == *.* ]] || die "DOMAIN must be a bare host name, got '${DOMAIN}'"
   export DOMAIN WWW="${WWW:-0}"
+  local kept="" # choices added by hand, such as EDGE=tunnel
+  [[ ! -f "${ROOT}/deploy.env" ]] || kept="$(grep -vE '^(CCV_REPO|DOMAIN|WWW)=|^$' "${ROOT}/deploy.env" || true)"
   {
+    [[ -z "${kept}" ]] || echo "${kept}"
     echo "CCV_REPO=${REPO}"
     echo "DOMAIN=${DOMAIN}"
     echo "WWW=${WWW}"

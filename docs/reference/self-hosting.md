@@ -6,7 +6,7 @@
 
 ## One-Click Deploy
 
-[![Deploy with Vercel](https://vercel.com/button)](https://vercel.com/new/clone?repository-url=https%3A%2F%2Fgithub.com%2Fnirholas%2Fcryptocurrency.cv)
+Buttons for every platform: [DEPLOY-BUTTONS.md](../DEPLOY-BUTTONS.md).
 
 ## Manual
 
@@ -148,12 +148,12 @@ Production-grade Kubernetes deployment with Helm chart:
 
 ```bash
 # Deploy with Helm
-helm install free-crypto-news ./infra/helm/free-crypto-news \
-  --set image.tag=latest \
+helm install free-crypto-news ./infra/k8s \
+  --set image.repository=<your registry>/crypto-news \
   --set ingress.host=cryptocurrency.cv
 
 # Scale up
-helm upgrade free-crypto-news ./infra/helm/free-crypto-news \
+helm upgrade free-crypto-news ./infra/k8s \
   --set replicaCount=5
 ```
 
@@ -170,7 +170,7 @@ helm upgrade free-crypto-news ./infra/helm/free-crypto-news \
 | **Resource Limits** | CPU/memory requests & limits |
 | **Health Checks** | Liveness & readiness probes |
 
-See [`/infra/helm/`](https://github.com/nirholas/cryptocurrency.cv/tree/main/infra) for the full Helm chart.
+See [`/infra/k8s/`](https://github.com/nirholas/cryptocurrency.cv/tree/main/infra) for the full Helm chart.
 
 ### Docker Compose
 
@@ -182,7 +182,7 @@ docker compose up -d
 docker compose -f docker-compose.yml -f docker-compose.observability.yml up -d
 
 # Scaled deployment
-docker compose -f docker-compose.yml -f docker-compose.scale.yml up -d
+docker compose -f docker-compose.scale.yml up -d
 ```
 
 ---

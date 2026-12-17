@@ -1,6 +1,11 @@
 # Deployment
 
-Free Crypto News supports multiple deployment targets: **Vercel** (recommended), **Google Cloud Run**, **Cloudflare Workers**, **Docker / self-hosted**, **Railway**, and **manual builds**. Every target builds from the same commit with no code changes.
+cryptocurrency.cv runs on one Oracle Cloud server. The same commit also builds for the platforms below with no code changes.
+
+- **[One-click deploy](DEPLOY-BUTTONS.md)**: buttons for Oracle, Google Cloud, Azure, DigitalOcean, Render, Vercel and Koyeb, plus AWS, Fly.io, Railway and any Ubuntu server
+- **[Tutorial: deploy the site the way we do](tutorials/deploy-oracle-cloudflare.md)**: Oracle step by step, and how to add Cloudflare
+
+Building needs 8 GB of memory. Each running copy uses about 1 GB.
 
 ---
 
@@ -8,26 +13,21 @@ Free Crypto News supports multiple deployment targets: **Vercel** (recommended),
 
 Before deploying, ensure you have:
 
-- **Node.js 18+**
+- **Node.js 22.20+ or 24.5+**
 - **pnpm** — `npm install -g pnpm` (package manager)
 - **Bun** — `curl -fsSL https://bun.sh/install | bash` (script runner)
 
 ---
 
-## Vercel (recommended)
+## Vercel
 
-One-click deploy — no configuration required.
-
-[![Deploy with Vercel](https://vercel.com/button)](https://vercel.com/new/clone?repository-url=https://github.com/nirholas/cryptocurrency.cv)
-
-### Cron jobs
-
-`vercel.json` configures automatic cron jobs:
+Use the button in [One-click deploy](DEPLOY-BUTTONS.md). `vercel.json` schedules three cron jobs, which need the **Pro** plan because Hobby only allows daily ones:
 
 | Path | Schedule | Purpose |
 |------|----------|---------|
-| `/api/cron/archive-kv` | Every hour | Syncs latest articles to KV cache |
-| `/api/cron/x-sentiment` | Daily at midnight | Refreshes X/Twitter sentiment data |
+| `/api/cron/warm` | Every minute | Keeps the caches warm |
+| `/api/cron/archive` | Every hour | Saves the latest articles |
+| `/api/cron/expire-subscriptions` | Daily at 03:15 UTC | Ends expired subscriptions |
 
 ### Environment variables
 
@@ -50,13 +50,6 @@ One-click deploy — no configuration required.
 
 > **Tip:** Without Redis the app falls back to in-memory caching — fully functional but not shared across serverless instances. Without a database, features like API keys, predictions, and watchlists are disabled but all read-only API endpoints work.
 
-### Vercel-specific settings
-
-The `vercel.json` file configures:
-- Cron schedules for data sync
-- Header overrides (CORS, caching)
-- Redirects and rewrites
-
 ---
 
 ## Docker
@@ -64,6 +57,7 @@ The `vercel.json` file configures:
 ### Quick start
 
 ```bash
+echo "CRON_SECRET=$(openssl rand -hex 32)" > .env
 docker compose up -d
 ```
 
@@ -86,7 +80,7 @@ services:
   websocket:     # WebSocket server, port 8080 inside the network (2 replicas)
 ```
 
-Pass environment variables via `.env` or the `environment:` block in `docker-compose.yml`.
+Put `CRON_SECRET` and any optional keys in `.env`; Compose passes them to the app.
 
 ### Production Docker configuration
 
@@ -94,7 +88,7 @@ For production deployments, consider using the scaled configuration:
 
 ```bash
 # Production with Nginx reverse proxy and multiple app instances
-docker compose -f docker-compose.yml -f docker-compose.scale.yml up -d
+docker compose -f docker-compose.scale.yml up -d
 ```
 
 The `docker-compose.scale.yml` adds:
@@ -149,32 +143,9 @@ Needs the Workers Paid plan. Secrets, local preview, custom domains and how each
 
 ---
 
-## Railway
-
-`railway.json` is pre-configured for Railway deployments using Nixpacks:
-
-```json
-{
-  "build": { "builder": "NIXPACKS" },
-  "deploy": {
-    "startCommand": "node ws-server.js",
-    "healthcheckPath": "/health"
-  }
-}
-```
-
-1. Connect your GitHub repo in the Railway dashboard
-2. Railway will auto-detect `railway.json` and build with Nixpacks
-3. Add environment variables in the Railway service settings
-4. Domain is provisioned automatically
-
-> **Note:** Railway is ideal for WebSocket support, which Vercel does not natively provide. The WebSocket server (`ws-server.js`) runs as the primary process on Railway.
-
----
-
 ## WebSocket server
 
-The real-time feed (`ws-server.js`) runs as a separate process alongside the Next.js app. On Railway it is the primary start command. On Vercel and Cloudflare Workers, Server-Sent Events (SSE) routes replace WebSockets.
+The real-time feed (`ws-server.js`) runs as a separate process alongside the Next.js app. Docker Compose starts it for you. On Vercel and Cloudflare Workers, Server-Sent Events (SSE) routes replace WebSockets.
 
 ```bash
 # Start WebSocket server manually

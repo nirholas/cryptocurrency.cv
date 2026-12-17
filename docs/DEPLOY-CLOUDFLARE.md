@@ -109,9 +109,8 @@ network. Deployed Workers always place it in the EU.
 
 In the dashboard, open the `cryptocurrency-cv` Worker, then Settings, Domains &
 Routes, and add `cryptocurrency.cv` and `www.cryptocurrency.cv` as Custom
-Domains. The zone must be on Cloudflare. The current Cloud Run load balancer
-keeps serving until DNS points at the Worker, so the switch can be made and
-rolled back by DNS alone.
+Domains. The zone must be on Cloudflare. cryptocurrency.cv currently runs on an
+Oracle Cloud server, not on Workers.
 
 ## Running costs to expect
 

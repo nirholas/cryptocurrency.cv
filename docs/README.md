@@ -15,7 +15,7 @@ Free Crypto News is a free, no-auth crypto news and market intelligence API serv
 | Wire it into an AI agent (MCP, ChatGPT, LangChain, x402) | [AI Agents guide](./AGENTS.md), [MCP server](./integrations/mcp.md), [AI Features](./AI-FEATURES.md) |
 | Use an SDK | [SDKs overview](./sdks/index.md) |
 | Run or contribute to the codebase | [Developer Guide](./DEVELOPER-GUIDE.md), [Contributing](https://github.com/nirholas/cryptocurrency.cv/blob/main/CONTRIBUTING.md), [Testing](./TESTING.md) |
-| Deploy your own instance | [Deployment](./DEPLOYMENT.md), [Architecture](./ARCHITECTURE.md), [Scaling](./SCALING.md) |
+| Deploy your own instance | [One-click deploy](./DEPLOY-BUTTONS.md), [Oracle and Cloudflare tutorial](./tutorials/deploy-oracle-cloudflare.md), [Deployment](./DEPLOYMENT.md), [Architecture](./ARCHITECTURE.md), [Scaling](./SCALING.md) |
 
 ## Reference
 

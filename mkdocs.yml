@@ -267,6 +267,8 @@ nav:
     - Extraction: tutorials/article-extraction.md
   
   - Deployment:
+    - One-Click Deploy: DEPLOY-BUTTONS.md
+    - Deploy on Oracle and Cloudflare: tutorials/deploy-oracle-cloudflare.md
     - Self-Hosting: DEPLOYMENT.md
     - Self-Hosting Reference: reference/self-hosting.md
     - Google Cloud Run: DEPLOY-GCP.md

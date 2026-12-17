@@ -142,7 +142,7 @@ Pricing and limits of other providers change, so compare against their own pages
 - A 662,047-article historical archive from 2017, queryable by date, ticker, sentiment and full text.
 - An anonymous tier with no key, plus pay-per-call x402 instead of a subscription for premium routes.
 - Hosted and local MCP servers, an OpenAPI 3.1 spec, `llms.txt` and `/.well-known` manifests for agents.
-- Self-hostable with Docker, Cloud Run or Cloudflare Workers, under the source-available [LICENSE](LICENSE).
+- Self-hostable on any Ubuntu server, with Docker or on Cloudflare Workers, under the source-available [LICENSE](LICENSE).
 
 ---
 
@@ -262,24 +262,38 @@ Embed a live news feed in any page with one script tag. Source and examples in [
 
 Everything runs from one Next.js app. All environment variables are optional; without any, you get the full news API. Set one of `OPENAI_API_KEY`, `ANTHROPIC_API_KEY`, `GROQ_API_KEY` (free tier at [console.groq.com](https://console.groq.com/keys)), `OPENROUTER_API_KEY` or `GEMINI_API_KEY` to switch on the AI endpoints. The complete variable list, Kubernetes manifests and observability stack are in [docs/reference/self-hosting.md](docs/reference/self-hosting.md).
 
+**One click**
+
+[![Deploy to Oracle Cloud](https://oci-resourcemanager-plugin.plugins.oci.oraclecloud.com/latest/deploy-to-oracle-cloud.svg)](https://cloud.oracle.com/resourcemanager/stacks/create?zipUrl=https://github.com/nirholas/cryptocurrency.cv/raw/main/deploy/oracle/stack.zip)
+[![Run on Google Cloud](https://deploy.cloud.run/button.svg)](https://deploy.cloud.run/?git_repo=https://github.com/nirholas/cryptocurrency.cv.git)
+[![Deploy to Azure](https://aka.ms/deploytoazurebutton)](https://portal.azure.com/#create/Microsoft.Template/uri/https%3A%2F%2Fraw.githubusercontent.com%2Fnirholas%2Fcryptocurrency.cv%2Fmain%2Fdeploy%2Fazure%2Fazuredeploy.json)
+[![Deploy to DigitalOcean](https://www.deploytodo.com/do-btn-blue.svg)](https://cloud.digitalocean.com/apps/new?repo=https://github.com/nirholas/cryptocurrency.cv/tree/main)
+[![Deploy to Render](https://render.com/images/deploy-to-render-button.svg)](https://render.com/deploy?repo=https://github.com/nirholas/cryptocurrency.cv)
+[![Deploy with Vercel](https://vercel.com/button)](https://vercel.com/new/clone?repository-url=https%3A%2F%2Fgithub.com%2Fnirholas%2Fcryptocurrency.cv&env=CRON_SECRET,NEXT_PUBLIC_APP_URL)
+[![Deploy to Koyeb](https://www.koyeb.com/static/images/deploy/button.svg)](https://app.koyeb.com/deploy?type=git&builder=dockerfile&repository=github.com/nirholas/cryptocurrency.cv&branch=main&dockerfile=Dockerfile&name=crypto-news&ports=3000;http;/&instance_type=medium)
+[![Open in GitHub Codespaces](https://github.com/codespaces/badge.svg)](https://codespaces.new/nirholas/cryptocurrency.cv)
+
+Building needs 8 GB of memory and running about 1 GB, so most free plans are too small. What each button does, plus AWS, Fly.io and Railway: [docs/DEPLOY-BUTTONS.md](docs/DEPLOY-BUTTONS.md).
+
+**Any Ubuntu server**
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/nirholas/cryptocurrency.cv/main/deploy/install.sh | sudo DOMAIN=news.example.com bash
+```
+
+cryptocurrency.cv itself runs this way, on Oracle Cloud: [step-by-step tutorial](docs/tutorials/deploy-oracle-cloudflare.md).
+
 **Docker**
 
 ```bash
 git clone https://github.com/nirholas/cryptocurrency.cv.git
 cd cryptocurrency.cv
+echo "CRON_SECRET=$(openssl rand -hex 32)" > .env
 docker compose up -d
 # API on http://localhost/api/news
 ```
 
 The [`Dockerfile`](Dockerfile) builds a standalone image; [`docker-compose.yml`](docker-compose.yml) puts NGINX on port 80 in front of two app replicas and adds Redis for caching and a WebSocket server. Scale-out and observability variants: [`docker-compose.scale.yml`](docker-compose.scale.yml), [`docker-compose.observability.yml`](docker-compose.observability.yml).
-
-**Google Cloud Run**
-
-```bash
-gcloud builds submit --config cloudbuild.yaml
-```
-
-Step-by-step, including Artifact Registry, secrets and a custom domain: [docs/DEPLOY-GCP.md](docs/DEPLOY-GCP.md).
 
 **Cloudflare Workers**
 
@@ -289,10 +303,6 @@ bun run cf:build && bun run cf:deploy
 
 One-time setup (R2 bucket, secrets, custom domain): [docs/DEPLOY-CLOUDFLARE.md](docs/DEPLOY-CLOUDFLARE.md).
 
-**Vercel**
-
-[![Deploy with Vercel](https://vercel.com/button)](https://vercel.com/new/clone?repository-url=https%3A%2F%2Fgithub.com%2Fnirholas%2Fcryptocurrency.cv)
-
 **From source**
 
 ```bash
@@ -301,7 +311,7 @@ pnpm dev        # http://localhost:3000
 pnpm build && pnpm start
 ```
 
-Railway, Render, DigitalOcean, CasaOS, Unraid and Portainer templates are in the repo root (`railway.json`, `render.yaml`, `.do/`, `casaos-app.yaml`, `unraid-template.xml`, `portainer-template.json`). General deployment notes: [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md).
+More options and the production checklist: [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md).
 
 ---
 
@@ -343,7 +353,7 @@ Claude Code: `claude mcp add --transport http crypto-news https://cryptocurrency
 See [How it compares](#how-it-compares). Other providers change their pricing and limits, so check their own pages for current numbers.
 
 **Can I self-host it?**
-Yes. It is one Next.js app (Node 22.20+ or 24.5+) with Docker, Cloud Run and Cloudflare Workers paths in [Self-Hosting](#-self-hosting). All environment variables are optional, and an AI provider key switches on the AI endpoints.
+Yes. It is one Next.js app (Node 22.20+ or 24.5+) with one-click, Docker and Cloudflare Workers paths in [Self-Hosting](#-self-hosting). All environment variables are optional, and an AI provider key switches on the AI endpoints.
 
 **What is the license?**
 Source-available, all rights reserved. The hosted API is free to use; running, redistributing or building a competing hosted service from the code needs permission. See [LICENSE](LICENSE).
