@@ -18,8 +18,8 @@
 import { type NextRequest, NextResponse } from 'next/server';
 import { type Locale, locales, localeNames } from '@/i18n/config';
 
-import { resilientFetchResponse } from '@/lib/resilient-fetch';
 import { readJsonBody } from '@/lib/json-body';
+import { callGroq, isGroqConfigured } from '@/lib/groq';
 
 export async function POST(request: NextRequest) {
   try {
@@ -36,9 +36,8 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    // Get Groq API key from environment
-    const groqApiKey = process.env.GROQ_API_KEY;
-    if (!groqApiKey) {
+    // Groq first, then the free provider chain (see callGroq).
+    if (!isGroqConfigured()) {
       return NextResponse.json({ error: 'Translation service not configured' }, { status: 503 });
     }
 
@@ -46,7 +45,7 @@ export async function POST(request: NextRequest) {
 
     // Single text translation
     if (text && typeof text === 'string') {
-      const translation = await translateWithGroq(text, targetLanguage, context, groqApiKey);
+      const translation = await translateText(text, targetLanguage, context);
       return NextResponse.json({
         original: text,
         translation,
@@ -58,7 +57,7 @@ export async function POST(request: NextRequest) {
     // Batch translation
     if (texts && Array.isArray(texts)) {
       const translations = await Promise.all(
-        texts.map((t: string) => translateWithGroq(t, targetLanguage, context, groqApiKey)),
+        texts.map((t: string) => translateText(t, targetLanguage, context)),
       );
 
       return NextResponse.json({
@@ -79,12 +78,12 @@ export async function POST(request: NextRequest) {
   }
 }
 
-async function translateWithGroq(
-  text: string,
-  targetLanguage: string,
-  context: string,
-  apiKey: string,
-): Promise<string> {
+/**
+ * Translate one text: Groq first, then the free provider chain (see callGroq).
+ * Returns the original text when no provider can answer, so a translation
+ * request never fails outright.
+ */
+async function translateText(text: string, targetLanguage: string, context: string): Promise<string> {
   if (!text.trim()) return text;
 
   const prompt = `Translate the following text to ${targetLanguage}.
@@ -95,37 +94,23 @@ Only return the translation, no explanations or additional text.
 Text:
 ${text}`;
 
-  const response = await resilientFetchResponse('https://api.groq.com/openai/v1/chat/completions', {
-    service: 'groq',
-    timeoutMs: 8000,
-    retries: 1,
-    method: 'POST',
-    headers: {
-      Authorization: `Bearer ${apiKey}`,
-      'Content-Type': 'application/json',
-    },
-    body: JSON.stringify({
-      model: 'llama-3.3-70b-versatile',
-      messages: [
+  try {
+    const response = await callGroq(
+      [
         {
           role: 'system',
-          content:
-            'You are a professional translator specializing in cryptocurrency and financial news.',
+          content: 'You are a professional translator specializing in cryptocurrency and financial news.',
         },
         { role: 'user', content: prompt },
       ],
-      temperature: 0.3,
-      max_tokens: text.length * 3, // Allow room for longer translations
-    }),
-  });
-
-  if (!response.ok) {
-    console.error('Groq translation failed:', response.status);
+      // Room for longer translations, capped so one huge text cannot ask for an unbounded budget.
+      { temperature: 0.3, maxTokens: Math.min(text.length * 3 + 64, 8192) },
+    );
+    return response.content.trim() || text;
+  } catch (error) {
+    console.error('AI translation failed:', (error as Error).message);
     return text; // Return original on error
   }
-
-  const data = await response.json();
-  return data.choices?.[0]?.message?.content?.trim() || text;
 }
 
 export async function GET() {

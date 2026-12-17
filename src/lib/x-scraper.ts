@@ -9,6 +9,7 @@
  */
 
 import { GROQ_FAST_MODEL } from './ai-models';
+import { callGroq, isGroqConfigured } from './groq';
 
 /**
  * X/Twitter Scraper - Automated sentiment analysis without paid API
@@ -317,25 +318,21 @@ function parseNitterRSS(rssText: string, username: string, limit: number): XTwee
  */
 export async function analyzeTweetSentiment(
   tweets: XTweet[],
-  groqApiKey?: string
+  /** @deprecated Ignored: the AI keys come from the environment (see callGroq). */
+  _groqApiKey?: string
 ): Promise<XTweet[]> {
-  const apiKey = groqApiKey || process.env.GROQ_API_KEY;
-  if (!apiKey || tweets.length === 0) {
+  if (!isGroqConfigured() || tweets.length === 0) {
     return tweets;
   }
 
   try {
     const tweetTexts = tweets.slice(0, 20).map((t, i) => `${i + 1}. @${t.username}: "${t.content}"`).join('\n');
-    
-    const response = await fetch('https://api.groq.com/openai/v1/chat/completions', {
-      method: 'POST',
-      headers: {
-        'Authorization': `Bearer ${apiKey}`,
-        'Content-Type': 'application/json',
-      },
-      body: JSON.stringify({
-        model: GROQ_FAST_MODEL,
-        messages: [
+
+    // Groq first, then the free provider chain (see callGroq).
+    let content: string;
+    try {
+      const response = await callGroq(
+        [
           {
             role: 'system',
             content: `You are a crypto sentiment analyst. Analyze tweets and return JSON array with sentiment for each.
@@ -353,18 +350,13 @@ Return ONLY valid JSON array, no other text.`,
             content: `Analyze sentiment for these crypto tweets:\n\n${tweetTexts}`,
           },
         ],
-        temperature: 0.1,
-        max_tokens: 2000,
-      }),
-    });
-
-    if (!response.ok) {
-      console.warn('Groq API error:', response.status);
+        { model: GROQ_FAST_MODEL, temperature: 0.1, maxTokens: 2000 },
+      );
+      content = response.content;
+    } catch (error) {
+      console.warn('AI sentiment analysis failed:', (error as Error).message);
       return tweets;
     }
-
-    const data = await response.json();
-    const content = data.choices?.[0]?.message?.content || '';
     
     // Parse JSON from response
     const jsonMatch = content.match(/\[[\s\S]*\]/);

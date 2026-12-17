@@ -18,6 +18,7 @@
 import { type InternationalArticle, type InternationalNewsResponse } from './international-sources';
 import { newsCache } from './cache';
 import { GROQ_FAST_MODEL } from './ai-models';
+import { callGroq, isGroqConfigured } from './groq';
 
 // ═══════════════════════════════════════════════════════════════
 // CONFIGURATION
@@ -114,10 +115,8 @@ interface TranslationOutput {
 async function translateWithGroq(
   inputs: TranslationInput[]
 ): Promise<TranslationOutput[]> {
-  const apiKey = process.env.GROQ_API_KEY;
-
-  if (!apiKey) {
-    throw new Error('GROQ_API_KEY not configured. Get a free key at https://console.groq.com/keys');
+  if (!isGroqConfigured()) {
+    throw new Error('No AI provider available for translation (see .env.example: GROQ_API_KEY and the free provider chain)');
   }
 
   // Group by language for more accurate translations
@@ -154,33 +153,23 @@ ${JSON.stringify(
 )}`;
 
     try {
-      const response = await fetch('https://api.groq.com/openai/v1/chat/completions', {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: `Bearer ${apiKey}`,
-        },
-        body: JSON.stringify({
-          model: GROQ_FAST_MODEL,
-          messages: [
+      // Groq first, then the free provider chain (see callGroq).
+      let content: string | undefined;
+      try {
+        const response = await callGroq(
+          [
             {
               role: 'system',
               content:
                 'You are a professional translator specializing in cryptocurrency and finance news. Translate from Asian and European languages to English. Always respond with valid JSON only, no markdown code blocks.',
             },
-            {
-              role: 'user',
-              content: prompt,
-            },
+            { role: 'user', content: prompt },
           ],
-          temperature: 0.3,
-          response_format: { type: 'json_object' },
-        }),
-      });
-
-      if (!response.ok) {
-        const error = await response.text();
-        console.error(`Groq API error for ${langName}: ${response.status} - ${error}`);
+          { model: GROQ_FAST_MODEL, temperature: 0.3, jsonMode: true },
+        );
+        content = response.content;
+      } catch (error) {
+        console.error(`AI translation failed for ${langName}: ${(error as Error).message}`);
         // Return original text on error
         results.push(
           ...items.map((item) => ({
@@ -192,11 +181,8 @@ ${JSON.stringify(
         continue;
       }
 
-      const data = await response.json();
-      const content = data.choices?.[0]?.message?.content;
-
       if (!content) {
-        console.error(`Empty response from Groq for ${langName}`);
+        console.error(`Empty AI translation for ${langName}`);
         results.push(
           ...items.map((item) => ({
             id: item.id,
@@ -275,9 +261,8 @@ export async function translateInternationalArticles(
   }
 
   // Check for API key
-  const apiKey = process.env.GROQ_API_KEY;
-  if (!apiKey) {
-    console.warn('GROQ_API_KEY not set, returning original articles');
+  if (!isGroqConfigured()) {
+    console.warn('No AI provider available, returning original articles');
     return articles;
   }
 
@@ -406,8 +391,8 @@ export function clearInternationalTranslationCache(): void {
 }
 
 /**
- * Check if translation is available (API key configured)
+ * Check if translation is available (Groq or any free provider in the chain)
  */
 export function isTranslationAvailable(): boolean {
-  return !!process.env.GROQ_API_KEY;
+  return isGroqConfigured();
 }

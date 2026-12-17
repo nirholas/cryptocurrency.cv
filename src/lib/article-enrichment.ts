@@ -9,6 +9,7 @@
  */
 
 import { GROQ_FAST_MODEL } from './ai-models';
+import { callGroq, isGroqConfigured } from './groq';
 
 /**
  * Article Enrichment — AI-powered per-article metadata
@@ -150,8 +151,7 @@ export async function enrichArticlesBatch(
   const result = new Map<string, ArticleEnrichment>();
   if (articles.length === 0) return result;
 
-  const apiKey = process.env.GROQ_API_KEY;
-  if (!apiKey) return result;
+  if (!isGroqConfigured()) return result;
 
   const articleList = articles
     .map((a, i) =>
@@ -163,26 +163,15 @@ export async function enrichArticlesBatch(
 
   let raw: string;
   try {
-    const response = await fetch('https://api.groq.com/openai/v1/chat/completions', {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        Authorization: `Bearer ${apiKey}`,
-      },
-      body: JSON.stringify({
-        model: GROQ_FAST_MODEL,
-        messages: [
-          { role: 'system', content: ENRICH_SYSTEM_PROMPT },
-          { role: 'user', content: userPrompt },
-        ],
-        temperature: 0.1,
-        max_tokens: articles.length * 80 + 100,
-        response_format: { type: 'json_object' },
-      }),
-    });
-    if (!response.ok) return result;
-    const data = await response.json();
-    raw = data.choices?.[0]?.message?.content ?? '';
+    // Groq first, then the free provider chain (see callGroq).
+    const response = await callGroq(
+      [
+        { role: 'system', content: ENRICH_SYSTEM_PROMPT },
+        { role: 'user', content: userPrompt },
+      ],
+      { model: GROQ_FAST_MODEL, temperature: 0.1, maxTokens: articles.length * 80 + 100, jsonMode: true },
+    );
+    raw = response.content;
   } catch {
     return result;
   }
