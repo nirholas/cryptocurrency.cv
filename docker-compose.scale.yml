@@ -33,6 +33,8 @@ x-app-env: &app-env
   X402_RECEIVE_ADDRESS: ${X402_RECEIVE_ADDRESS:-}
   # Admin
   ADMIN_TOKEN: ${ADMIN_TOKEN:-}
+  # Must be the same on every replica: it signs the cookie of the site's own pages
+  CRON_SECRET: ${CRON_SECRET:?CRON_SECRET must be set in .env (openssl rand -hex 32)}
 
 services:
   # ─── Reverse Proxy / Load Balancer ────────────────────────────────────
@@ -67,15 +69,15 @@ services:
       resources:
         limits:
           cpus: '1.0'
-          memory: 512M
+          memory: 2G  # about 1 GB in use on cryptocurrency.cv
         reservations:
           cpus: '0.25'
-          memory: 256M
+          memory: 512M
     restart: unless-stopped
     healthcheck:
-      test: ["CMD", "wget", "--spider", "-q", "http://localhost:3000/api/health"]
+      test: ["CMD", "wget", "-q", "-T", "8", "-O", "/dev/null", "http://localhost:3000/api/version"]
       interval: 15s
-      timeout: 5s
+      timeout: 10s
       retries: 3
       start_period: 30s
     depends_on:

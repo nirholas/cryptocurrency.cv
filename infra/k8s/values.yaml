@@ -5,8 +5,10 @@
 
 replicaCount: 3
 
+# No public image is published. Build one from the repository root with
+#   docker build -t <your registry>/crypto-news . && docker push <your registry>/crypto-news
 image:
-  repository: ghcr.io/nirholas/free-crypto-news
+  repository: registry.example.com/crypto-news
   tag: latest
   pullPolicy: IfNotPresent
 
@@ -24,10 +26,10 @@ web:
   resources:
     requests:
       cpu: 250m
-      memory: 256Mi
+      memory: 1Gi
     limits:
       cpu: "1"
-      memory: 512Mi
+      memory: 2Gi # about 1 GB in use on cryptocurrency.cv
 
   autoscaling:
     enabled: true
@@ -51,7 +53,7 @@ web:
 
   livenessProbe:
     httpGet:
-      path: /api/health
+      path: /api/version
       port: 3000
     initialDelaySeconds: 15
     periodSeconds: 10
@@ -59,7 +61,7 @@ web:
 
   readinessProbe:
     httpGet:
-      path: /api/health
+      path: /api/version
       port: 3000
     initialDelaySeconds: 5
     periodSeconds: 5

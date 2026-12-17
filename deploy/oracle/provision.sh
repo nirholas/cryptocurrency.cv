@@ -122,7 +122,7 @@ if [[ ! -f "${ROOT}/app.env" ]]; then
   {
     echo "# cryptocurrency.cv runtime environment (KEY=value). Every key in .env.example is optional."
     echo "CRON_SECRET=$(openssl rand -hex 32)"
-    echo "NEXT_PUBLIC_APP_URL=https://cryptocurrency.cv"
+    echo "NEXT_PUBLIC_APP_URL=https://${DOMAIN:-cryptocurrency.cv}"
   } > "${ROOT}/app.env"
   log "wrote a minimal ${ROOT}/app.env: no API keys, so AI features are off and market data uses keyless sources"
 else

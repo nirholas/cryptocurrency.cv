@@ -1,15 +1,23 @@
 {
-  "name": "Free Crypto News",
-  "description": "Real-time crypto news API from 200+ sources. Free, no API key.",
+  "name": "crypto-news",
+  "description": "Crypto news site and API: 300+ sources, no API key needed.",
   "repository": "https://github.com/nirholas/cryptocurrency.cv",
   "keywords": ["crypto", "news", "api", "ai"],
   "env": {
+    "CRON_SECRET": {
+      "description": "Protects the cron routes and signs the cookie of the site's own pages",
+      "generator": "secret"
+    },
     "GROQ_API_KEY": {
-      "description": "Optional — Groq API key for AI features (free at console.groq.com)",
+      "description": "Optional. Switches on the AI endpoints (free key at console.groq.com)",
       "required": false
     }
   },
-  "buildpacks": [
-    { "url": "heroku/nodejs" }
-  ]
+  "options": {
+    "allow-unauthenticated": true,
+    "memory": "2Gi",
+    "cpu": "2",
+    "port": 3000,
+    "max-instances": 3
+  }
 }

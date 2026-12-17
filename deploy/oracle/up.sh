@@ -41,7 +41,9 @@
 #   CCV_COMMIT      commit to deploy (default: head of main)
 #   CCV_REPO        git URL (default https://github.com/nirholas/cryptocurrency.cv)
 #   ROOT            install directory (default /opt/cryptocurrency-cv)
-#   DOMAIN          site host (default cryptocurrency.cv)
+#   DOMAIN          site host (default cryptocurrency.cv). It is built into the
+#                   pages, so changing it builds the image again
+#   WWW=0           do not serve and redirect www.DOMAIN
 #   ACME_EMAIL      optional contact for Let's Encrypt
 #   REPLICAS        app containers (default: one per CPU less one, 1 to 4)
 #   HEAP_MB         Node heap per replica (default: RAM left after 9 GB for the
@@ -50,15 +52,24 @@
 #                   build downloads Google Fonts, and one dropped connection
 #                   fails it; finished steps are cached between tries.
 #   BUILD_ONLY=1    build the image and stop
+#   Any of CCV_REPO, DOMAIN, WWW, EDGE, ACME_EMAIL, REPLICAS and HEAP_MB can be
+#   kept in ${ROOT}/deploy.env (KEY=value lines) instead of given each time.
 #   DRAIN_SECONDS   time old replicas get to finish requests (default 35)
 #   KEEP_IMAGES     built images kept, current included (default 3)
 
 set -uo pipefail
 
 ROOT="${ROOT:-/opt/cryptocurrency-cv}"
+# Saved choices of this server (deploy/install.sh writes them); the environment wins.
+if [[ -f "${ROOT}/deploy.env" ]]; then
+  while IFS='=' read -r key value; do
+    [[ "${key}" =~ ^(CCV_REPO|DOMAIN|WWW|EDGE|ACME_EMAIL|REPLICAS|HEAP_MB)$ && -z "${!key:-}" ]] && printf -v "${key}" '%s' "${value}"
+  done < "${ROOT}/deploy.env"
+fi
 REPO="${CCV_REPO:-https://github.com/nirholas/cryptocurrency.cv}"
 EDGE="${EDGE:-caddy}"
 DOMAIN="${DOMAIN:-cryptocurrency.cv}"
+WWW="${WWW:-1}"
 KEEP="${KEEP_IMAGES:-3}"
 DRAIN="${DRAIN_SECONDS:-35}"
 SRC="${ROOT}/src"
@@ -87,7 +98,8 @@ COMMIT="${CCV_COMMIT:-$(git ls-remote "${REPO}" refs/heads/main | cut -f1)}"
 IMAGE="cryptocurrency-cv:${COMMIT}"
 
 # --- build (the running site is untouched meanwhile) ---------------------------
-if docker image inspect "${IMAGE}" >/dev/null 2>&1; then
+built_for="$(docker image inspect -f '{{index .Config.Labels "ccv.domain"}}' "${IMAGE}" 2>/dev/null)"
+if docker image inspect "${IMAGE}" >/dev/null 2>&1 && [[ -z "${built_for}" || "${built_for}" == "${DOMAIN}" ]]; then
   log "${COMMIT} is already built"
 else
   log "building ${COMMIT}"
@@ -100,9 +112,13 @@ else
     && git -C "${SRC}" clean -qfdx || die "could not fetch ${COMMIT} from ${REPO}"
   started=$(date +%s)
   built=0
+  build_heap=8192
+  (( mem_mb < 12000 )) && build_heap=6144 # peak use is then about 6 GB
   for attempt in $(seq 1 "${BUILD_ATTEMPTS:-4}"); do
     if docker build --progress=plain -t "${IMAGE}" \
       --build-arg GIT_SHA="${COMMIT}" --build-arg BUILD_TIME="$(date -u +%FT%TZ)" \
+      --build-arg NEXT_PUBLIC_APP_URL="https://${DOMAIN}" --label "ccv.domain=${DOMAIN}" \
+      --build-arg BUILD_HEAP_MB="${build_heap}" \
       "${SRC}" > "${ROOT}/build.log" 2>&1; then
       built=1
       break
@@ -396,7 +412,7 @@ if [[ "${EDGE}" == "caddy" ]]; then
     # Caddy compresses, so nginx keeps one uncompressed copy instead of one per
     # Accept-Encoding. Caddy also replaces any X-Forwarded-For a visitor sends.
     printf '%s {\n\tencode zstd gzip\n\treverse_proxy 127.0.0.1:8080 {\n\t\theader_up -Accept-Encoding\n\t\tflush_interval -1\n\t}\n}\n\n' "${DOMAIN}"
-    printf 'www.%s {\n\tredir https://%s{uri} 308\n}\n' "${DOMAIN}" "${DOMAIN}"
+    [[ "${WWW}" == 0 ]] || printf 'www.%s {\n\tredir https://%s{uri} 308\n}\n' "${DOMAIN}" "${DOMAIN}"
   } > "${ROOT}/caddy/Caddyfile.new"
   changed=1
   cmp -s "${ROOT}/caddy/Caddyfile.new" "${ROOT}/caddy/Caddyfile" && changed=0
@@ -408,7 +424,7 @@ if [[ "${EDGE}" == "caddy" ]]; then
     docker run -d --name caddy --restart unless-stopped --network host \
       -v "${ROOT}/caddy":/etc/caddy:ro -v caddy_data:/data -v caddy_config:/config \
       caddy:2 >/dev/null || die "could not start caddy"
-    log "caddy started for ${DOMAIN} and www.${DOMAIN}"
+    log "caddy started for ${DOMAIN}$([[ "${WWW}" == 0 ]] || echo " and www.${DOMAIN}")"
   fi
 elif [[ "${EDGE}" == "tunnel" ]]; then
   docker rm -f caddy >/dev/null 2>&1

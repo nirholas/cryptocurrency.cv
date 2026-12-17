@@ -1,0 +1,72 @@
+title: Crypto news site (cryptocurrency.cv)
+description: One Ubuntu server that builds and runs the site, with HTTPS.
+schemaVersion: 1.1.0
+version: "20190304"
+locale: en
+
+variableGroups:
+  - title: Server
+    variables: [compartment_ocid, availability_domain, shape, ocpus, memory_gb, boot_volume_gb, name]
+  - title: Access
+    variables: [domain, ssh_public_key, ssh_source]
+  - title: Filled in by Oracle
+    visible: false
+    variables: [region, tenancy_ocid]
+
+variables:
+  compartment_ocid:
+    type: oci:identity:compartment:id
+    title: Compartment
+    required: true
+  availability_domain:
+    type: oci:identity:availabilitydomain:name
+    title: Availability domain
+    description: If the free shape is out of capacity, edit the stack and pick another one.
+    required: true
+    dependsOn:
+      compartmentId: ${tenancy_ocid}
+  shape:
+    type: enum
+    title: Shape
+    description: A1 (Arm) fits the Always Free allowance. E5 and E4 (AMD) are billed.
+    enum: [VM.Standard.A1.Flex, VM.Standard.E5.Flex, VM.Standard.E4.Flex]
+    default: VM.Standard.A1.Flex
+    required: true
+  ocpus:
+    type: integer
+    title: CPUs (OCPU)
+    minimum: 1
+    maximum: 16
+    default: 4
+  memory_gb:
+    type: integer
+    title: Memory (GB)
+    minimum: 8
+    maximum: 128
+    default: 24
+  boot_volume_gb:
+    type: integer
+    title: Disk (GB)
+    minimum: 50
+    maximum: 500
+    default: 100
+  name:
+    type: string
+    title: Server name
+  domain:
+    type: string
+    title: Your host name
+    description: For example news.example.com. Leave empty to get a working address on sslip.io.
+  ssh_public_key:
+    type: oci:core:ssh:publickey
+    title: SSH public key
+    required: true
+  ssh_source:
+    type: string
+    title: Addresses allowed to use SSH
+
+outputs:
+  site:
+    type: link
+    title: Site (answers when the build is done)
+primaryOutputButton: site

@@ -1,0 +1,28 @@
+# Read by the "Deploy to DigitalOcean" button. See docs/DEPLOYMENT.md.
+spec:
+  name: crypto-news
+  services:
+    - name: web
+      git:
+        repo_clone_url: https://github.com/nirholas/cryptocurrency.cv.git
+        branch: main
+      dockerfile_path: Dockerfile
+      http_port: 3000
+      instance_size_slug: apps-s-1vcpu-2gb # one copy of the site uses about 1 GB
+      instance_count: 1
+      health_check:
+        http_path: /api/version
+        initial_delay_seconds: 30
+        timeout_seconds: 10
+      envs:
+        - key: NEXT_PUBLIC_APP_URL
+          value: ${APP_URL}
+          scope: RUN_AND_BUILD_TIME
+        - key: CRON_SECRET # replace with a long random value (openssl rand -hex 32)
+          value: ""
+          type: SECRET
+          scope: RUN_TIME
+        - key: GROQ_API_KEY # optional, switches on the AI endpoints
+          value: ""
+          type: SECRET
+          scope: RUN_TIME

@@ -17,6 +17,12 @@ COPY . .
 # Build identity, surfaced by /api/version and /api/health
 ARG GIT_SHA=unknown
 ARG BUILD_TIME=unknown
+# Public origin of this deployment, e.g. https://news.example.com. Next.js writes
+# it into the pages, so it has to be known now. No default on purpose: an empty
+# string would be used as the origin, an unset one falls back to the code's own.
+ARG NEXT_PUBLIC_APP_URL
+# Node heap for the build; lower it on a machine with little memory.
+ARG BUILD_HEAP_MB=8192
 
 # DOCKER_BUILD=1 switches next.config.js to standalone output
 ENV GIT_SHA=$GIT_SHA \
@@ -24,7 +30,7 @@ ENV GIT_SHA=$GIT_SHA \
     DOCKER_BUILD=1 \
     CI=true \
     NEXT_TELEMETRY_DISABLED=1 \
-    NODE_OPTIONS=--max-old-space-size=8192
+    NODE_OPTIONS=--max-old-space-size=$BUILD_HEAP_MB
 RUN pnpm exec next build
 
 FROM node:24-alpine AS runner
@@ -61,6 +67,6 @@ USER nextjs
 EXPOSE 3000
 
 HEALTHCHECK --interval=30s --timeout=5s --start-period=10s --retries=3 \
-  CMD wget --no-verbose --tries=1 --spider http://localhost:3000/api/health || exit 1
+  CMD wget -q -T 4 -O /dev/null http://localhost:3000/api/version || exit 1
 
 CMD ["node", "server.js"]

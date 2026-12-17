@@ -1,5 +1,3 @@
-version: '3.8'
-
 services:
   # ── NGINX load balancer ──────────────────────────────────────────
   # Front door: rate limiting, response caching, request coalescing,
@@ -45,15 +43,21 @@ services:
       - NODE_ENV=production
       - PORT=3000
       - REDIS_URL=redis://redis:6379
+      - NODE_OPTIONS=--max-old-space-size=1536
+    # CRON_SECRET and any optional key of .env.example. Both replicas need the same
+    # CRON_SECRET, or each one rejects the cookies the other signed.
+    env_file:
+      - path: .env
+        required: false
     deploy:
       replicas: 2
       resources:
         limits:
           cpus: '1.0'
-          memory: 512M
+          memory: 2G  # about 1 GB in use on cryptocurrency.cv
         reservations:
           cpus: '0.25'
-          memory: 128M
+          memory: 512M
     restart: unless-stopped
     read_only: true
     tmpfs:
@@ -64,13 +68,27 @@ services:
     cap_drop:
       - ALL
     healthcheck:
-      test: ["CMD", "wget", "--no-verbose", "--tries=1", "--spider", "http://localhost:3000/api/health"]
+      test: ["CMD", "wget", "-q", "-T", "8", "-O", "/dev/null", "http://localhost:3000/api/version"]
       interval: 30s
       timeout: 10s
       retries: 3
       start_period: 40s
     depends_on:
       redis:
+        condition: service_healthy
+
+  # ── Cron (the schedule of vercel.json) ──────────────────────────
+  cron:
+    image: curlimages/curl:8.17.0
+    env_file:
+      - path: .env
+        required: false
+    entrypoint: ["sh", "/compose-cron.sh"]
+    volumes:
+      - ./deploy/compose-cron.sh:/compose-cron.sh:ro
+    restart: unless-stopped
+    depends_on:
+      app:
         condition: service_healthy
 
   # ── Redis (cache + pub/sub backbone) ────────────────────────────
@@ -126,7 +144,7 @@ services:
       - REDIS_URL=redis://redis:6379
       - NEWS_API=http://app:3000
     healthcheck:
-      test: ["CMD", "curl", "-f", "http://localhost:8081/health"]
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://localhost:8081/health"]
       interval: 15s
       timeout: 5s
       retries: 3

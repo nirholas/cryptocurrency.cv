@@ -1,0 +1,111 @@
+AWSTemplateFormatVersion: "2010-09-09"
+Description: Crypto news site (cryptocurrency.cv) on one Ubuntu server, installed by deploy/install.sh, with a fixed address and HTTPS.
+
+Parameters:
+  InstanceType:
+    Type: String
+    Default: t3a.xlarge
+    Description: At least 8 GB of memory. The 16 GB default builds faster and runs three replicas.
+    AllowedValues: [t3a.large, t3a.xlarge, t3.large, t3.xlarge, m7a.large, m7a.xlarge, m7i.large, m7i.xlarge]
+  Domain:
+    Type: String
+    Default: ""
+    Description: Your host name, for example news.example.com. Leave empty to get a working address on sslip.io.
+    AllowedPattern: ^$|^([A-Za-z0-9-]+\.)+[A-Za-z0-9-]+$
+  DiskGB:
+    Type: Number
+    Default: 60
+    MinValue: 40
+    MaxValue: 1000
+  VpcId:
+    Type: AWS::EC2::VPC::Id
+    Description: Your default VPC is fine.
+  SubnetId:
+    Type: AWS::EC2::Subnet::Id
+    Description: A public subnet of that VPC.
+  Ubuntu:
+    Type: AWS::SSM::Parameter::Value<AWS::EC2::Image::Id>
+    Default: /aws/service/canonical/ubuntu/server/24.04/stable/current/amd64/hvm/ebs-gp3/ami-id
+    Description: Newest Ubuntu 24.04 image. Leave as it is.
+
+Conditions:
+  HasDomain: !Not [!Equals [!Ref Domain, ""]]
+
+Resources:
+  # Sign-in goes through AWS Session Manager, so no SSH port is open.
+  ServerRole:
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal: { Service: ec2.amazonaws.com }
+            Action: sts:AssumeRole
+      ManagedPolicyArns:
+        - !Sub arn:${AWS::Partition}:iam::aws:policy/AmazonSSMManagedInstanceCore
+  ServerProfile:
+    Type: AWS::IAM::InstanceProfile
+    Properties:
+      Roles: [!Ref ServerRole]
+
+  WebAccess:
+    Type: AWS::EC2::SecurityGroup
+    Properties:
+      GroupDescription: HTTP and HTTPS from anywhere
+      VpcId: !Ref VpcId
+      SecurityGroupIngress:
+        - { IpProtocol: tcp, FromPort: 80, ToPort: 80, CidrIp: 0.0.0.0/0, Description: HTTP }
+        - { IpProtocol: tcp, FromPort: 443, ToPort: 443, CidrIp: 0.0.0.0/0, Description: HTTPS }
+        - { IpProtocol: udp, FromPort: 443, ToPort: 443, CidrIp: 0.0.0.0/0, Description: HTTP/3 }
+
+  Address:
+    Type: AWS::EC2::EIP
+    Properties:
+      Domain: vpc
+
+  Server:
+    Type: AWS::EC2::Instance
+    Properties:
+      ImageId: !Ref Ubuntu
+      InstanceType: !Ref InstanceType
+      IamInstanceProfile: !Ref ServerProfile
+      MetadataOptions: { HttpTokens: required }
+      NetworkInterfaces:
+        - DeviceIndex: "0"
+          SubnetId: !Ref SubnetId
+          GroupSet: [!Ref WebAccess]
+          AssociatePublicIpAddress: true
+      BlockDeviceMappings:
+        - DeviceName: /dev/sda1
+          Ebs: { VolumeSize: !Ref DiskGB, VolumeType: gp3, Encrypted: true }
+      Tags:
+        - { Key: Name, Value: !Ref AWS::StackName }
+      UserData:
+        Fn::Base64: !Sub
+          - |
+            #cloud-config
+            runcmd:
+              - systemd-run --unit=ccv-install --property=Type=oneshot --no-block bash -c 'until [ "$(curl -4 -fsS -m 10 https://checkip.amazonaws.com)" = "${Address}" ]; do sleep 5; done; curl -fsSL --retry 10 --retry-all-errors https://raw.githubusercontent.com/nirholas/cryptocurrency.cv/main/deploy/install.sh | ${DomainEnv}bash'
+          - DomainEnv: !If [HasDomain, !Sub "DOMAIN=${Domain} ", ""]
+
+  AddressOnServer:
+    Type: AWS::EC2::EIPAssociation
+    Properties:
+      AllocationId: !GetAtt Address.AllocationId
+      InstanceId: !Ref Server
+
+Outputs:
+  PublicIp:
+    Value: !Ref Address
+  Site:
+    Description: Answers when the build on the server is done, in 10 to 60 minutes.
+    Value: !If
+      - HasDomain
+      - !Sub https://${Domain}
+      - !Sub
+        - https://${Dashed}.sslip.io
+        - Dashed: !Join ["-", !Split [".", !Ref Address]]
+  SignIn:
+    Description: Then run "sudo journalctl -fu ccv-install" to follow the install.
+    Value: !Sub aws ssm start-session --target ${Server} --region ${AWS::Region}

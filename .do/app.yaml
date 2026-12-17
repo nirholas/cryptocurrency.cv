@@ -1,19 +1,30 @@
-name: free-crypto-news
+# App spec for your own copy of the repository. Put your GitHub user name in
+# `repo`, then: doctl apps create --spec .do/app.yaml
+# The "Deploy to DigitalOcean" button uses deploy.template.yaml instead.
+name: crypto-news
 services:
   - name: web
     github:
-      repo: nirholas/free-crypto-news
+      repo: YOUR-GITHUB-NAME/cryptocurrency.cv
       branch: main
       deploy_on_push: true
-    build_command: pnpm install && pnpm run build
-    run_command: pnpm run start
+    dockerfile_path: Dockerfile
     http_port: 3000
-    instance_size_slug: basic-xxs
+    instance_size_slug: apps-s-1vcpu-2gb
     instance_count: 1
-    envs:
-      - key: NODE_ENV
-        value: production
-      - key: GROQ_API_KEY
-        type: SECRET
     health_check:
-      http_path: /api/health
+      http_path: /api/version
+      initial_delay_seconds: 30
+      timeout_seconds: 10
+    envs:
+      - key: NEXT_PUBLIC_APP_URL
+        value: ${APP_URL}
+        scope: RUN_AND_BUILD_TIME
+      - key: CRON_SECRET # a long random value (openssl rand -hex 32)
+        value: ""
+        type: SECRET
+        scope: RUN_TIME
+      - key: GROQ_API_KEY # optional, switches on the AI endpoints
+        value: ""
+        type: SECRET
+        scope: RUN_TIME

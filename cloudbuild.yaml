@@ -1,41 +1,34 @@
-# Cloud Build pipeline for the cryptocurrency.cv Cloud Run service.
-# Usage (repo root):
+# Build the site with Cloud Build and deploy it to Cloud Run, in your own project.
+# One-time setup and the one-click alternative: docs/DEPLOYMENT.md.
+#
 #   gcloud builds submit --config cloudbuild.yaml \
-#     --region us-central1 --project aerial-vehicle-466722-p5 \
-#     --substitutions=_GIT_SHA=$(git rev-parse HEAD)
-# _GIT_SHA is baked into the image and reported by /api/version; a trigger
-# build can pass $COMMIT_SHA instead.
+#     --substitutions=_APP_URL=https://news.example.com,_GIT_SHA=$(git rev-parse HEAD)
+#
+# _GIT_SHA is reported by /api/version; a trigger can pass $COMMIT_SHA instead.
 
 steps:
-    - id: pull-cache
-      name: gcr.io/cloud-builders/docker
-      entrypoint: bash
-      args: ['-c', 'docker pull $_IMAGE || exit 0']
-
     - id: build
       name: gcr.io/cloud-builders/docker
       env: ['DOCKER_BUILDKIT=1']
       args:
           [
               'build',
-              '-t',
-              '$_IMAGE',
-              '--cache-from',
-              '$_IMAGE',
-              '--build-arg',
-              'BUILDKIT_INLINE_CACHE=1',
               '--build-arg',
               'GIT_SHA=$_GIT_SHA',
               '--build-arg',
               'BUILD_TIME=$_BUILD_TIME',
+              '--build-arg',
+              'NEXT_PUBLIC_APP_URL=$_APP_URL',
               '-t',
-              '$_IMAGE_REPO:$_GIT_SHA',
+              '$_IMAGE:latest',
+              '-t',
+              '$_IMAGE:$_GIT_SHA',
               '.',
           ]
 
     - id: push
       name: gcr.io/cloud-builders/docker
-      args: ['push', '--all-tags', '$_IMAGE_REPO']
+      args: ['push', '--all-tags', '$_IMAGE']
 
     - id: deploy
       name: gcr.io/google.com/cloudsdktool/cloud-sdk:slim
@@ -44,16 +37,14 @@ steps:
           [
               'run',
               'deploy',
-              'cryptocurrency-cv',
+              '$_SERVICE',
               '--image',
-              '$_IMAGE',
+              '$_IMAGE:$_GIT_SHA',
               '--project',
               '$PROJECT_ID',
               '--region',
-              'us-central1',
+              '$_REGION',
               '--allow-unauthenticated',
-              # 4Gi matches the live service since revision 00011; 2Gi here
-              # would silently halve it on the next pipeline deploy.
               '--memory',
               '4Gi',
               '--cpu',
@@ -64,26 +55,24 @@ steps:
               '1',
               '--max-instances',
               '4',
-              # PORT=3000 so the self-warming cron route (which falls back to
-              # http://localhost:3000) warms its own instance correctly.
               '--port',
               '3000',
-              '--service-account',
-              'three-ws@aerial-vehicle-466722-p5.iam.gserviceaccount.com',
+              '--update-env-vars',
+              'NEXT_PUBLIC_APP_URL=$_APP_URL',
           ]
 
 substitutions:
-    _IMAGE_REPO: us-central1-docker.pkg.dev/aerial-vehicle-466722-p5/cloud-run-source-deploy/cryptocurrency-cv
-    _IMAGE: us-central1-docker.pkg.dev/aerial-vehicle-466722-p5/cloud-run-source-deploy/cryptocurrency-cv:latest
+    _SERVICE: crypto-news
+    _REGION: us-central1
+    _IMAGE: ${_REGION}-docker.pkg.dev/${PROJECT_ID}/crypto-news/site
+    _APP_URL: https://cryptocurrency.cv
     _GIT_SHA: manual
     _BUILD_TIME: unknown
 
 options:
+    # The build needs 8 GB of memory, and this machine has 32.
     machineType: E2_HIGHCPU_32
     logging: CLOUD_LOGGING_ONLY
-
-serviceAccount: projects/aerial-vehicle-466722-p5/serviceAccounts/three-ws-build@aerial-vehicle-466722-p5.iam.gserviceaccount.com
+    dynamicSubstitutions: true
 
 timeout: 2400s
-
-images: ['$_IMAGE', '$_IMAGE_REPO:$_GIT_SHA']

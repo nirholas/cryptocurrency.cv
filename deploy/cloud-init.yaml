@@ -1,0 +1,8 @@
+#cloud-config
+# Paste this as "user data" when creating an Ubuntu 24.04 server with at least
+# 8 GB of memory (Hetzner, DigitalOcean, Vultr, Linode, OpenStack, Proxmox...).
+# The site answers on https://<ip with dashes>.sslip.io when the build is done.
+# To use your own host name, put "DOMAIN=news.example.com" before the last "bash".
+# Follow it with: sudo journalctl -fu ccv-install
+runcmd:
+  - systemd-run --unit=ccv-install --property=Type=oneshot --no-block bash -c 'curl -fsSL --retry 10 --retry-all-errors https://raw.githubusercontent.com/nirholas/cryptocurrency.cv/main/deploy/install.sh | bash'

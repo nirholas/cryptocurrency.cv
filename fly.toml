@@ -1,0 +1,28 @@
+# Fly.io. Use your own app name and region, then follow docs/DEPLOYMENT.md.
+app = "crypto-news"
+primary_region = "fra"
+
+[build]
+  dockerfile = "Dockerfile"
+
+[env]
+  PORT = "3000"
+
+[http_service]
+  internal_port = 3000
+  force_https = true
+  auto_stop_machines = "off" # news and prices are cached in memory, so keep it warm
+  auto_start_machines = true
+  min_machines_running = 1
+
+  [[http_service.checks]]
+    grace_period = "60s"
+    interval = "30s"
+    method = "GET"
+    timeout = "10s"
+    path = "/api/version"
+
+[[vm]]
+  cpu_kind = "shared"
+  cpus = 2
+  memory = "2gb" # one copy of the site uses about 1 GB

@@ -1,23 +1,31 @@
+# Render Blueprint, used by the "Deploy to Render" button. See docs/DEPLOYMENT.md.
+# Render passes these variables to the Docker build as well.
 services:
   - type: web
-    name: free-crypto-news
-    runtime: node
-    plan: free
-    buildCommand: pnpm install && pnpm run build
-    startCommand: pnpm run start
+    name: crypto-news
+    runtime: docker
+    plan: 1c-2g # one copy of the site uses about 1 GB; the free plan has 512 MB
+    autoDeployTrigger: off
+    healthCheckPath: /api/version
     envVars:
-      - key: NODE_ENV
-        value: production
-      - key: GROQ_API_KEY
+      - key: PORT
+        value: 3000
+      - key: BUILD_HEAP_MB # builds get 8 GB of memory
+        value: 6144
+      - key: CRON_SECRET
+        generateValue: true
+      - key: NEXT_PUBLIC_APP_URL # https://<your host name>
+        sync: false
+      - key: GROQ_API_KEY # optional, switches on the AI endpoints
         sync: false
       - key: REDIS_URL
         fromService:
-          type: redis
+          type: keyvalue
           name: crypto-news-cache
           property: connectionString
-    healthCheckPath: /api/health
 
-  - type: redis
+  - type: keyvalue
     name: crypto-news-cache
     plan: free
     maxmemoryPolicy: allkeys-lru
+    ipAllowList: [] # only reachable from your own services
