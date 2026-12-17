@@ -20,6 +20,7 @@
 
 import { aiCache, generateCacheKey, withCache } from './cache';
 import { GROQ_MODEL } from './ai-models';
+import { aiComplete, aiCompleteStream, aiStream, getGroqKeys, isAnyAIProviderConfigured } from './ai-provider';
 import { withSpan, metrics } from '@/lib/telemetry';
 
 const GROQ_API_URL = 'https://api.groq.com/openai/v1/chat/completions';
@@ -43,7 +44,6 @@ const MODEL_CHAIN: readonly string[] = [
   'groq/compound-mini',
 ];
 
-const DEFAULT_MODEL = MODEL_CHAIN[0];
 
 /** Upper bound on a single Groq request. Without it a slow model hangs the route. */
 const GROQ_TIMEOUT_MS = Number(process.env.GROQ_TIMEOUT_MS) || 30_000;
@@ -137,25 +137,68 @@ export class GroqRateLimitError extends Error {
 }
 
 /**
- * Check if Groq API is configured
+ * True when AI completions can be served: a Groq key is set, or any other
+ * rung of the free provider chain is available (the keyless rungs count, so
+ * this is true unless AI_DISABLE_KEYLESS=1 and no key is set). Routes use it
+ * to decide whether to offer AI features at all; callGroq falls back to the
+ * chain, so a missing or exhausted Groq key no longer turns them off.
  */
 export function isGroqConfigured(): boolean {
-  return !!process.env.GROQ_API_KEY;
+  return getGroqKeys().length > 0 || isAnyAIProviderConfigured();
+}
+
+/** Usage figures are unknown when the answer came from another provider. */
+const NO_USAGE = Object.freeze({ promptTokens: 0, completionTokens: 0, totalTokens: 0 });
+
+/**
+ * Split a chat transcript into the (system, user) pair the provider chain
+ * takes: every system message joined, then the rest as one user turn. A
+ * single user message passes through unchanged; a longer conversation is
+ * written out with speaker labels so no turn is lost.
+ */
+export function flattenMessages(messages: GroqMessage[]): { system: string; user: string } {
+  const system = messages.filter((m) => m.role === 'system').map((m) => m.content).join('\n\n');
+  const turns = messages.filter((m) => m.role !== 'system');
+  const user =
+    turns.length === 1 && turns[0].role === 'user'
+      ? turns[0].content
+      : turns.map((m) => `${m.role === 'assistant' ? 'Assistant' : 'User'}: ${m.content}`).join('\n\n');
+  return { system, user };
 }
 
 /**
- * Call Groq API with messages
+ * Call Groq with messages, then the rest of the free provider chain.
+ *
+ * Groq first, on every key (GROQ_API_KEY, then GROQ_FALLBACK_KEYS) and every
+ * model in MODEL_CHAIN: Groq meters tokens per model, so a 429 on one model
+ * moves to the next model before the next key. When Groq cannot answer (no
+ * key, quota spent, auth refused, outage) the request goes to the shared free
+ * chain (aiComplete) without Groq, instead of failing the route.
  */
 export async function callGroq(
   messages: GroqMessage[],
   options: GroqOptions = {},
 ): Promise<GroqResponse> {
-  const apiKey = process.env.GROQ_API_KEY;
-
-  if (!apiKey) {
-    throw new Error('GROQ_API_KEY not configured. Get a free key at https://console.groq.com/keys');
+  const keys = getGroqKeys();
+  if (keys.length > 0) {
+    try {
+      return await callGroqDirect(keys, messages, options);
+    } catch (err) {
+      console.warn(`[groq] ${(err as Error).message}; falling back to the free provider chain`);
+    }
   }
+  const { temperature = 0.3, maxTokens = 2048, jsonMode = false } = options;
+  const { system, user } = flattenMessages(messages);
+  const content = await aiComplete(system, user, { temperature, maxTokens, jsonMode, excludeProviders: ['groq'] }, true);
+  return { content, usage: { ...NO_USAGE } };
+}
 
+/** Groq only, every key and model. Throws a typed error when none answers. */
+async function callGroqDirect(
+  keys: string[],
+  messages: GroqMessage[],
+  options: GroqOptions,
+): Promise<GroqResponse> {
   const { model: requestedModel, temperature = 0.3, maxTokens = 2048, jsonMode = false } = options;
   const candidates = modelsToTry(requestedModel);
 
@@ -168,93 +211,101 @@ export async function callGroq(
     },
     async (span) => {
       const start = Date.now();
+      const refusals: string[] = [];
+      let rateLimited = false;
 
-      let response: Response | undefined;
-      let model = candidates[0];
+      for (const apiKey of keys) {
+        for (const model of candidates) {
+          const body: Record<string, unknown> = {
+            model,
+            messages,
+            temperature,
+            max_tokens: maxTokens,
+            // gpt-oss reasons first; low effort keeps short budgets for the answer.
+            ...(model.startsWith('openai/gpt-oss') && { reasoning_effort: 'low' }),
+          };
+          if (jsonMode) {
+            body.response_format = { type: 'json_object' };
+          }
 
-      for (const candidate of candidates) {
-        model = candidate;
-        const body: Record<string, unknown> = {
-          model,
-          messages,
-          temperature,
-          max_tokens: maxTokens,
-        };
-        if (jsonMode) {
-          body.response_format = { type: 'json_object' };
+          let attempt: Response;
+          try {
+            attempt = await fetch(GROQ_API_URL, {
+              method: 'POST',
+              headers: {
+                'Content-Type': 'application/json',
+                Authorization: `Bearer ${apiKey}`,
+              },
+              body: JSON.stringify(body),
+              signal: AbortSignal.timeout(GROQ_TIMEOUT_MS),
+            });
+          } catch (err) {
+            metrics.aiErrors.add(1, { model, provider: 'groq' });
+            refusals.push(`${model}: ${(err as Error).message}`);
+            continue;
+          }
+
+          if (attempt.ok) {
+            const data = await attempt.json();
+            const content: string = data.choices?.[0]?.message?.content || '';
+            if (!content.trim()) {
+              refusals.push(`${model}: empty answer`);
+              continue;
+            }
+            const usage = data.usage || {};
+            const latencyMs = Date.now() - start;
+            const promptTokens = usage.prompt_tokens || 0;
+            const completionTokens = usage.completion_tokens || 0;
+            const totalTokens = usage.total_tokens || 0;
+
+            span.setAttribute('ai.model', model);
+            span.setAttribute('ai.prompt_tokens', promptTokens);
+            span.setAttribute('ai.completion_tokens', completionTokens);
+            span.setAttribute('ai.total_tokens', totalTokens);
+            span.setAttribute('ai.latency_ms', latencyMs);
+            metrics.aiInferences.add(1, { model, provider: 'groq' });
+            metrics.aiLatency.record(latencyMs, { model });
+            metrics.aiTokens.add(totalTokens, { model });
+
+            return { content, usage: { promptTokens, completionTokens, totalTokens } };
+          }
+
+          const error = await attempt.text();
+          metrics.aiErrors.add(1, { model, provider: 'groq' });
+
+          if (attempt.status === 401 || attempt.status === 403) {
+            refusals.push(`key ...${apiKey.slice(-4)} refused (${attempt.status})`);
+            break; // this key fails on every model: next key
+          }
+          if (attempt.status === 429 || attempt.status === 402) {
+            rateLimited = true;
+            refusals.push(`${model}: rate-limited (${attempt.status})`);
+            continue; // per-model quota: the next model may still have room
+          }
+          if (isModelGoneError(attempt.status, error)) {
+            retiredModels.add(model);
+            console.warn(`[groq] model ${model} is unavailable, falling back to the next model`);
+            continue;
+          }
+          if (attempt.status >= 500) {
+            refusals.push(`${model}: ${attempt.status}`);
+            continue;
+          }
+          throw new Error(`Groq API error: ${attempt.status} - ${error}`);
         }
-
-        const attempt = await fetch(GROQ_API_URL, {
-          method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-            Authorization: `Bearer ${apiKey}`,
-          },
-          body: JSON.stringify(body),
-          signal: AbortSignal.timeout(GROQ_TIMEOUT_MS),
-        });
-
-        if (attempt.ok) {
-          response = attempt;
-          break;
-        }
-
-        const error = await attempt.text();
-        metrics.aiErrors.add(1, { model, provider: 'groq' });
-
-        if (attempt.status === 401) {
-          throw new GroqAuthError(`Groq API authentication failed: ${error}`);
-        }
-
-        if (attempt.status === 429 || attempt.status === 402) {
-          throw new GroqRateLimitError(
-            `Groq rate-limited / out of quota (${attempt.status}): ${error}`,
-            attempt.status,
-          );
-        }
-
-        if (isModelGoneError(attempt.status, error) && candidate !== candidates.at(-1)) {
-          retiredModels.add(candidate);
-          console.warn(`[groq] model ${candidate} is unavailable, falling back to the next model`);
-          continue;
-        }
-
-        throw new Error(`Groq API error: ${attempt.status} - ${error}`);
       }
 
-      if (!response) {
-        throw new Error(`Groq API error: no model in the chain answered (tried ${candidates.join(', ')})`);
-      }
-
-      span.setAttribute('ai.model', model);
-      const data = await response.json();
-      const content = data.choices?.[0]?.message?.content || '';
-      const usage = data.usage || {};
-      const latencyMs = Date.now() - start;
-
-      const promptTokens = usage.prompt_tokens || 0;
-      const completionTokens = usage.completion_tokens || 0;
-      const totalTokens = usage.total_tokens || 0;
-
-      span.setAttribute('ai.prompt_tokens', promptTokens);
-      span.setAttribute('ai.completion_tokens', completionTokens);
-      span.setAttribute('ai.total_tokens', totalTokens);
-      span.setAttribute('ai.latency_ms', latencyMs);
-      metrics.aiInferences.add(1, { model, provider: 'groq' });
-      metrics.aiLatency.record(latencyMs, { model });
-      metrics.aiTokens.add(totalTokens, { model });
-
-      return {
-        content,
-        usage: { promptTokens, completionTokens, totalTokens },
-      };
+      const summary = `no Groq key or model answered (${refusals.join('; ') || `tried ${candidates.join(', ')}`})`;
+      if (rateLimited) throw new GroqRateLimitError(`Groq rate-limited / out of quota: ${summary}`);
+      throw new GroqAuthError(`Groq unavailable: ${summary}`);
     },
   );
 }
 
 /**
- * Stream a Groq completion as an OpenAI-compatible SSE ReadableStream.
- * Each chunk emitted is a raw server-sent-events string ready to pipe.
+ * Stream a completion as an OpenAI-compatible SSE ReadableStream, over the
+ * free provider chain (Groq first). Each chunk emitted is a raw
+ * server-sent-events string ready to pipe.
  *
  * Format per chunk:  `data: {"token":"..."}\n\n`
  * Terminal chunk:   `data: [DONE]\n\n`
@@ -263,84 +314,9 @@ export function callGroqStream(
   messages: GroqMessage[],
   options: GroqOptions = {},
 ): ReadableStream<string> {
-  const apiKey = process.env.GROQ_API_KEY;
-  if (!apiKey) {
-    throw new Error('GROQ_API_KEY not configured');
-  }
-
-  const { model = DEFAULT_MODEL, temperature = 0.3, maxTokens = 2048 } = options;
-
-  const body = JSON.stringify({
-    model,
-    messages,
-    temperature,
-    max_tokens: maxTokens,
-    stream: true,
-  });
-
-  return new ReadableStream<string>({
-    async start(controller) {
-      let response: Response;
-      try {
-        response = await fetch(GROQ_API_URL, {
-          method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-            Authorization: `Bearer ${apiKey}`,
-          },
-          body,
-        });
-      } catch (err) {
-        controller.error(err);
-        return;
-      }
-
-      if (!response.ok || !response.body) {
-        const msg = await response.text().catch(() => String(response.status));
-        if (response.status === 401) {
-          controller.error(new GroqAuthError(`Groq stream authentication failed: ${msg}`));
-          return;
-        }
-        controller.error(new Error(`Groq stream error: ${msg}`));
-        return;
-      }
-
-      const reader = response.body.getReader();
-      const decoder = new TextDecoder();
-      let buffer = '';
-
-      try {
-        while (true) {
-          const { done, value } = await reader.read();
-          if (done) break;
-
-          buffer += decoder.decode(value, { stream: true });
-          const lines = buffer.split('\n');
-          buffer = lines.pop() ?? '';
-
-          for (const line of lines) {
-            const text = line.trim();
-            if (!text || text === 'data: [DONE]') continue;
-            if (!text.startsWith('data: ')) continue;
-            try {
-              const json = JSON.parse(text.slice(6));
-              const token = json.choices?.[0]?.delta?.content;
-              if (token) {
-                controller.enqueue(`data: ${JSON.stringify({ token })}\n\n`);
-              }
-            } catch {
-              // malformed chunk — skip
-            }
-          }
-        }
-      } finally {
-        reader.releaseLock();
-      }
-
-      controller.enqueue('data: [DONE]\n\n');
-      controller.close();
-    },
-  });
+  const { temperature = 0.3, maxTokens = 2048 } = options;
+  const { system, user } = flattenMessages(messages);
+  return aiCompleteStream(system, user, { temperature, maxTokens }, true);
 }
 
 /**
@@ -432,84 +408,24 @@ export function simpleHash(str: string): string {
 }
 
 /**
- * Stream Groq API response
- * Returns an async generator that yields content chunks
+ * Stream a completion over the free provider chain (Groq first).
+ * Returns an async generator that yields content chunks.
  */
 export async function* streamGroq(
   messages: GroqMessage[],
   options: GroqOptions = {},
 ): AsyncGenerator<string, void, unknown> {
-  const apiKey = process.env.GROQ_API_KEY;
-
-  if (!apiKey) {
-    throw new Error('GROQ_API_KEY not configured. Get a free key at https://console.groq.com/keys');
-  }
-
-  const { model = DEFAULT_MODEL, temperature = 0.3, maxTokens = 2048 } = options;
-
-  const body = {
-    model,
-    messages,
-    temperature,
-    max_tokens: maxTokens,
-    stream: true,
-  };
-
-  const response = await fetch(GROQ_API_URL, {
-    method: 'POST',
-    headers: {
-      'Content-Type': 'application/json',
-      Authorization: `Bearer ${apiKey}`,
-    },
-    body: JSON.stringify(body),
-  });
-
-  if (!response.ok) {
-    const error = await response.text();
-    if (response.status === 401) {
-      throw new GroqAuthError(`Groq API authentication failed: ${error}`);
-    }
-    if (response.status === 429 || response.status === 402) {
-      throw new GroqRateLimitError(
-        `Groq rate-limited / out of quota (${response.status}): ${error}`,
-        response.status,
-      );
-    }
-    throw new Error(`Groq API error: ${response.status} - ${error}`);
-  }
-
-  if (!response.body) {
-    throw new Error('No response body');
-  }
-
-  const reader = response.body.getReader();
+  const { temperature = 0.3, maxTokens = 2048 } = options;
+  const { system, user } = flattenMessages(messages);
+  const stream = await aiStream(system, user, { temperature, maxTokens }, true);
+  const reader = stream.getReader();
   const decoder = new TextDecoder();
-  let buffer = '';
-
   try {
     while (true) {
       const { done, value } = await reader.read();
       if (done) break;
-
-      buffer += decoder.decode(value, { stream: true });
-      const lines = buffer.split('\n');
-      buffer = lines.pop() || '';
-
-      for (const line of lines) {
-        const trimmed = line.trim();
-        if (!trimmed || trimmed === 'data: [DONE]') continue;
-        if (!trimmed.startsWith('data: ')) continue;
-
-        try {
-          const json = JSON.parse(trimmed.slice(6));
-          const content = json.choices?.[0]?.delta?.content;
-          if (content) {
-            yield content;
-          }
-        } catch {
-          // Skip malformed JSON chunks
-        }
-      }
+      const text = decoder.decode(value, { stream: true });
+      if (text) yield text;
     }
   } finally {
     reader.releaseLock();
