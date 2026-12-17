@@ -113,46 +113,72 @@ Free Crypto News provides comprehensive AI-powered features for deeper news anal
 
 ### Supported Providers
 
-The AI system supports multiple providers (priority order):
+Every AI feature runs on **one chain of free providers**, tried in order. When a
+provider is out of quota, refuses, times out, has retired its model or answers
+nothing, the next one answers, so no single vendor's free tier can take the AI
+features down. **No key is required**: four keyless providers are always in the
+chain. Each key you add brings another provider with its own free quota.
 
-Every model name is configurable per deployment. The `*_MODEL` variables below
-are optional; the fallback shown is what `src/lib/ai-models.ts` uses when the
-variable is unset.
+The chain lives in `src/lib/ai-provider.ts` (`buildProviderChain()`); its model
+pins follow the three.ws free chain, where each was measured live.
 
-| Provider | API Key Env | Model Env | Fallback model |
-|----------|-------------|-----------|----------------|
-| OpenAI | `OPENAI_API_KEY` | `OPENAI_MODEL` | `gpt-4o` |
-| Anthropic | `ANTHROPIC_API_KEY` | `ANTHROPIC_MODEL` | `claude-sonnet-4-6` |
-| Groq | `GROQ_API_KEY` | `GROQ_MODEL`, `GROQ_FAST_MODEL` | `qwen/qwen3.8-27b` |
-| OpenRouter | `OPENROUTER_API_KEY` | `OPENROUTER_MODEL` | `meta-llama/llama-3.3-70b-instruct` |
-| Gemini | `GEMINI_API_KEY` | `GEMINI_MODEL` | `gemini-2.0-flash` |
+| # | Provider | Model | Key | Free tier |
+|---|----------|-------|-----|-----------|
+| 1 | Groq | `qwen/qwen3.8-27b` (`GROQ_MODEL`) | `GROQ_API_KEY` (+ `GROQ_FALLBACK_KEYS`) | Per-model daily caps |
+| 2 | Groq | `openai/gpt-oss-120b` | same | Separate per-model bucket |
+| 3 | Cerebras | `llama-3.3-70b` | `CEREBRAS_API_KEY` | About 1M tokens/day |
+| 4 | OpenRouter | `google/gemma-4-31b-it:free`, then Nemotron Super VL and Ultra `:free` | `OPENROUTER_API_KEY` (+ `OPENROUTER_FALLBACK_KEYS`) | `:free` models only: never billed |
+| 5 | NVIDIA NIM | `nvidia/nemotron-3-ultra-550b-a55b` | `NVIDIA_API_KEY` (+ `NVIDIA_FALLBACK_KEYS`) | Developer tier |
+| 6 | SambaNova | `Meta-Llama-3.3-70B-Instruct` | `SAMBANOVA_API_KEY` | About 20 req/min |
+| 7 | Mistral | `mistral-small-latest` | `MISTRAL_API_KEY` | Experiment tier |
+| 8 | Z.AI | `glm-4.7-flash` | `ZAI_API_KEY` | Free Flash models |
+| 9 | Cloudflare Workers AI | `@cf/meta/llama-3.3-70b-instruct-fp8-fast` | `CLOUDFLARE_ACCOUNT_ID` + `CLOUDFLARE_AI_API_TOKEN` | 10,000 neurons/day |
+| 10 | Hugging Face | `meta-llama/Llama-3.3-70B-Instruct` | `HF_TOKEN` (+ `HF_FALLBACK_TOKENS`) | Small monthly credit |
+| 11-12 | Kilo Code | Nemotron Ultra, then Super VL (`:free`) | none (`KILO_API_KEY` optional) | Keyless, about 200 req/hour |
+| 13 | OVHcloud AI Endpoints | `Meta-Llama-3_3-70B-Instruct` | none | Keyless, 2 req/min per IP |
+| 14 | Gemini | `GEMINI_MODEL` | `GEMINI_API_KEY` | AI Studio free tier |
+| 15 | Pollinations | `openai-fast` | none | Keyless |
+| 16 | LLM7.io | `gemma4:31b` | none (`LLM7_API_KEY` optional) | Keyless |
+| 17 | SiliconFlow | `Qwen/Qwen3-8B` | `SILICONFLOW_API_KEY` | Free small model |
+| 18 | NVIDIA NIM | `nvidia/nemotron-3.5-lightning-30b-a3b` | `NVIDIA_API_KEY` | Separate NIM function |
+| 19 | Groq | `openai/gpt-oss-20b` | `GROQ_API_KEY` | Separate per-model bucket |
+| last | OpenAI, Anthropic | `OPENAI_MODEL`, `ANTHROPIC_MODEL` | `OPENAI_API_KEY`, `ANTHROPIC_API_KEY` | **Paid**, optional, tried after every free provider |
+
+How the chain behaves:
+
+- A provider that answers 429/402 goes to the back of the chain for 60 seconds,
+  so the next requests don't pay its round trip first. It is still tried last.
+- A provider that refuses the key (401/403) is skipped for 10 minutes.
+- Every provider has a timeout (25 s; 30 s for NVIDIA). A 400 (malformed
+  request) stops the chain at once instead of being retried everywhere.
+- Streaming walks the same chain; when no provider can stream it falls back to
+  one buffered answer.
+- `callGroq` and the other Groq helpers try every Groq key and model first,
+  then hand the request to the rest of the chain.
+- `AI_DISABLE_KEYLESS=1` leaves the keyless providers out, so prompts only reach
+  providers you hold an account with.
+
+**Image analysis** (`/api/chart-analysis`) uses a separate free vision chain
+(`buildVisionChain()`): Nemotron Super VL on OpenRouter `:free`, the same model
+on Kilo's keyless pool, then Gemma 4 on OpenRouter `:free`. Gemini is tried
+first when keyed, and OpenAI and Anthropic last when keyed.
 
 ### Environment Variables
 
 ```env
-# Choose ONE provider (first available is used).
-# Every *_MODEL line is optional: omit it to take the fallback above.
-
-# Option 1: OpenAI
-OPENAI_API_KEY=sk-...
-OPENAI_MODEL=gpt-4o
-
-# Option 2: Anthropic
-ANTHROPIC_API_KEY=sk-ant-...
-ANTHROPIC_MODEL=claude-sonnet-4-6
-
-# Option 3: Groq (free tier available)
+# Nothing is required: the keyless providers answer without any key.
+# Each key adds a provider with its own free quota (see the table above).
 GROQ_API_KEY=gsk_...
-GROQ_MODEL=qwen/qwen3.8-27b
-GROQ_FAST_MODEL=qwen/qwen3.8-27b   # high-volume work: enrichment, translation
-
-# Option 4: OpenRouter (many models)
-OPENROUTER_API_KEY=sk-or-...
-OPENROUTER_MODEL=meta-llama/llama-3.3-70b-instruct
-
-# Option 5: Google Gemini
+GROQ_FALLBACK_KEYS=gsk_...,gsk_...        # other accounts: separate quota
+NVIDIA_API_KEY=nvapi-...
+OPENROUTER_API_KEY=sk-or-...              # ':free' models only, never billed
+CLOUDFLARE_ACCOUNT_ID=...
+CLOUDFLARE_AI_API_TOKEN=...
 GEMINI_API_KEY=...
-GEMINI_MODEL=gemini-2.0-flash
+
+# Optional paid backstops, tried after every free provider.
+# OPENAI_API_KEY=sk-...
+# ANTHROPIC_API_KEY=sk-ant-...
 ```
 
 ### Check Configuration
@@ -2048,7 +2074,7 @@ edits.
 | **Groq** | `GROQ_MODEL` (and `GROQ_FAST_MODEL`) | `qwen/qwen3.8-27b` | ⚡⚡⚡ | FREE | Development, high-volume |
 | **OpenAI** | `OPENAI_MODEL` | `gpt-4o` | ⚡⚡ | Paid | Production, best quality |
 | **Anthropic** | `ANTHROPIC_MODEL` | `claude-sonnet-4-6` | ⚡⚡ | Paid | Long-context reasoning |
-| **OpenRouter** | `OPENROUTER_MODEL` | `meta-llama/llama-3.3-70b-instruct` | ⚡⚡ | Varies | Model flexibility |
+| **OpenRouter** | `OPENROUTER_MODEL` (`:free` only) | `google/gemma-4-31b-it:free` | ⚡⚡ | FREE | Model flexibility, vision |
 | **Gemini** | `GEMINI_MODEL` | `gemini-2.0-flash` | ⚡⚡⚡ | Varies | Multimodal, long context |
 
 ### Groq model fallback chain
