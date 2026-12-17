@@ -450,10 +450,15 @@ function requestHeaders(config: AIConfig, title: string): Record<string, string>
   };
 }
 
+/** One part of a multimodal user message (OpenAI chat format). */
+export type ChatContentPart =
+  | { type: 'text'; text: string }
+  | { type: 'image_url'; image_url: { url: string } };
+
 function chatBody(
   config: AIConfig,
   systemPrompt: string,
-  userPrompt: string,
+  userPrompt: string | ChatContentPart[],
   maxTokens: number,
   temperature: number,
   extra: Record<string, unknown> = {},
@@ -590,11 +595,15 @@ export function resetAIProviderCooldowns(): void {
  * The chain for one call: excluded providers removed, rungs that refused on
  * auth within the cooldown removed, recently rate-limited rungs moved last.
  */
-function chainForCall(preferGroq: boolean, exclude: AIProvider[] = []): { configs: AIConfig[]; skipped: Error[] } {
+function chainForCall(
+  preferGroq: boolean,
+  exclude: AIProvider[] = [],
+  chain: AIConfig[] = getAllAIConfigs(preferGroq),
+): { configs: AIConfig[]; skipped: Error[] } {
   const skipped: Error[] = [];
   const ready: AIConfig[] = [];
   const throttled: AIConfig[] = [];
-  for (const config of getAllAIConfigs(preferGroq)) {
+  for (const config of chain) {
     if (exclude.includes(config.provider)) continue;
     if (isCoolingDown(config)) {
       skipped.push(new Error(`${config.provider} skipped: refused by billing or auth within the last 10 minutes`));
@@ -694,6 +703,71 @@ export async function aiComplete(
   throw new AIAllProvidersUnavailableError(skipErrors.map((e) => e.message));
 }
 
+// =============================================================================
+// VISION
+// =============================================================================
+
+/**
+ * Free rungs that read images, each checked live with a chart image
+ * (2026-12-17): Nemotron Super VL on OpenRouter ':free' and on Kilo's keyless
+ * pool, then Gemma 4 on OpenRouter ':free'. NVIDIA NIM does not serve Super VL
+ * (404); Cloudflare's vision model needs a license acceptance per account.
+ */
+const VISION_SUPER_VL_MODEL = 'nvidia/nemotron-3.5-super-vl:free';
+const VISION_GEMMA_MODEL = 'google/gemma-4-31b-it:free';
+
+/** The free vision chain, in order. Gemini and the paid providers are tried by callers that need them. */
+export function buildVisionChain(): AIConfig[] {
+  const chain: AIConfig[] = [];
+  const keys = openRouterKeys();
+  const openrouter = (model: string) =>
+    keys.map((apiKey): AIConfig => ({ provider: 'openrouter', model, apiKey, baseUrl: 'https://openrouter.ai/api/v1', timeoutMs: 60_000 }));
+  chain.push(...openrouter(VISION_SUPER_VL_MODEL));
+  if (keylessEnabled()) {
+    chain.push({
+      provider: 'kilo',
+      model: VISION_SUPER_VL_MODEL,
+      apiKey: process.env.KILO_API_KEY?.trim() ?? '',
+      baseUrl: KILO_URL,
+      extraBody: KILO_NO_REASONING,
+      timeoutMs: 60_000,
+    });
+  }
+  chain.push(...openrouter(VISION_GEMMA_MODEL));
+  return chain;
+}
+
+/**
+ * Ask a question about an image over the free vision chain, with the same
+ * fallback rules as aiComplete. Throws AIAllProvidersUnavailableError when no
+ * rung can answer (or there is none: keyless off and no OpenRouter key).
+ */
+export async function aiVisionComplete(
+  prompt: string,
+  image: { mimeType: string; base64: string },
+  options: AICompleteOptions = {},
+): Promise<string> {
+  const { maxTokens = 4000, temperature = 0.2, title = 'Crypto News AI' } = options;
+  const { configs, skipped } = chainForCall(false, options.excludeProviders, buildVisionChain());
+  const content: ChatContentPart[] = [
+    { type: 'image_url', image_url: { url: `data:${image.mimeType};base64,${image.base64}` } },
+    { type: 'text', text: prompt },
+  ];
+  const skipErrors: Error[] = [...skipped];
+  for (const config of configs) {
+    try {
+      // No response_format: not every free vision rung accepts it; the prompt asks for JSON.
+      return await openAICompatComplete(config, '', content, { ...options, maxTokens, temperature, title, jsonMode: false });
+    } catch (err) {
+      if (!isSkippable(err)) throw err;
+      console.warn(`AI vision ${config.provider} (${config.model}) unavailable (${err.name}), trying next provider...`, err.message);
+      noteRefusal(config, err);
+      skipErrors.push(err);
+    }
+  }
+  throw new AIAllProvidersUnavailableError(skipErrors.length ? skipErrors.map((e) => e.message) : ['no free vision provider available']);
+}
+
 /**
  * Internal: execute a completion against a specific provider config.
  */
@@ -765,11 +839,22 @@ async function aiCompleteWithConfig(
   }
 
   // Every other provider speaks the OpenAI chat completions format.
+  return openAICompatComplete(config, systemPrompt, userPrompt, { ...options, maxTokens, temperature, jsonMode, title });
+}
+
+/** One completion against an OpenAI-compatible rung; typed errors for every refusal. */
+async function openAICompatComplete(
+  config: AIConfig,
+  systemPrompt: string,
+  userContent: string | ChatContentPart[],
+  options: AICompleteOptions & { maxTokens: number; temperature: number; title: string },
+): Promise<string> {
+  const { maxTokens, temperature, jsonMode = false, title } = options;
   const response = await postWithTimeout(
     config,
     {
       headers: requestHeaders(config, title),
-      body: chatBody(config, systemPrompt, userPrompt, maxTokens, temperature, jsonMode ? { response_format: { type: 'json_object' } } : {}),
+      body: chatBody(config, systemPrompt, userContent, maxTokens, temperature, jsonMode ? { response_format: { type: 'json_object' } } : {}),
     },
     options.signal,
   );

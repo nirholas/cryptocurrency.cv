@@ -32,6 +32,8 @@ import {
   AIAllProvidersUnavailableError,
   AIProviderUnavailableError,
   aiComplete,
+  aiVisionComplete,
+  buildVisionChain,
   classifyGeminiError,
   getAIConfigOrNull,
   isAIUnavailableError,
@@ -369,37 +371,41 @@ export async function analyzeChart(
   symbol?: string,
   timeframe?: string
 ): Promise<ChartAnalysis> {
-  // Try providers in vision-capability order
+  // Vision providers in order: Gemini when keyed, then the free vision chain
+  // (OpenRouter ':free' and Kilo's keyless pool), then the paid ones when keyed.
   const geminiConfig = getVisionConfig('gemini');
   const anthropicConfig = getVisionConfig('anthropic');
   const openaiConfig = getVisionConfig('openai');
+  const hasFreeVision = buildVisionChain().length > 0;
 
-  const configs = [geminiConfig, anthropicConfig, openaiConfig].filter(Boolean) as AIConfig[];
+  type VisionStep = { name: string; run: () => Promise<string> };
+  const prompt = buildChartPrompt(symbol, timeframe);
+  const steps: VisionStep[] = [
+    ...(geminiConfig ? [{ name: 'gemini', run: () => analyzeWithGemini(imageBase64, mimeType, prompt, geminiConfig) }] : []),
+    ...(hasFreeVision
+      ? [{ name: 'free vision chain', run: () => aiVisionComplete(prompt, { mimeType, base64: imageBase64 }, { maxTokens: 4000, temperature: 0.2 }) }]
+      : []),
+    ...(anthropicConfig ? [{ name: 'anthropic', run: () => analyzeWithClaude(imageBase64, mimeType, prompt, anthropicConfig) }] : []),
+    ...(openaiConfig ? [{ name: 'openai', run: () => analyzeWithOpenAI(imageBase64, mimeType, prompt, openaiConfig) }] : []),
+  ];
 
-  if (configs.length === 0) {
+  if (steps.length === 0) {
     throw new ChartAnalysisNotConfiguredError(
-      'No vision-capable AI provider configured. Set GEMINI_API_KEY, ANTHROPIC_API_KEY, or OPENAI_API_KEY.'
+      'No vision-capable AI provider available. Set OPENROUTER_API_KEY (":free" models), GEMINI_API_KEY, or allow the keyless providers (unset AI_DISABLE_KEYLESS).'
     );
   }
 
-  const prompt = buildChartPrompt(symbol, timeframe);
   let rawAnalysis = '';
   const failures: unknown[] = [];
 
   // Try each provider until one succeeds
-  for (const config of configs) {
+  for (const step of steps) {
     try {
-      if (config.provider === 'gemini') {
-        rawAnalysis = await analyzeWithGemini(imageBase64, mimeType, prompt, config);
-      } else if (config.provider === 'anthropic') {
-        rawAnalysis = await analyzeWithClaude(imageBase64, mimeType, prompt, config);
-      } else if (config.provider === 'openai') {
-        rawAnalysis = await analyzeWithOpenAI(imageBase64, mimeType, prompt, config);
-      }
+      rawAnalysis = stripJsonFences(await step.run());
       break; // success
     } catch (err) {
       failures.push(err);
-      console.warn(`[Chart Analysis] ${config.provider} failed:`, err);
+      console.warn(`[Chart Analysis] ${step.name} failed:`, err);
     }
   }
 
@@ -543,6 +549,12 @@ ${buildChartPrompt(symbol, timeframe)}`;
 // ---------------------------------------------------------------------------
 // Helpers
 // ---------------------------------------------------------------------------
+
+/** Remove a markdown code fence some models wrap their JSON in. */
+function stripJsonFences(text: string): string {
+  const fenced = text.trim().match(/^```(?:json)?\s*([\s\S]*?)\s*```$/i);
+  return fenced ? fenced[1] : text.trim();
+}
 
 function getVisionConfig(provider: string): AIConfig | null {
   switch (provider) {

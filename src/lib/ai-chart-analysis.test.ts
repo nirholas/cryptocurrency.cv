@@ -3,7 +3,15 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import * as ai from './ai-provider';
 import { analyzeChart, analyzeOHLCData, ChartAnalysisNotConfiguredError } from './ai-chart-analysis';
 
-const KEYS = ['GEMINI_API_KEY', 'GOOGLE_AI_API_KEY', 'ANTHROPIC_API_KEY', 'OPENAI_API_KEY'] as const;
+const KEYS = [
+  'GEMINI_API_KEY',
+  'GOOGLE_AI_API_KEY',
+  'ANTHROPIC_API_KEY',
+  'OPENAI_API_KEY',
+  'OPENROUTER_API_KEY',
+  'OPENROUTER_FALLBACK_KEYS',
+  'AI_DISABLE_KEYLESS',
+] as const;
 const saved: Partial<Record<(typeof KEYS)[number], string>> = {};
 
 function jsonResponse(body: unknown, status = 200): Response {
@@ -18,6 +26,10 @@ describe('ai-chart-analysis', () => {
       saved[key] = process.env[key];
       delete process.env[key];
     }
+    // The paid-provider tests below count fetch calls: keep the free chains out
+    // unless a test opts back in.
+    process.env.AI_DISABLE_KEYLESS = '1';
+    ai.resetAIProviderCooldowns();
   });
 
   afterEach(() => {
@@ -59,6 +71,28 @@ describe('ai-chart-analysis', () => {
       const error = await analyzeChart('AAAA', 'image/png').catch((e: unknown) => e);
       expect(error).toBeInstanceOf(ai.AIAllProvidersUnavailableError);
       expect(ai.isAIUnavailableError(error)).toBe(true);
+    });
+
+    it('uses the free vision chain when no vision key is set: OpenRouter Super VL, then Kilo keyless', async () => {
+      delete process.env.AI_DISABLE_KEYLESS;
+      process.env.OPENROUTER_API_KEY = 'sk-or-a';
+      const fetchSpy = vi
+        .spyOn(globalThis, 'fetch')
+        .mockResolvedValueOnce(jsonResponse({ error: 'rate limited' }, 429))
+        .mockResolvedValueOnce(
+          jsonResponse({ choices: [{ message: { content: '```json\n' + JSON.stringify({ bias: 'bearish', confidence: 61 }) + '\n```' } }] }),
+        );
+
+      const result = await analyzeChart('AAAA', 'image/png', 'ETH', '4h');
+      expect(result.bias).toBe('bearish');
+      expect(result.confidence).toBe(61);
+      const calls = fetchSpy.mock.calls.map(([url, init]) => ({
+        host: new URL(String(url)).hostname,
+        body: JSON.parse(String((init as RequestInit).body)),
+      }));
+      expect(calls.map((c) => c.host)).toEqual(['openrouter.ai', 'api.kilo.ai']);
+      expect(calls.every((c) => c.body.model.endsWith(':free'))).toBe(true);
+      expect(calls[0].body.messages[0].content[0]).toEqual({ type: 'image_url', image_url: { url: 'data:image/png;base64,AAAA' } });
     });
 
     it('rethrows a failure that is not a provider refusal', async () => {
