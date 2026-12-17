@@ -40,18 +40,30 @@ if command -v cloud-init >/dev/null; then
 fi
 
 export DEBIAN_FRONTEND=noninteractive
+# Ubuntu's own update timers can hold the apt locks after cloud-init is done, and
+# apt does not wait for the package list lock by itself. stdin is closed because
+# this script itself may be arriving on it (ssh ... 'bash -s').
+apt_get() {
+  local try
+  for try in $(seq 1 30); do
+    apt-get -o DPkg::Lock::Timeout=300 "$@" </dev/null >/dev/null && return 0
+    log "apt-get $1 did not succeed (try ${try} of 30), waiting 10s"
+    sleep 10
+  done
+  return 1
+}
 if docker compose version >/dev/null 2>&1; then
   log "docker already installed: $(docker --version)"
 else
-  apt-get update -q >/dev/null
-  apt-get install -qy ca-certificates curl gnupg git openssl >/dev/null
+  apt_get update -q
+  apt_get install -qy ca-certificates curl gnupg git openssl
   install -m 0755 -d /etc/apt/keyrings
   curl -fsSL https://download.docker.com/linux/ubuntu/gpg -o /etc/apt/keyrings/docker.asc
   chmod a+r /etc/apt/keyrings/docker.asc
   echo "deb [arch=$(dpkg --print-architecture) signed-by=/etc/apt/keyrings/docker.asc] https://download.docker.com/linux/ubuntu ${VERSION_CODENAME} stable" \
     > /etc/apt/sources.list.d/docker.list
-  apt-get update -q >/dev/null
-  apt-get install -qy docker-ce docker-ce-cli containerd.io docker-buildx-plugin docker-compose-plugin >/dev/null
+  apt_get update -q
+  apt_get install -qy docker-ce docker-ce-cli containerd.io docker-buildx-plugin docker-compose-plugin
   log "installed $(docker --version)"
 fi
 
