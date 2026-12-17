@@ -45,9 +45,15 @@ export const OPENAI_MODEL = process.env.OPENAI_MODEL || 'gpt-4o';
 /** Anthropic chat model. */
 export const ANTHROPIC_MODEL = process.env.ANTHROPIC_MODEL || 'claude-sonnet-4-6';
 
-/** OpenRouter chat model. */
-export const OPENROUTER_MODEL =
-  process.env.OPENROUTER_MODEL || 'meta-llama/llama-3.3-70b-instruct';
+/**
+ * OpenRouter chat model. Always a ':free' model, so the account is never
+ * billed: OPENROUTER_MODEL is used only when it carries the suffix. The old
+ * default, a paid Llama route, drained the account's credits one call at a time.
+ */
+const OPENROUTER_FREE_DEFAULT = 'google/gemma-4-31b-it:free';
+export const OPENROUTER_MODEL = process.env.OPENROUTER_MODEL?.trim().endsWith(':free')
+  ? process.env.OPENROUTER_MODEL.trim()
+  : OPENROUTER_FREE_DEFAULT;
 
 /** Google Gemini chat model. */
 export const GEMINI_MODEL = process.env.GEMINI_MODEL || 'gemini-2.0-flash';

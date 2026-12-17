@@ -220,7 +220,7 @@ const PROVIDERS: Record<StreamProvider, ProviderConfig> = {
     },
     getDefaultModel: () => OPENROUTER_MODEL,
     getApiKey: () => getOpenRouterKey(),
-    outputCostPer1M: 1.0,
+    outputCostPer1M: 0, // ':free' models only (see OPENROUTER_MODEL)
   },
 };
 

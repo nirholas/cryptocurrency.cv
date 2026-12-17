@@ -17,6 +17,9 @@ import {
   isAIUnavailableError,
   isProviderUnavailableStatus,
   resetAIProviderCooldowns,
+  aiStream,
+  getOpenRouterFreeModels,
+  OPENROUTER_FREE_MODELS,
 } from './ai-provider';
 
 // ---------------------------------------------------------------------------
@@ -25,6 +28,13 @@ import {
 
 const mockFetch = vi.fn();
 global.fetch = mockFetch;
+
+// The keyless rungs (Kilo, OVH, Pollinations, LLM7) are always in the chain in
+// production. Tests that count fetch calls opt out of them here, and the
+// "free provider chain" block below opts back in where it tests them.
+beforeEach(() => {
+  process.env.AI_DISABLE_KEYLESS = '1';
+});
 
 function openaiChatResponse(content: string): Response {
   return new Response(
@@ -222,10 +232,12 @@ describe('provider credentials and cooldowns', () => {
     resetAIProviderCooldowns();
   });
 
-  it('uses OPENROUTER_FALLBACK_KEYS when no primary key is set, one provider entry per key', () => {
+  it('uses OPENROUTER_FALLBACK_KEYS when no primary key is set, one rung per free model per key', () => {
     process.env.OPENROUTER_FALLBACK_KEYS = 'sk-or-one, sk-or-two,,sk-or-one';
-    const keys = getAllAIConfigs().map((c) => `${c.provider}:${c.apiKey}`);
-    expect(keys).toEqual(['openrouter:sk-or-one', 'openrouter:sk-or-two']);
+    const rungs = getAllAIConfigs().map((c) => `${c.model}|${c.apiKey}`);
+    expect(rungs).toEqual(
+      OPENROUTER_FREE_MODELS.flatMap((model) => [`${model}|sk-or-one`, `${model}|sk-or-two`]),
+    );
   });
 
   it('fails over to the next OpenRouter key when one is out of credit', async () => {
@@ -239,9 +251,8 @@ describe('provider credentials and cooldowns', () => {
     expect(authHeaders.map((h) => h.Authorization)).toEqual(['Bearer sk-or-empty', 'Bearer sk-or-funded']);
   });
 
-  it('skips a provider that refused on auth or billing for the next requests', async () => {
-    process.env.OPENAI_API_KEY = 'sk-revoked';
-    process.env.OPENROUTER_API_KEY = 'sk-or-ok';
+  it('skips a key that refused on auth or billing, on every model and for the next requests', async () => {
+    process.env.OPENROUTER_FALLBACK_KEYS = 'sk-or-revoked,sk-or-ok';
     mockFetch
       .mockResolvedValueOnce(new Response('{"error":"invalid key"}', { status: 401 }))
       .mockResolvedValueOnce(openaiChatResponse('first'))
@@ -250,8 +261,8 @@ describe('provider credentials and cooldowns', () => {
     await expect(aiComplete('sys', 'a')).resolves.toBe('first');
     await expect(aiComplete('sys', 'b')).resolves.toBe('second');
 
-    const urls = mockFetch.mock.calls.map(([url]) => String(url));
-    expect(urls.filter((u) => new URL(u).hostname === 'api.openai.com')).toHaveLength(1);
+    const auth = mockFetch.mock.calls.map(([, init]) => ((init as RequestInit).headers as Record<string, string>).Authorization);
+    expect(auth).toEqual(['Bearer sk-or-revoked', 'Bearer sk-or-ok', 'Bearer sk-or-ok']);
   });
 
   it('says quota or billing, not bad keys, when every provider is unavailable', async () => {
@@ -282,5 +293,146 @@ describe('isAIUnavailableError', () => {
     expect(isAIUnavailableError(new SyntaxError('Unexpected token'))).toBe(false);
     expect(isAIUnavailableError({ name: 'AIAuthError', message: 'plain object' })).toBe(false);
     expect(isAIUnavailableError('AIAuthError')).toBe(false);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Tests: free provider chain
+// ---------------------------------------------------------------------------
+
+describe('free provider chain', () => {
+  const CHAIN_ENV = [
+    'AI_DISABLE_KEYLESS', 'OPENAI_API_KEY', 'ANTHROPIC_API_KEY', 'GROQ_API_KEY', 'GROQ_FALLBACK_KEYS',
+    'GEMINI_API_KEY', 'GOOGLE_AI_API_KEY', 'OPENROUTER_API_KEY', 'OPENROUTER_FALLBACK_KEYS', 'OPENROUTER_MODEL',
+    'NVIDIA_API_KEY', 'NVIDIA_FALLBACK_KEYS', 'CEREBRAS_API_KEY', 'CLOUDFLARE_ACCOUNT_ID', 'CLOUDFLARE_AI_API_TOKEN',
+    'HF_TOKEN', 'KILO_API_KEY', 'LLM7_API_KEY',
+  ];
+  let saved: Record<string, string | undefined>;
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    vi.useRealTimers();
+    resetAIProviderCooldowns();
+    saved = Object.fromEntries(CHAIN_ENV.map((k) => [k, process.env[k]]));
+    for (const k of CHAIN_ENV) delete process.env[k];
+  });
+
+  afterEach(() => {
+    for (const k of CHAIN_ENV) {
+      if (saved[k] === undefined) delete process.env[k];
+      else process.env[k] = saved[k];
+    }
+    resetAIProviderCooldowns();
+  });
+
+  const providers = () => getAllAIConfigs().map((c) => c.provider);
+  const hosts = () => mockFetch.mock.calls.map(([url]) => new URL(String(url)).hostname);
+
+  it('always has the keyless rungs, so the chain is never empty', () => {
+    expect(providers()).toEqual(['kilo', 'kilo', 'ovh', 'pollinations', 'llm7']);
+  });
+
+  it('leaves the keyless rungs out with AI_DISABLE_KEYLESS=1', () => {
+    process.env.AI_DISABLE_KEYLESS = '1';
+    expect(providers()).toEqual([]);
+  });
+
+  it('orders free rungs first and puts paid providers last, only when their key is set', () => {
+    process.env.OPENAI_API_KEY = 'sk-paid';
+    process.env.GROQ_API_KEY = 'gsk-a';
+    process.env.NVIDIA_API_KEY = 'nvapi-a';
+    process.env.OPENROUTER_API_KEY = 'sk-or-a';
+    process.env.CLOUDFLARE_ACCOUNT_ID = 'acct';
+    process.env.CLOUDFLARE_AI_API_TOKEN = 'cf-token';
+    const chain = providers();
+    expect(chain[0]).toBe('groq');
+    expect(chain.at(-1)).toBe('openai');
+    expect(chain.indexOf('openrouter')).toBeLessThan(chain.indexOf('nvidia'));
+    expect(chain.indexOf('nvidia')).toBeLessThan(chain.indexOf('cloudflare'));
+    expect(chain.indexOf('cloudflare')).toBeLessThan(chain.indexOf('kilo'));
+    expect(chain.lastIndexOf('groq')).toBeLessThan(chain.indexOf('openai'));
+  });
+
+  it('tries every Groq key, primary first, each on its own models', () => {
+    process.env.AI_DISABLE_KEYLESS = '1';
+    process.env.GROQ_API_KEY = 'gsk-new';
+    process.env.GROQ_FALLBACK_KEYS = 'gsk-old,gsk-new';
+    const groq = getAllAIConfigs().filter((c) => c.provider === 'groq').map((c) => c.apiKey);
+    expect(groq).toEqual(['gsk-new', 'gsk-old', 'gsk-new', 'gsk-old', 'gsk-new', 'gsk-old']);
+  });
+
+  it('only ever requests ":free" OpenRouter models, ignoring a paid OPENROUTER_MODEL', () => {
+    process.env.OPENROUTER_API_KEY = 'sk-or-a';
+    process.env.OPENROUTER_MODEL = 'meta-llama/llama-3.3-70b-instruct';
+    expect(getOpenRouterFreeModels()).toEqual([...OPENROUTER_FREE_MODELS]);
+    process.env.OPENROUTER_MODEL = 'qwen/some-new-model:free';
+    expect(getOpenRouterFreeModels()[0]).toBe('qwen/some-new-model:free');
+    const models = getAllAIConfigs().filter((c) => c.provider === 'openrouter').map((c) => c.model);
+    expect(models.length).toBeGreaterThan(0);
+    expect(models.every((m) => m.endsWith(':free'))).toBe(true);
+  });
+
+  it('sends no Authorization header to a keyless provider', async () => {
+    mockFetch.mockResolvedValueOnce(openaiChatResponse('from kilo'));
+    await expect(aiComplete('sys', 'user')).resolves.toBe('from kilo');
+    const [url, init] = mockFetch.mock.calls[0];
+    expect(new URL(String(url)).hostname).toBe('api.kilo.ai');
+    expect((init as RequestInit).headers as Record<string, string>).not.toHaveProperty('Authorization');
+    expect(JSON.parse(String((init as RequestInit).body))).toMatchObject({ reasoning: { enabled: false } });
+  });
+
+  it('moves on when a rung answers an empty message (a reasoning model out of budget)', async () => {
+    mockFetch
+      .mockResolvedValueOnce(openaiChatResponse(''))
+      .mockResolvedValueOnce(openaiChatResponse('real answer'));
+    await expect(aiComplete('sys', 'user')).resolves.toBe('real answer');
+    expect(mockFetch).toHaveBeenCalledTimes(2);
+  });
+
+  it('moves on when a model was retired (404) or the provider is unreachable', async () => {
+    mockFetch
+      .mockResolvedValueOnce(new Response('{"error":"model not found"}', { status: 404 }))
+      .mockRejectedValueOnce(new TypeError('fetch failed'))
+      .mockResolvedValueOnce(openaiChatResponse('from ovh'));
+    await expect(aiComplete('sys', 'user')).resolves.toBe('from ovh');
+    expect(hosts()).toEqual(['api.kilo.ai', 'api.kilo.ai', 'oai.endpoints.kepler.ai.cloud.ovh.net']);
+  });
+
+  it('still stops at once on a malformed request (400)', async () => {
+    mockFetch.mockResolvedValueOnce(new Response('{"error":"bad request"}', { status: 400 }));
+    await expect(aiComplete('sys', 'user')).rejects.toThrow('400');
+    expect(mockFetch).toHaveBeenCalledOnce();
+  });
+
+  it('moves a rate-limited rung to the back of the chain for the next requests', async () => {
+    process.env.AI_DISABLE_KEYLESS = '1';
+    process.env.GROQ_API_KEY = 'gsk-a';
+    process.env.NVIDIA_API_KEY = 'nvapi-a';
+    mockFetch
+      .mockResolvedValueOnce(rateLimitResponse()) // groq qwen
+      .mockResolvedValueOnce(openaiChatResponse('first')) // groq gpt-oss-120b
+      .mockResolvedValueOnce(openaiChatResponse('second'));
+    await aiComplete('sys', 'a');
+    await aiComplete('sys', 'b');
+    const models = mockFetch.mock.calls.map(([, init]) => JSON.parse(String((init as RequestInit).body)).model);
+    expect(models).toEqual(['qwen/qwen3.8-27b', 'openai/gpt-oss-120b', 'openai/gpt-oss-120b']);
+  });
+
+  it('leaves out providers the caller excludes', async () => {
+    process.env.GROQ_API_KEY = 'gsk-a';
+    mockFetch.mockResolvedValueOnce(openaiChatResponse('not groq'));
+    await expect(aiComplete('sys', 'user', { excludeProviders: ['groq'] })).resolves.toBe('not groq');
+    expect(hosts()).toEqual(['api.kilo.ai']);
+  });
+
+  it('streams from the next rung when the first one refuses', async () => {
+    const sse = ['data: {"choices":[{"delta":{"content":"Hel"}}]}', 'data: {"choices":[{"delta":{"content":"lo"}}]}', 'data: [DONE]', ''].join('\n');
+    mockFetch
+      .mockResolvedValueOnce(rateLimitResponse())
+      .mockResolvedValueOnce(new Response(sse, { status: 200 }));
+    const stream = await aiStream('sys', 'user');
+    const text = await new Response(stream).text();
+    expect(text).toBe('Hello');
+    expect(mockFetch).toHaveBeenCalledTimes(2);
   });
 });
