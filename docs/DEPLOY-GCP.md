@@ -2,7 +2,7 @@
 
 > **No longer in use.** The Google Cloud billing account closed on 2026-12-10. The
 > site now runs on its own Oracle Cloud server: [tutorial](tutorials/deploy-oracle-cloudflare.md).
-> To run your own copy on Cloud Run, use [One-click deploy](DEPLOY-BUTTONS.md).
+> To run your own copy on Cloud Run, use [Deploy your own copy](DEPLOY-BUTTONS.md).
 > This page stays as the record of what that setup provided.
 
 Production moved off Vercel on 2026-07-19 after Vercel disabled the deployment

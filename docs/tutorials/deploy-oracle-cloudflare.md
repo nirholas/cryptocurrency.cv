@@ -2,7 +2,7 @@
 
 cryptocurrency.cv runs on one Oracle Cloud server. This is the path we took on 2026-12-17, from an empty account to a live site, with the problems we hit. The last part covers Cloudflare.
 
-Want the short version? Use the Oracle button in [One-click deploy](../DEPLOY-BUTTONS.md).
+Want the short version? Use the Oracle button in [Deploy your own copy](../DEPLOY-BUTTONS.md).
 
 ## What you get
 

@@ -2,7 +2,7 @@
 
 cryptocurrency.cv runs on one Oracle Cloud server. The same commit also builds for the platforms below with no code changes.
 
-- **[One-click deploy](DEPLOY-BUTTONS.md)**: buttons for Oracle, Google Cloud, Azure, DigitalOcean, Render, Vercel and Koyeb, plus AWS, Fly.io, Railway and any Ubuntu server
+- **[Deploy your own copy](DEPLOY-BUTTONS.md)**: buttons for Oracle, Google Cloud, Azure, DigitalOcean, Render, Vercel and Koyeb, plus AWS, Fly.io, Railway and any Ubuntu server
 - **[Tutorial: deploy the site the way we do](tutorials/deploy-oracle-cloudflare.md)**: Oracle step by step, and how to add Cloudflare
 
 Building needs 8 GB of memory. Each running copy uses about 1 GB.
@@ -21,7 +21,7 @@ Before deploying, ensure you have:
 
 ## Vercel
 
-Use the button in [One-click deploy](DEPLOY-BUTTONS.md). `vercel.json` schedules three cron jobs, which need the **Pro** plan because Hobby only allows daily ones:
+Use the button in [Deploy your own copy](DEPLOY-BUTTONS.md). `vercel.json` schedules three cron jobs, which need the **Pro** plan because Hobby only allows daily ones:
 
 | Path | Schedule | Purpose |
 |------|----------|---------|

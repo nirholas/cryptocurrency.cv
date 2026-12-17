@@ -262,28 +262,86 @@ Embed a live news feed in any page with one script tag. Source and examples in [
 
 Everything runs from one Next.js app. All environment variables are optional; without any, you get the full news API. Set one of `OPENAI_API_KEY`, `ANTHROPIC_API_KEY`, `GROQ_API_KEY` (free tier at [console.groq.com](https://console.groq.com/keys)), `OPENROUTER_API_KEY` or `GEMINI_API_KEY` to switch on the AI endpoints. The complete variable list, Kubernetes manifests and observability stack are in [docs/reference/self-hosting.md](docs/reference/self-hosting.md).
 
-**One click**
+### One-click deploy
+
+Building needs 8 GB of memory and running about 1 GB, so most free plans are too small.
+
+#### Oracle Cloud
+
+What cryptocurrency.cv runs on: one server with HTTPS, caching and automatic restarts.
 
 [![Deploy to Oracle Cloud](https://oci-resourcemanager-plugin.plugins.oci.oraclecloud.com/latest/deploy-to-oracle-cloud.svg)](https://cloud.oracle.com/resourcemanager/stacks/create?zipUrl=https://github.com/nirholas/cryptocurrency.cv/raw/main/deploy/oracle/stack.zip)
+
+[One-click steps](docs/DEPLOY-BUTTONS.md#oracle-cloud) · [Manual tutorial](docs/tutorials/deploy-oracle-cloudflare.md)
+
+#### Google Cloud Run
+
+A managed service that adds copies as traffic grows.
+
 [![Run on Google Cloud](https://deploy.cloud.run/button.svg)](https://deploy.cloud.run/?git_repo=https://github.com/nirholas/cryptocurrency.cv.git)
+
+[One-click and manual steps](docs/DEPLOY-BUTTONS.md#google-cloud-run)
+
+#### Microsoft Azure
+
+One server with a fixed address and HTTPS.
+
 [![Deploy to Azure](https://aka.ms/deploytoazurebutton)](https://portal.azure.com/#create/Microsoft.Template/uri/https%3A%2F%2Fraw.githubusercontent.com%2Fnirholas%2Fcryptocurrency.cv%2Fmain%2Fdeploy%2Fazure%2Fazuredeploy.json)
+
+[One-click and manual steps](docs/DEPLOY-BUTTONS.md#microsoft-azure)
+
+#### DigitalOcean
+
+A managed app with HTTPS.
+
 [![Deploy to DigitalOcean](https://www.deploytodo.com/do-btn-blue.svg)](https://cloud.digitalocean.com/apps/new?repo=https://github.com/nirholas/cryptocurrency.cv/tree/main)
+
+[One-click and manual steps](docs/DEPLOY-BUTTONS.md#digitalocean)
+
+#### Render
+
+A managed app with a Redis cache. Needs a paid web service.
+
 [![Deploy to Render](https://render.com/images/deploy-to-render-button.svg)](https://render.com/deploy?repo=https://github.com/nirholas/cryptocurrency.cv)
+
+[One-click and manual steps](docs/DEPLOY-BUTTONS.md#render)
+
+#### Vercel
+
+A managed site on Vercel's network. Needs the Pro plan.
+
 [![Deploy with Vercel](https://vercel.com/button)](https://vercel.com/new/clone?repository-url=https%3A%2F%2Fgithub.com%2Fnirholas%2Fcryptocurrency.cv&env=CRON_SECRET,NEXT_PUBLIC_APP_URL)
+
+[One-click and manual steps](docs/DEPLOY-BUTTONS.md#vercel)
+
+#### Koyeb
+
+A managed app. New accounts have no free plan.
+
 [![Deploy to Koyeb](https://www.koyeb.com/static/images/deploy/button.svg)](https://app.koyeb.com/deploy?type=git&builder=dockerfile&repository=github.com/nirholas/cryptocurrency.cv&branch=main&dockerfile=Dockerfile&name=crypto-news&ports=3000;http;/&instance_type=medium)
-[![Open in GitHub Codespaces](https://github.com/codespaces/badge.svg)](https://codespaces.new/nirholas/cryptocurrency.cv)
 
-Building needs 8 GB of memory and running about 1 GB, so most free plans are too small. What each button does, plus AWS, Fly.io and Railway: [docs/DEPLOY-BUTTONS.md](docs/DEPLOY-BUTTONS.md).
+[One-click and manual steps](docs/DEPLOY-BUTTONS.md#koyeb)
 
-**Any Ubuntu server**
+### Any Ubuntu server, one command
+
+The same setup as cryptocurrency.cv, on a server from any provider. [Requirements and details](docs/DEPLOY-BUTTONS.md#any-ubuntu-server).
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/nirholas/cryptocurrency.cv/main/deploy/install.sh | sudo DOMAIN=news.example.com bash
 ```
 
-cryptocurrency.cv itself runs this way, on Oracle Cloud: [step-by-step tutorial](docs/tutorials/deploy-oracle-cloudflare.md).
+### Manual deploy
 
-**Docker**
+| Platform | Guide |
+| --- | --- |
+| Oracle Cloud | [Step-by-step tutorial](docs/tutorials/deploy-oracle-cloudflare.md) |
+| Cloudflare Workers | [Workers guide](docs/DEPLOY-CLOUDFLARE.md) |
+| AWS | [CloudFormation steps](docs/DEPLOY-BUTTONS.md#aws) |
+| Railway | [Steps](docs/DEPLOY-BUTTONS.md#railway) |
+| Fly.io | [Steps](docs/DEPLOY-BUTTONS.md#flyio) |
+| Kubernetes | [Self-hosting reference](docs/reference/self-hosting.md) |
+
+### Docker
 
 ```bash
 git clone https://github.com/nirholas/cryptocurrency.cv.git
@@ -295,21 +353,15 @@ docker compose up -d
 
 The [`Dockerfile`](Dockerfile) builds a standalone image; [`docker-compose.yml`](docker-compose.yml) puts NGINX on port 80 in front of two app replicas and adds Redis for caching and a WebSocket server. Scale-out and observability variants: [`docker-compose.scale.yml`](docker-compose.scale.yml), [`docker-compose.observability.yml`](docker-compose.observability.yml).
 
-**Cloudflare Workers**
-
-```bash
-bun run cf:build && bun run cf:deploy
-```
-
-One-time setup (R2 bucket, secrets, custom domain): [docs/DEPLOY-CLOUDFLARE.md](docs/DEPLOY-CLOUDFLARE.md).
-
-**From source**
+### From source
 
 ```bash
 pnpm install
 pnpm dev        # http://localhost:3000
 pnpm build && pnpm start
 ```
+
+To work on the code in your browser: [![Open in GitHub Codespaces](https://github.com/codespaces/badge.svg)](https://codespaces.new/nirholas/cryptocurrency.cv)
 
 More options and the production checklist: [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md).
 
