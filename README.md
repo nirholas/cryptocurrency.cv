@@ -16,6 +16,8 @@ license: source-available (all rights reserved), hosted API free to use
 
 # 🆓 Free Crypto News API 
 
+[![Indexed on TensorBlock MCP Index](https://mcp-index.tensorblock.co/v1/servers/github-nirholas-cryptocurrency-cv-6bbf3216/badge.svg)](https://www.tensorblock.co/mcp/servers/github-nirholas-cryptocurrency-cv-6bbf3216)
+
 Free Crypto News API is a REST API, RSS and Atom feed set, and MCP server that aggregates crypto news from 300+ sources and adds search, sentiment, a historical archive and market data, hosted at [cryptocurrency.cv](https://cryptocurrency.cv).
 
 <p align="center">
