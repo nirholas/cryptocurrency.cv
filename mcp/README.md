@@ -1,5 +1,7 @@
 # Free Crypto News MCP server
 
+[![Indexed on TensorBlock MCP Index](https://mcp-index.tensorblock.co/v1/servers/github-nirholas-cryptocurrency-cv-6bbf3216/badge.svg)](https://www.tensorblock.co/mcp/servers/github-nirholas-cryptocurrency-cv-6bbf3216)
+
 Give Claude, Cursor, ChatGPT or any other [Model Context Protocol](https://modelcontextprotocol.io) client live crypto news, prices, DeFi, derivatives and on-chain data from [cryptocurrency.cv](https://cryptocurrency.cv).
 
 No API key. No account. No signup.
