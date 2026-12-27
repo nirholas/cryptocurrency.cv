@@ -46,7 +46,12 @@ interface MarketSnapshot {
 
 // ─── Constants ───────────────────────────────────────────────────────────────
 
-const YEARS = [2021, 2022, 2023, 2024, 2025, 2026] as const;
+/** The archive's first article is from September 2017. */
+const FIRST_ARCHIVE_YEAR = 2017;
+const YEARS: readonly number[] = Array.from(
+  { length: new Date().getFullYear() - FIRST_ARCHIVE_YEAR + 1 },
+  (_, i) => FIRST_ARCHIVE_YEAR + i,
+);
 
 const MONTHS = [
   "Jan", "Feb", "Mar", "Apr", "May", "Jun",
