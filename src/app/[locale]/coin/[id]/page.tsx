@@ -14,7 +14,7 @@ import { generateCoinMetadata } from '@/lib/seo';
 import { sanitizeMarkdown } from '@/lib/sanitize';
 import { COINGECKO_BASE } from '@/lib/constants';
 import { Link, routing } from '@/i18n/navigation';
-import { redirect } from 'next/navigation';
+import { notFound, redirect } from 'next/navigation';
 import { getCoinDetails, paprikaToGeckoId } from '@/lib/market-data';
 import { ChevronRight } from 'lucide-react';
 import type { Metadata } from 'next';
@@ -143,7 +143,7 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
   const { coin, canonicalId } = await resolveCoin(id);
 
   if (!coin) {
-    return generateCoinMetadata({ id, name: id, symbol: id, locale });
+    return { title: 'Coin not found', robots: { index: false, follow: false } };
   }
 
   return generateCoinMetadata({
@@ -208,19 +208,11 @@ export default async function CoinPage({ params }: Props) {
   }
 
   if (!coin) {
-    return (
-      <>
-        <Header />
-        <main className="container-main py-10">
-          <h1 className="text-text-primary mb-4 font-serif text-3xl font-bold">Coin not found</h1>
-          <p className="text-text-secondary">
-            Could not find data for &ldquo;{id}&rdquo;. The coin may not exist or the data source is
-            temporarily unavailable.
-          </p>
-        </main>
-        <Footer />
-      </>
-    );
+    // A real 404, not a 200 "Coin not found" page: Search Console reports those as soft
+    // 404s, and typo'd or delisted slugs would otherwise be indexable. A provider outage
+    // also lands here, but revalidate = 60 serves the page again within a minute of
+    // recovery, and crawlers retry 404s.
+    notFound();
   }
 
   const md = coin.market_data;

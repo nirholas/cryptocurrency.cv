@@ -38,7 +38,25 @@ export default async function X402Page({ params }: Props) {
     <>
       <Header />
       <main>
-        <ClientOnly>
+        {/* The WebGL visualizer is browser-only. Its fallback is what the server sends,
+            so crawlers and no-JS visitors get the page's heading and a summary instead
+            of an empty box; the visualizer's own <h1> replaces it once it mounts. */}
+        <ClientOnly
+          fallback={
+            <div className="flex h-screen w-full items-center justify-center bg-[#0a0a0f] px-6">
+              <div className="max-w-2xl text-center">
+                <h1 className="font-mono text-2xl font-bold tracking-wider text-white">
+                  x402 Payment Protocol Visualizer
+                </h1>
+                <p className="mt-4 text-sm leading-relaxed text-gray-400">
+                  An interactive 3D walkthrough of how an x402 payment moves between an AI agent, a
+                  paid API and the blockchain: the 402 Payment Required response, the signed USDC
+                  authorization, and settlement. The traffic is simulated to illustrate the flow.
+                </p>
+              </div>
+            </div>
+          }
+        >
           <X402Visualizer />
         </ClientOnly>
 

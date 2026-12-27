@@ -200,7 +200,15 @@ export function generateCoinMetadata({
   price?: number;
   priceChange?: number;
 }): Metadata {
-  const priceStr = price ? ` - $${price.toLocaleString()}` : '';
+  // Cents for anything worth a dollar or more ("$49,409.57", not "$49,409.569"), and
+  // enough significant digits for sub-dollar tokens ("$0.00001234").
+  const formattedPrice = price
+    ? price.toLocaleString(
+        'en-US',
+        price >= 1 ? { maximumFractionDigits: 2 } : { maximumSignificantDigits: 4 },
+      )
+    : '';
+  const priceStr = price ? ` - $${formattedPrice}` : '';
   const changeStr = priceChange 
     ? ` (${priceChange >= 0 ? '+' : ''}${priceChange.toFixed(2)}%)`
     : '';
@@ -209,7 +217,7 @@ export function generateCoinMetadata({
   const ogParams = new URLSearchParams({
     name,
     symbol,
-    ...(price ? { price: `$${price.toLocaleString()}` } : {}),
+    ...(price ? { price: `$${formattedPrice}` } : {}),
     ...(priceChange != null ? { change: priceChange.toFixed(2) } : {}),
   });
   const dynamicImage = `${BASE_URL}/api/og/coin?${ogParams.toString()}`;

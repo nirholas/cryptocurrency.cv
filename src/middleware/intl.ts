@@ -78,5 +78,13 @@ export const intl: MiddlewareHandler = (ctx) => {
     response.headers.set('X-Robots-Tag', 'noindex, follow');
   }
 
+  // next-intl answers /en/... with a temporary 307 to the unprefixed URL. That move is
+  // permanent (the default locale is never prefixed), so say so: a 308 lets search
+  // engines drop /en/ URLs and pass their signals on. Locale-detection redirects from
+  // unprefixed paths stay temporary, since they depend on the visitor.
+  if (response.status === 307 && pathLocale === defaultLocale) {
+    return new NextResponse(null, { status: 308, headers: response.headers });
+  }
+
   return response;
 };

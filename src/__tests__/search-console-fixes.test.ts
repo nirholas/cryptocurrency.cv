@@ -22,10 +22,20 @@ import type { MiddlewareContext } from '@/middleware/types';
 
 // next-intl's ESM build imports 'next/server' without an extension, which vitest cannot
 // resolve. The locale routing itself is next-intl's job; these tests cover the headers
-// our handler adds on top, so a pass-through stand-in is enough.
+// our handler adds on top, so a stand-in that mimics next-intl's 'as-needed' behaviour
+// (a temporary redirect from /en/... to the unprefixed path) is enough.
 vi.mock('next-intl/middleware', async () => {
   const { NextResponse: Res } = await import('next/server');
-  return { default: () => () => Res.next() };
+  return {
+    default: () => (req: Request) => {
+      const url = new URL(req.url);
+      if (url.pathname === '/en' || url.pathname.startsWith('/en/')) {
+        url.pathname = url.pathname.slice(3) || '/';
+        return Res.redirect(url, 307);
+      }
+      return Res.next();
+    },
+  };
 });
 
 const require = createRequire(import.meta.url);
@@ -125,5 +135,31 @@ describe('duplicate /tags/airdrop', () => {
       expect((res as NextResponse).status).toBe(308);
       expect(new URL((res as NextResponse).headers.get('location') ?? '').pathname).toBe(to);
     }
+  });
+});
+
+describe('permanent redirect for /en/ URLs', () => {
+  it('turns next-intl\'s 307 from /en/... into a 308 to the same place', () => {
+    const res = intl(ctxFor('/en/opinion')) as NextResponse;
+    expect(res.status).toBe(308);
+    expect(new URL(res.headers.get('location') ?? '').pathname).toBe('/opinion');
+    expect(res.headers.get('Content-Security-Policy')).toBeTruthy();
+  });
+
+  it('leaves non-redirect responses alone', () => {
+    expect((intl(ctxFor('/opinion')) as NextResponse).status).toBe(200);
+  });
+});
+
+describe('coin title price formatting', () => {
+  const title = (price: number) =>
+    String(generateCoinMetadata({ id: 'x', name: 'X', symbol: 'x', price }).title);
+
+  it('shows cents for prices of a dollar or more', () => {
+    expect(title(49409.569)).toContain('$49,409.57');
+  });
+
+  it('keeps significant digits for sub-dollar prices', () => {
+    expect(title(0.000012345)).toContain('$0.00001235');
   });
 });

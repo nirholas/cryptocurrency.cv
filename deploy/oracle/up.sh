@@ -412,7 +412,9 @@ if [[ "${EDGE}" == "caddy" ]]; then
     # Caddy compresses, so nginx keeps one uncompressed copy instead of one per
     # Accept-Encoding. Caddy also replaces any X-Forwarded-For a visitor sends.
     printf '%s {\n\tencode zstd gzip\n\treverse_proxy 127.0.0.1:8080 {\n\t\theader_up -Accept-Encoding\n\t\tflush_interval -1\n\t}\n}\n\n' "${DOMAIN}"
-    [[ "${WWW}" == 0 ]] || printf 'www.%s {\n\tredir https://%s{uri} 308\n}\n' "${DOMAIN}" "${DOMAIN}"
+    # Listing http:// and https:// explicitly sends http://www straight to the apex in one
+    # hop; a bare www address made Caddy go http://www -> https://www -> apex.
+    [[ "${WWW}" == 0 ]] || printf 'http://www.%s, https://www.%s {\n\tredir https://%s{uri} 308\n}\n' "${DOMAIN}" "${DOMAIN}" "${DOMAIN}"
   } > "${ROOT}/caddy/Caddyfile.new"
   changed=1
   cmp -s "${ROOT}/caddy/Caddyfile.new" "${ROOT}/caddy/Caddyfile" && changed=0
