@@ -39,5 +39,15 @@ export const redirects: MiddlewareHandler = (ctx) => {
     return NextResponse.redirect(url, { status: 301 });
   }
 
+  // /tags/airdrop duplicated /tags/airdrops (same name and topic, two indexable URLs).
+  // The singular entry was removed from src/lib/tags.ts; send old links to the survivor.
+  const airdropTag = pathname.match(/^(\/[a-z]{2,3}(?:-[A-Za-z]{2,4})?)?\/tags\/airdrop\/?$/);
+  if (airdropTag) {
+    // A plain URL: NextURL would keep a trailing slash and chain a second redirect
+    const url = new URL(ctx.request.url);
+    url.pathname = `${airdropTag[1] || ''}/tags/airdrops`;
+    return NextResponse.redirect(url, { status: 308 });
+  }
+
   return ctx;
 };

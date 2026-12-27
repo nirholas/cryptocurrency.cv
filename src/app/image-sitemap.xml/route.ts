@@ -71,7 +71,7 @@ export async function GET() {
     if (!post.image) continue;
     const imageUrl = post.image.startsWith('http') ? post.image : `${SITE_URL}${post.image}`;
     urlEntries.push(`  <url>
-    <loc>${escapeXml(`${SITE_URL}/en/blog/${post.slug}`)}</loc>
+    <loc>${escapeXml(`${SITE_URL}/blog/${post.slug}`)}</loc>
     <image:image>
       <image:loc>${escapeXml(imageUrl)}</image:loc>
       <image:title>${escapeXml(post.title)}</image:title>
@@ -85,7 +85,7 @@ export async function GET() {
     // CoinGecko large image format
     const cgImageUrl = `https://assets.coingecko.com/coins/images/1/large/${coin.id}.png`;
     urlEntries.push(`  <url>
-    <loc>${escapeXml(`${SITE_URL}/en/coin/${coin.id}`)}</loc>
+    <loc>${escapeXml(`${SITE_URL}/coin/${coin.id}`)}</loc>
     <image:image>
       <image:loc>${escapeXml(`${SITE_URL}/api/og/coin?name=${encodeURIComponent(coin.name)}&symbol=${encodeURIComponent(coin.symbol)}`)}</image:loc>
       <image:title>${escapeXml(`${coin.name} (${coin.symbol}) Price & News`)}</image:title>

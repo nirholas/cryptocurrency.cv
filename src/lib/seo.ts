@@ -185,12 +185,15 @@ export function articleNotFoundMetadata(): Metadata {
  * Generate coin page metadata with dynamic OG image
  */
 export function generateCoinMetadata({
+  id,
   name,
   symbol,
   locale = 'en',
   price,
   priceChange,
 }: {
+  /** URL id the page is served at (the CoinGecko id); the canonical must match it */
+  id: string;
   name: string;
   symbol: string;
   locale?: string;
@@ -214,7 +217,7 @@ export function generateCoinMetadata({
   return generateSEOMetadata({
     title: `${name} (${symbol.toUpperCase()}) Price${priceStr}${changeStr}`,
     description: `Get the latest ${name} (${symbol.toUpperCase()}) price, news, charts, and market data. Real-time updates from Crypto Vision.`,
-    path: `/coin/${name.toLowerCase().replace(/\s+/g, '-')}`,
+    path: `/coin/${encodeURIComponent(id)}`,
     locale,
     image: dynamicImage,
     tags: [name, symbol, 'cryptocurrency', 'crypto', 'price', 'news', 'market data'],
@@ -225,11 +228,14 @@ export function generateCoinMetadata({
  * Generate category page metadata
  */
 export function generateCategoryMetadata({
+  slug,
   category,
   description,
   locale = 'en',
   articleCount,
 }: {
+  /** URL slug the page is served at; the canonical must match it */
+  slug: string;
   category: string;
   description: string;
   locale?: string;
@@ -240,7 +246,7 @@ export function generateCategoryMetadata({
   return generateSEOMetadata({
     title: `${category} Crypto News${countStr}`,
     description: description || `Latest ${category} cryptocurrency news and updates. Stay informed with Crypto Vision.`,
-    path: `/category/${category.toLowerCase().replace(/\s+/g, '-')}`,
+    path: `/category/${encodeURIComponent(slug)}`,
     locale,
     tags: [category, 'cryptocurrency', 'crypto news', 'blockchain'],
   });

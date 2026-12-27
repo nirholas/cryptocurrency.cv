@@ -13,7 +13,7 @@ import { type NewsResponse } from '@/lib/crypto-news';
 import { getCachedOpinionNews } from '@/lib/news-cache';
 import { cn } from '@/lib/utils';
 import type { Metadata } from 'next';
-import { SITE_URL } from '@/lib/constants';
+import { getAlternateLanguages, localizedUrl } from '@/components/AlternateLinks';
 
 export const revalidate = 300;
 
@@ -35,11 +35,13 @@ type Props = {
 export async function generateMetadata({ params }: Props): Promise<Metadata> {
   const { locale } = await params;
   return {
-    title: 'Opinion & Commentary | Crypto Vision',
+    title: 'Opinion & Commentary',
     description:
       'Analysis, editorials, and expert perspectives from across the crypto ecosystem. Opinion articles from CoinDesk, CoinTelegraph, and more.',
     alternates: {
-      canonical: `${SITE_URL}/${locale}/opinion`,
+      // The default locale is served unprefixed; /en/opinion only redirects here
+      canonical: localizedUrl(locale, '/opinion'),
+      languages: getAlternateLanguages('/opinion').languages,
     },
   };
 }
@@ -160,7 +162,7 @@ export default async function OpinionPage({ params, searchParams }: Props) {
       <PageShareSection
         title="Opinion & Commentary — Crypto News"
         description="Analysis, editorials, and expert perspectives from across the crypto ecosystem."
-        url={`${SITE_URL}/${locale}/opinion`}
+        url={localizedUrl(locale, '/opinion')}
       />
       <Footer />
     </>

@@ -688,16 +688,6 @@ export const TAGS: Record<string, Tag> = {
     relatedTags: ['trading', 'exchanges'],
     priority: 72,
   },
-  'airdrop': {
-    slug: 'airdrop',
-    name: 'Airdrops',
-    description: 'Crypto airdrop news. Token distributions, eligibility, and claims.',
-    icon: '🪂',
-    category: 'event',
-    keywords: ['airdrop', 'token distribution', 'claim', 'eligible', 'drop'],
-    relatedTags: ['defi', 'layer-2'],
-    priority: 70,
-  },
   'exploit': {
     slug: 'exploit',
     name: 'Exploits',

@@ -36,6 +36,7 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
   const name = category?.name ?? slug;
 
   return generateCategoryMetadata({
+    slug,
     category: name,
     description: category?.description ?? `Latest ${name} cryptocurrency news and updates.`,
     locale,

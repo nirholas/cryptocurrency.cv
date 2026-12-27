@@ -140,13 +140,14 @@ async function searchCoinId(query: string): Promise<string | null> {
 
 export async function generateMetadata({ params }: Props): Promise<Metadata> {
   const { locale, id } = await params;
-  const { coin } = await resolveCoin(id);
+  const { coin, canonicalId } = await resolveCoin(id);
 
   if (!coin) {
-    return generateCoinMetadata({ name: id, symbol: id, locale });
+    return generateCoinMetadata({ id, name: id, symbol: id, locale });
   }
 
   return generateCoinMetadata({
+    id: canonicalId,
     name: coin.name,
     symbol: coin.symbol,
     locale,
