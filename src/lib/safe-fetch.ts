@@ -27,7 +27,7 @@
 import { lookup } from 'node:dns/promises';
 import { isIP, type LookupFunction } from 'node:net';
 
-import { createPinnedDispatcher } from './safe-fetch-dispatcher';
+import { createPinnedDispatcher, pinnedFetch } from './safe-fetch-dispatcher';
 
 /** Thrown when a URL, or a redirect it leads to, targets a non-public address. */
 export class UnsafeUrlError extends Error {
@@ -230,7 +230,7 @@ export async function safeFetch(input: string | URL, init: SafeFetchInit = {}): 
   const headers = new Headers(rest.headers);
 
   for (let hop = 0; ; hop++) {
-    const response = await fetch(url, {
+    const response = await pinnedFetch(url, {
       ...rest,
       method,
       body,

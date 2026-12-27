@@ -27,3 +27,6 @@ export const CONNECT_GUARD = 'global_fetch_strictly_public' as const;
 export function createPinnedDispatcher(_lookup: LookupFunction): undefined {
   return undefined;
 }
+
+/** The runtime's own `fetch`, looked up per call. */
+export const pinnedFetch: typeof fetch = (input, init) => globalThis.fetch(input, init);

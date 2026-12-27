@@ -4,6 +4,12 @@ import { afterEach, beforeEach, describe, expect, it, type MockInstance, vi } fr
 
 const lookup = vi.hoisted(() => vi.fn());
 vi.mock('node:dns/promises', () => ({ default: { lookup }, lookup }));
+// Route safeFetch's undici fetch through globalThis.fetch so the suites below can
+// stub it (or swap in a real network stack) per test.
+vi.mock('./safe-fetch-dispatcher', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('./safe-fetch-dispatcher')>()),
+  pinnedFetch: (input: RequestInfo | URL, init?: RequestInit) => globalThis.fetch(input, init),
+}));
 
 import {
   assertPublicUrl,
