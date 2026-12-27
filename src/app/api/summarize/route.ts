@@ -9,8 +9,9 @@
  */
 
 import { type NextRequest } from 'next/server';
-import { getLatestNews } from '@/lib/crypto-news';
-import { promptAIJsonCached, isAIConfigured, AIAuthError } from '@/lib/ai-provider';
+import { getLatestNews, type NewsArticle } from '@/lib/crypto-news';
+import { aiOrFallback, isAIConfigured, plainText, promptAIJson, remainingBudgetMs } from '@/lib/ai-provider';
+import { keywordSentiment } from '@/lib/news-sentiment';
 import { jsonResponse, errorResponse, withTiming } from '@/lib/api-utils';
 import { ApiError } from '@/lib/api-error';
 import { createRequestLogger } from '@/lib/logger';
@@ -43,6 +44,37 @@ For each article, provide:
 
 Respond with a JSON object: { "summaries": [...] }`;
 
+const STYLE_INSTRUCTIONS: Readonly<Record<string, string>> = {
+  brief: 'Keep summaries to 1 sentence.',
+  detailed: 'Provide 2-3 sentence summaries with context.',
+  bullet: 'Use bullet points only, no prose.',
+};
+
+const MAX_PROMPT_DESCRIPTION_CHARS = 400;
+/** Edge cache lifetime for extracted summaries, short so AI output returns as soon as it can. */
+const HEURISTIC_CACHE = 'public, s-maxage=60, stale-while-revalidate=120';
+
+/** Sentences of a feed description, or the whole text when it has no sentence breaks. */
+function sentences(text: string): string[] {
+  return text.split(/(?<=[.!?])\s+(?=[\p{Lu}\p{N}"'\u201c])/u).filter((s) => s.length > 0);
+}
+
+/** Summaries taken from each article's own description, with keyword sentiment. */
+function extractSummaries(articles: NewsArticle[], style: string): (NewsArticle & ArticleSummary)[] {
+  const readings = keywordSentiment(articles).articles;
+  return articles.map((article, i) => {
+    const lines = sentences(plainText(article.description, 600));
+    const label = readings[i].sentiment;
+    return {
+      ...article,
+      summary: lines.slice(0, style === 'detailed' ? 3 : 1).join(' ') || article.title,
+      keyPoints: lines.slice(0, 3),
+      sentiment: label.includes('bullish') ? 'bullish' : label.includes('bearish') ? 'bearish' : 'neutral',
+      tickers: readings[i].affectedAssets,
+    };
+  });
+}
+
 export async function GET(request: NextRequest) {
   const startTime = Date.now();
   const searchParams = request.nextUrl.searchParams;
@@ -70,56 +102,49 @@ export async function GET(request: NextRequest) {
       title: a.title,
       link: a.link,
       source: a.source,
-      description: a.description || '',
+      description: plainText(a.description, MAX_PROMPT_DESCRIPTION_CHARS),
     }));
 
-    const styleInstructions = {
-      brief: 'Keep summaries to 1 sentence.',
-      detailed: 'Provide 2-3 sentence summaries with context.',
-      bullet: 'Use bullet points only, no prose.',
-    }[style] || 'Keep summaries to 1 sentence.';
+    const styleKey = Object.hasOwn(STYLE_INSTRUCTIONS, style) ? style : 'brief';
+    const styleInstructions = STYLE_INSTRUCTIONS[styleKey];
 
     const userPrompt = `${styleInstructions}
 
 Summarize these ${articlesToSummarize.length} crypto news articles:
 
-${JSON.stringify(articlesToSummarize, null, 2)}`;
+${JSON.stringify(articlesToSummarize)}`;
 
-    const result = await promptAIJsonCached<SummaryResponse>(
-      'summarize',
-      SYSTEM_PROMPT,
-      userPrompt,
-      { maxTokens: 3000 }
-    );
-
-    // Merge with original article data
-    const summaries = result.summaries.map((summary, index) => ({
-      ...data.articles[index],
-      ...summary,
-    }));
+    const { value: summaries, source: origin, reason } = await aiOrFallback<(NewsArticle & ArticleSummary)[]>({
+      key: `summarize:${limit}:${source ?? 'all'}:${styleKey}`,
+      budgetMs: remainingBudgetMs(startTime),
+      compute: async () => {
+        const result = await promptAIJson<SummaryResponse>(SYSTEM_PROMPT, userPrompt, { maxTokens: 3000 });
+        if (!Array.isArray(result?.summaries)) throw new Error('AI summary response has no summaries');
+        // Merge with original article data
+        return result.summaries
+          .slice(0, data.articles.length)
+          .map((summary, index) => ({ ...data.articles[index], ...summary }));
+      },
+      fallback: () => extractSummaries(data.articles, styleKey),
+    });
+    const heuristic = origin === 'heuristic';
 
     const responseData = withTiming({
       summaries,
       count: summaries.length,
       style,
+      ...(heuristic && { _fallback: 'heuristic', fallbackReason: reason }),
       generatedAt: new Date().toISOString(),
     }, startTime);
 
     return jsonResponse(responseData, {
-      cacheControl: 'ai',
+      cacheControl: heuristic ? HEURISTIC_CACHE : 'ai',
       etag: true,
       request,
     });
   } catch (error) {
     const logger = createRequestLogger(request);
     logger.error('Summarization error', { error });
-    if (error instanceof AIAuthError || (error as Error).name === 'AIAuthError') {
-      return errorResponse(
-        'AI service temporarily unavailable',
-        'AI service temporarily unavailable: every AI provider is out of quota or unreachable. Please try again later.',
-        503
-      );
-    }
     return ApiError.internal('Failed to summarize articles', error);
   }
 }

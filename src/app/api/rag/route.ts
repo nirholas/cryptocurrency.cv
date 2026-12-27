@@ -20,7 +20,7 @@
  */
 
 import { type NextRequest, NextResponse } from 'next/server';
-import { vectorStore } from '@/lib/rag';
+import { hydrateVectorStore, vectorStore } from '@/lib/rag';
 import { askUltimate } from '@/lib/rag/ultimate-rag-service';
 import { AskRequestSchema, formatValidationError, buildRagOptions } from './schemas';
 import { applyRateLimit, withRateLimitHeaders, handleAPIError, logRequest } from './middleware';
@@ -61,6 +61,8 @@ export async function POST(request: NextRequest) {
 
 export async function GET(_request: NextRequest) {
   try {
+    // A cold process starts with an empty index; the status still answers if news is down.
+    await hydrateVectorStore().catch((error) => console.warn('[rag] hydration failed:', String(error)));
     const stats = await vectorStore.getStats();
 
     return NextResponse.json({

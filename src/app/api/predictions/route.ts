@@ -22,11 +22,14 @@ import {
   createPrediction,
   getUserPredictions,
   getAssetPredictions,
+  getMarketPredictions,
   resolvePrediction,
   cancelPrediction,
   getLeaderboard,
   getPredictionAnalytics,
   resolveExpiredPredictions,
+  type MarketPrediction,
+  type Prediction,
   type PredictionInput,
   type PredictionType,
   type PredictionTimeframe,
@@ -152,6 +155,16 @@ function validatePredictionInput(body: unknown): { valid: true; data: Prediction
  *         in: query
  *         schema:
  *           type: string
+ *       - name: coin
+ *         in: query
+ *         description: Coin symbol or name; the same as asset
+ *         schema:
+ *           type: string
+ *       - name: query
+ *         in: query
+ *         description: Words the prediction has to contain
+ *         schema:
+ *           type: string
  *       - name: status
  *         in: query
  *         schema:
@@ -172,7 +185,8 @@ export async function GET(request: NextRequest) {
   try {
     const { searchParams } = new URL(request.url);
     const userId = searchParams.get('userId');
-    const asset = searchParams.get('asset');
+    const asset = searchParams.get('asset') || searchParams.get('coin');
+    const query = searchParams.get('query')?.trim().slice(0, 200) || undefined;
     const status = searchParams.get('status') as PredictionStatus | null;
     const view = searchParams.get('view') || 'list';
     const limit = intParam(searchParams, 'limit', { fallback: 50, min: 1, max: 100 });
@@ -212,24 +226,37 @@ export async function GET(request: NextRequest) {
 
       case 'list':
       default: {
-        let predictions;
-        
+        let predictions: (Prediction | MarketPrediction)[];
+        let source: 'community' | 'polymarket' = 'community';
+
         if (userId) {
           predictions = await getUserPredictions(userId, { 
             status: status || undefined, 
             limit 
           });
-        } else if (asset) {
-          predictions = await getAssetPredictions(asset, { 
-            status: status || undefined, 
-            limit 
-          });
         } else {
-          // Return public predictions
-          predictions = await getAssetPredictions('', { 
+          // Public predictions, for one asset when it is given
+          predictions = await getAssetPredictions(asset ?? '', { 
             status: status || undefined, 
-            limit 
+            limit: query ? undefined : limit 
           });
+        }
+
+        if (query) {
+          const words = query.toLowerCase().split(/\s+/);
+          predictions = predictions
+            .filter((p) => {
+              const text = `${p.asset} ${p.type} ${p.reasoning ?? ''} ${p.tags?.join(' ') ?? ''}`.toLowerCase();
+              return words.every((word) => text.includes(word));
+            })
+            .slice(0, limit);
+        }
+
+        // No community predictions: list open markets instead. Not for one
+        // user's list, and not for a status an open market cannot have.
+        if (predictions.length === 0 && !userId && (!status || status === 'pending')) {
+          predictions = await getMarketPredictions({ coin: asset ?? undefined, query, limit });
+          if (predictions.length > 0) source = 'polymarket';
         }
 
         return NextResponse.json({
@@ -239,9 +266,11 @@ export async function GET(request: NextRequest) {
             view: 'list',
             count: predictions.length,
             limit,
+            source,
             filters: {
               userId: userId || undefined,
               asset: asset || undefined,
+              query,
               status: status || undefined,
             },
           },

@@ -14,8 +14,10 @@
  * across ai-brief, ai-counter, ai-debate, ai-enhanced, claim-extractor, event-classifier.
  */
 
+import { after } from 'next/server';
 import { parseGroqJson, simpleHash, CACHE_TTL as AI_CACHE_TTL } from './groq';
-import { aiCache, generateCacheKey, withCache } from './cache';
+import { aiCache, generateCacheKey, staleCache, withCache } from './cache';
+import type { NewsArticle } from './crypto-news';
 // Shared defaults. Read the env var here rather than trusting the module-level
 // constant alone: a constant is resolved once at import, so a process that sets
 // (or a test that overrides) MODEL after this module loads would otherwise be
@@ -74,11 +76,14 @@ export class AIAuthError extends Error {
 export class AIRateLimitError extends Error {
   public readonly statusCode: number;
   public readonly provider: AIProvider;
-  constructor(provider: AIProvider, statusCode: number, message: string) {
+  /** How long the provider asked callers to wait, when it said so. */
+  public readonly retryAfterMs?: number;
+  constructor(provider: AIProvider, statusCode: number, message: string, retryAfterMs?: number) {
     super(message);
     this.name = 'AIRateLimitError';
     this.provider = provider;
     this.statusCode = statusCode;
+    this.retryAfterMs = retryAfterMs;
   }
 }
 
@@ -126,7 +131,7 @@ export function classifyGeminiError(err: unknown): unknown {
   if (/\[429 |quota|rate limit|resource_exhausted/i.test(message)) {
     return new AIRateLimitError('gemini', 429, `Gemini rate-limited: ${message}`);
   }
-  if (/\[(408|413|422|5\d\d) |too large|payload size|deadline|unavailable|internal error/i.test(message)) {
+  if (/\[(408|413|422|5\d\d) |too large|payload size|deadline|unavailable|internal error|abort|timed? ?out|fetch failed/i.test(message)) {
     return new AIProviderUnavailableError('gemini', 503, `Gemini cannot serve this request: ${message}`);
   }
   return err;
@@ -158,7 +163,7 @@ export interface AIConfig {
   baseUrl?: string;
   /** Provider-specific request fields, e.g. switching a reasoning model's thinking off. */
   extraBody?: Record<string, unknown>;
-  /** Per-request timeout; a provider that stalls costs the chain at most this long. */
+  /** Per-request timeout, for rungs that need other than the default (vision). */
   timeoutMs?: number;
 }
 
@@ -176,6 +181,11 @@ export interface AICompleteOptions {
    * already tried Groq directly and is falling back to everything else.
    */
   excludeProviders?: AIProvider[];
+  /**
+   * Try rungs that are cooling down after a 429/402 too. Only for callers that
+   * back off between attempts themselves (aiCompleteWithRetry).
+   */
+  ignoreRateLimitCooldown?: boolean;
 }
 
 // =============================================================================
@@ -219,8 +229,6 @@ const NVIDIA_ULTRA_MODEL = 'nvidia/nemotron-3-ultra-550b-a55b';
 const NVIDIA_LIGHTNING_MODEL = 'nvidia/nemotron-3.5-lightning-30b-a3b';
 /** Nemotron 3 reasons by default; with thinking off the answer lands in `content`. */
 const NVIDIA_NO_THINK = Object.freeze({ chat_template_kwargs: { enable_thinking: false } });
-/** NIM's free tier can queue under load; give it longer than the default. */
-const NVIDIA_TIMEOUT_MS = 30_000;
 
 const SAMBANOVA_MODEL = 'Meta-Llama-3.3-70B-Instruct';
 const MISTRAL_MODEL = 'mistral-small-latest';
@@ -246,8 +254,15 @@ const LLM7_URL = 'https://api.llm7.io/v1';
 const LLM7_MODEL = 'gemma4:31b';
 const SILICONFLOW_MODEL = 'Qwen/Qwen3-8B';
 
-/** Default per-request timeout for a rung that sets none. */
-const DEFAULT_TIMEOUT_MS = 25_000;
+/**
+ * Longest one text completion may take on one provider, headers and body. A
+ * stalled rung used to hold a request for 25-30 s before the next was tried.
+ * AI_PROVIDER_TIMEOUT_MS overrides it for deployments that prefer long
+ * generations over latency.
+ */
+export function providerTimeoutMs(): number {
+  return Number(process.env.AI_PROVIDER_TIMEOUT_MS) || 6_000;
+}
 
 /**
  * Values of one or more env vars, each a single value or a comma-separated
@@ -339,7 +354,7 @@ export function buildProviderChain(_preferGroq = false): AIConfig[] {
   }
   // 5. NVIDIA NIM developer tier: the largest free model in the chain.
   for (const apiKey of nvidiaKeys) {
-    chain.push({ provider: 'nvidia', model: NVIDIA_ULTRA_MODEL, apiKey, baseUrl: NVIDIA_URL, extraBody: NVIDIA_NO_THINK, timeoutMs: NVIDIA_TIMEOUT_MS });
+    chain.push({ provider: 'nvidia', model: NVIDIA_ULTRA_MODEL, apiKey, baseUrl: NVIDIA_URL, extraBody: NVIDIA_NO_THINK });
   }
   // 6-8. Keyed 70B-class and Flash free tiers.
   for (const apiKey of envList('SAMBANOVA_API_KEY')) {
@@ -381,7 +396,7 @@ export function buildProviderChain(_preferGroq = false): AIConfig[] {
     chain.push({ provider: 'siliconflow', model: SILICONFLOW_MODEL, apiKey, baseUrl: 'https://api.siliconflow.com/v1', extraBody: { enable_thinking: false } });
   }
   for (const apiKey of nvidiaKeys) {
-    chain.push({ provider: 'nvidia', model: NVIDIA_LIGHTNING_MODEL, apiKey, baseUrl: NVIDIA_URL, extraBody: NVIDIA_NO_THINK, timeoutMs: NVIDIA_TIMEOUT_MS });
+    chain.push({ provider: 'nvidia', model: NVIDIA_LIGHTNING_MODEL, apiKey, baseUrl: NVIDIA_URL, extraBody: NVIDIA_NO_THINK });
   }
   for (const apiKey of groqKeys) {
     chain.push({ provider: 'groq', model: GROQ_INSTANT_MODEL, apiKey, baseUrl: 'https://api.groq.com/openai/v1', extraBody: GROQ_REASONING_LOW });
@@ -491,7 +506,7 @@ async function postWithTimeout(
   callerSignal: AbortSignal | undefined,
   untilHeaders = false,
 ): Promise<Response> {
-  const timeoutMs = config.timeoutMs ?? DEFAULT_TIMEOUT_MS;
+  const timeoutMs = config.timeoutMs ?? providerTimeoutMs();
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
   const signal = callerSignal ? AbortSignal.any([callerSignal, controller.signal]) : controller.signal;
@@ -507,14 +522,40 @@ async function postWithTimeout(
   }
 }
 
+/** The slice of a chat completions answer this module reads. */
+interface ChatCompletion {
+  choices?: Array<{ message?: { content?: unknown } }>;
+}
+
+/**
+ * Read a provider's JSON answer. A provider that sent its headers and then
+ * stalled, or answered with an HTML page, is unavailable like any other: left
+ * unclassified, the abort escaped the provider loop and failed the request
+ * with every other rung still untried.
+ */
+async function readJson(config: AIConfig, response: Response, callerSignal?: AbortSignal): Promise<ChatCompletion> {
+  try {
+    return await response.json();
+  } catch (err) {
+    if (callerSignal?.aborted) throw err;
+    throw new AIProviderUnavailableError(config.provider, 504, `${config.provider} (${config.model}) sent no usable answer: ${(err as Error).message}`);
+  }
+}
+
 /** Typed error for a non-OK response from an OpenAI-compatible provider. */
-function responseError(config: AIConfig, status: number, detail: string): Error {
+function responseError(config: AIConfig, response: Response, detail: string): Error {
+  const { status } = response;
   const label = `${config.provider} (${config.model})`;
   if (status === 401 || status === 403) {
     return new AIAuthError(config.provider, status, `${label} authentication failed (${status}): ${detail}`);
   }
   if (status === 429 || status === 402) {
-    return new AIRateLimitError(config.provider, status, `${label} rate-limited / out of quota (${status}): ${detail}`);
+    return new AIRateLimitError(config.provider, status, `${label} rate-limited / out of quota (${status}): ${detail}`, parseRetryAfter(response.headers.get('retry-after')));
+  }
+  // Groq's JSON mode answers 400 when the model's own output was not valid
+  // JSON. The request was fine, so another rung can still serve it.
+  if (status === 400 && detail.includes('json_validate_failed')) {
+    return new AIProviderUnavailableError(config.provider, status, `${label} failed to produce valid JSON`);
   }
   // 404 and 410: free tiers retire model ids without notice; the next rung still works.
   if (isProviderUnavailableStatus(status) || status === 404 || status === 410) {
@@ -541,12 +582,20 @@ function isOpenAICompatible(config: AIConfig): boolean {
 const AUTH_COOLDOWN_MS = 10 * 60_000;
 
 /**
- * A rung that answered 429/402 goes to the back of the chain for a minute. It
- * is still tried, last, so a request is never refused while some rung might
- * answer, and aiCompleteWithRetry's back-off still works when every rung is
- * throttled; but the requests in between don't each pay its round trip first.
+ * How long a rung that answered 429/402 is skipped, at most. A spent daily cap
+ * answers the same way all day, and asking again cost every request a round
+ * trip per rung. A provider that names a shorter wait in Retry-After (a
+ * per-minute limit) comes back after that instead.
  */
-const RATE_LIMIT_BACKOFF_MS = 60_000;
+const RATE_LIMIT_COOLDOWN_MS = 5 * 60_000;
+
+/** Milliseconds from a Retry-After header (seconds or an HTTP date), if it is usable. */
+export function parseRetryAfter(value: string | null): number | undefined {
+  if (!value) return undefined;
+  const seconds = Number(value);
+  const ms = Number.isFinite(seconds) ? seconds * 1000 : Date.parse(value) - Date.now();
+  return Number.isFinite(ms) && ms > 0 ? ms : undefined;
+}
 
 const cooldownUntil = new Map<string, number>();
 const rateLimitedUntil = new Map<string, number>();
@@ -557,7 +606,9 @@ function credentialKey(config: AIConfig): string {
 }
 
 /** Quota belongs to a key and model: Groq and OpenRouter meter each model separately. */
-function quotaKey(config: AIConfig): string {
+type QuotaBucket = Pick<AIConfig, 'provider' | 'model' | 'apiKey'>;
+
+function quotaKey(config: QuotaBucket): string {
   return `${config.provider}:${config.model}:${config.apiKey.slice(-6)}`;
 }
 
@@ -573,7 +624,8 @@ function coolDownAfterAuthFailure(config: AIConfig): void {
   cooldownUntil.set(credentialKey(config), Date.now() + AUTH_COOLDOWN_MS);
 }
 
-function isRateLimited(config: AIConfig): boolean {
+/** True while a key and model is skipped because it recently answered 429/402. */
+export function isRateLimited(config: QuotaBucket): boolean {
   const until = rateLimitedUntil.get(quotaKey(config));
   if (!until) return false;
   if (Date.now() < until) return true;
@@ -581,43 +633,45 @@ function isRateLimited(config: AIConfig): boolean {
   return false;
 }
 
-function backOffAfterRateLimit(config: AIConfig): void {
-  rateLimitedUntil.set(quotaKey(config), Date.now() + RATE_LIMIT_BACKOFF_MS);
+/** Skip a key and model after a 429/402, for its Retry-After or five minutes at most. */
+export function coolDownAfterRateLimit(config: QuotaBucket, retryAfterMs?: number): void {
+  rateLimitedUntil.set(quotaKey(config), Date.now() + Math.min(retryAfterMs ?? RATE_LIMIT_COOLDOWN_MS, RATE_LIMIT_COOLDOWN_MS));
 }
 
-/** Test hook: forget every cooldown and back-off. */
+/** Test hook: forget every cooldown. */
 export function resetAIProviderCooldowns(): void {
   cooldownUntil.clear();
   rateLimitedUntil.clear();
 }
 
 /**
- * The chain for one call: excluded providers removed, rungs that refused on
- * auth within the cooldown removed, recently rate-limited rungs moved last.
+ * The chain for one call: excluded providers removed, and rungs that recently
+ * refused on auth, billing or quota skipped without contacting them.
  */
 function chainForCall(
   preferGroq: boolean,
-  exclude: AIProvider[] = [],
+  options: Pick<AICompleteOptions, 'excludeProviders' | 'ignoreRateLimitCooldown'> = {},
   chain: AIConfig[] = getAllAIConfigs(preferGroq),
 ): { configs: AIConfig[]; skipped: Error[] } {
   const skipped: Error[] = [];
-  const ready: AIConfig[] = [];
-  const throttled: AIConfig[] = [];
+  const configs: AIConfig[] = [];
   for (const config of chain) {
-    if (exclude.includes(config.provider)) continue;
+    if (options.excludeProviders?.includes(config.provider)) continue;
     if (isCoolingDown(config)) {
       skipped.push(new Error(`${config.provider} skipped: refused by billing or auth within the last 10 minutes`));
-      continue;
+    } else if (!options.ignoreRateLimitCooldown && isRateLimited(config)) {
+      skipped.push(new Error(`${config.provider} (${config.model}) skipped: rate-limited / out of quota within the last 5 minutes`));
+    } else {
+      configs.push(config);
     }
-    (isRateLimited(config) ? throttled : ready).push(config);
   }
-  return { configs: [...ready, ...throttled], skipped };
+  return { configs, skipped };
 }
 
 /** Record what a refusal says about a rung, for the next calls. */
 function noteRefusal(config: AIConfig, err: Error): void {
   if (err instanceof AIAuthError || err.name === 'GroqAuthError') coolDownAfterAuthFailure(config);
-  else if (err instanceof AIRateLimitError || err.name === 'GroqRateLimitError') backOffAfterRateLimit(config);
+  else if (err instanceof AIRateLimitError) coolDownAfterRateLimit(config, err.retryAfterMs);
 }
 
 /** True for the refusals that move the chain on to the next rung. */
@@ -684,7 +738,7 @@ export async function aiComplete(
   options: AICompleteOptions = {},
   preferGroq = false
 ): Promise<string> {
-  const { configs, skipped } = chainForCall(preferGroq, options.excludeProviders);
+  const { configs, skipped } = chainForCall(preferGroq, options);
   if (configs.length === 0 && skipped.length === 0) throw new Error(NO_PROVIDER_MESSAGE);
 
   const skipErrors: Error[] = [...skipped];
@@ -748,7 +802,7 @@ export async function aiVisionComplete(
   options: AICompleteOptions = {},
 ): Promise<string> {
   const { maxTokens = 4000, temperature = 0.2, title = 'Crypto News AI' } = options;
-  const { configs, skipped } = chainForCall(false, options.excludeProviders, buildVisionChain());
+  const { configs, skipped } = chainForCall(false, options, buildVisionChain());
   const content: ChatContentPart[] = [
     { type: 'image_url', image_url: { url: `data:${image.mimeType};base64,${image.base64}` } },
     { type: 'text', text: prompt },
@@ -780,6 +834,11 @@ async function aiCompleteWithConfig(
   const { maxTokens = 1000, temperature = 0.3, jsonMode = false, title = 'Crypto News AI' } = options;
 
   if (config.provider === 'anthropic') {
+    const timeout = AbortSignal.timeout(providerTimeoutMs());
+    const unreachable = (err: unknown): never => {
+      if (options.signal?.aborted) throw err;
+      throw new AIProviderUnavailableError('anthropic', 504, `Anthropic unreachable: ${(err as Error).message}`);
+    };
     const response = await fetch('https://api.anthropic.com/v1/messages', {
       method: 'POST',
       headers: {
@@ -793,8 +852,8 @@ async function aiCompleteWithConfig(
         system: systemPrompt,
         messages: [{ role: 'user', content: userPrompt }],
       }),
-      signal: options.signal,
-    });
+      signal: options.signal ? AbortSignal.any([options.signal, timeout]) : timeout,
+    }).catch(unreachable);
 
     if (!response.ok) {
       if (response.status === 401) {
@@ -813,7 +872,7 @@ async function aiCompleteWithConfig(
       throw new Error(`Anthropic API error: ${response.status}`);
     }
 
-    const data = await response.json();
+    const data = await response.json().catch(unreachable);
     return data.content[0].text;
   }
 
@@ -831,7 +890,7 @@ async function aiCompleteWithConfig(
       systemInstruction: systemPrompt,
     });
     try {
-      const result = await model.generateContent(userPrompt);
+      const result = await model.generateContent(userPrompt, { timeout: providerTimeoutMs() });
       return result.response.text();
     } catch (err) {
       throw classifyGeminiError(err);
@@ -860,10 +919,10 @@ async function openAICompatComplete(
   );
 
   if (!response.ok) {
-    throw responseError(config, response.status, await response.text().catch(() => ''));
+    throw responseError(config, response, await response.text().catch(() => ''));
   }
 
-  const data = await response.json();
+  const data = await readJson(config, response, options.signal);
   const content: unknown = data?.choices?.[0]?.message?.content;
   if (typeof content !== 'string' || content.trim() === '') {
     // Reasoning models can spend the whole budget thinking and answer nothing;
@@ -910,7 +969,7 @@ async function openCompletionStream(
       continue;
     }
     if (response.ok && response.body) return response;
-    const err = responseError(config, response.status, await response.text().catch(() => ''));
+    const err = responseError(config, response, await response.text().catch(() => ''));
     if (!isSkippable(err)) throw err;
     console.warn(`AI stream: ${err.message}, trying next provider...`);
     noteRefusal(config, err);
@@ -1036,7 +1095,7 @@ export async function aiCompleteWithRetry(
   let lastError: Error | undefined;
   for (let attempt = 0; attempt < maxRetries; attempt++) {
     try {
-      return await aiComplete(systemPrompt, userPrompt, options, preferGroq);
+      return await aiComplete(systemPrompt, userPrompt, { ...options, ignoreRateLimitCooldown: true }, preferGroq);
     } catch (err) {
       lastError = err as Error;
       const isRateLimit = lastError.message.includes('429') || lastError.message.includes('rate');
@@ -1093,4 +1152,150 @@ export async function promptAIJsonCached<T>(
  */
 export function isAIConfigured(): boolean {
   return getAIConfigOrNull() !== null;
+}
+
+// =============================================================================
+// ANSWERING WITHIN A TIME BUDGET
+// =============================================================================
+
+/** How long an AI answer is served as fresh. */
+export const AI_FRESH_SECONDS = 5 * 60;
+/** How long after that it is still served, while a new one is computed. */
+export const AI_STALE_SECONDS = 30 * 60;
+/** Longest a route may take in total before it answers without the AI. */
+export const AI_ROUTE_BUDGET_MS = 7_500;
+
+/** Milliseconds left of a route's budget, for a request that began at `startedAt`. */
+export function remainingBudgetMs(startedAt: number, budgetMs = AI_ROUTE_BUDGET_MS): number {
+  return Math.max(0, budgetMs - (Date.now() - startedAt));
+}
+
+/** Resolves to null when `promise` has not settled within `ms`; rejects if it rejects first. */
+export async function settleWithin<T>(promise: Promise<T>, ms: number): Promise<T | null> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    return await Promise.race([
+      promise,
+      new Promise<null>((resolve) => {
+        timer = setTimeout(() => resolve(null), ms);
+      }),
+    ]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+/** Let `work` finish after the response is sent; its outcome only fills the cache. */
+function finishInBackground(work: Promise<unknown>): void {
+  const settled = work.then(
+    () => undefined,
+    (err) => console.warn('[ai] background completion failed:', String(err)),
+  );
+  try {
+    after(() => settled);
+  } catch {
+    // Outside a request (scripts, tests) there is no response to outlive.
+  }
+}
+
+export interface AIFallbackResult<T> {
+  value: T;
+  /** 'heuristic' means no AI was involved in `value`. */
+  source: 'ai' | 'stale' | 'heuristic';
+  /** Why the AI answer is missing, when it is. */
+  reason?: 'ai_slow' | 'ai_unavailable';
+}
+
+/**
+ * The AI answer when one is cached or arrives within `budgetMs`, otherwise the
+ * deterministic `fallback`. Never rejects because of the AI.
+ *
+ * Fresh answers are reused for AI_FRESH_SECONDS. For AI_STALE_SECONDS they are
+ * served at once while a new one is computed. A completion that outlives the
+ * budget keeps running and fills the cache for later requests. Without a `key`
+ * nothing is cached, for prompts that carry a caller's own text.
+ */
+export async function aiOrFallback<T>(options: {
+  key?: string;
+  budgetMs: number;
+  compute: () => Promise<T>;
+  fallback: () => T | Promise<T>;
+}): Promise<AIFallbackResult<T>> {
+  const { key, budgetMs, compute, fallback } = options;
+  if (key) {
+    const fresh = aiCache.get<T>(key);
+    if (fresh !== null) return { value: fresh, source: 'ai' };
+  }
+
+  // The wrapper keeps a null-ish answer distinguishable from an expired budget.
+  const pending = (key
+    ? withCache(aiCache, key, AI_FRESH_SECONDS, compute, { serveStaleOnError: false }).then((value) => {
+        staleCache.set(key, value, AI_STALE_SECONDS); // withCache keeps it for an hour
+        return value;
+      })
+    : compute()
+  ).then((value) => ({ value }));
+
+  const stale = key ? staleCache.get<T>(key) : null;
+  if (stale !== null) {
+    finishInBackground(pending);
+    return { value: stale, source: 'stale' };
+  }
+
+  try {
+    const answered = await settleWithin(pending, budgetMs);
+    if (answered) return { value: answered.value, source: 'ai' };
+    finishInBackground(pending);
+    return { value: await fallback(), source: 'heuristic', reason: 'ai_slow' };
+  } catch (err) {
+    if (isAIUnavailableError(err)) console.warn('[ai] answering without AI:', (err as Error).message);
+    else console.error('[ai] completion failed, answering without AI:', err);
+    return { value: await fallback(), source: 'heuristic', reason: 'ai_unavailable' };
+  }
+}
+
+// =============================================================================
+// ARTICLE CONTEXT
+// =============================================================================
+
+/** Articles a prompt carries. Small enough for the free tiers' per-minute token caps. */
+export const MAX_CONTEXT_ARTICLES = 12;
+const MAX_CONTEXT_TITLE_CHARS = 160;
+const MAX_CONTEXT_SNIPPET_CHARS = 240;
+
+/** Feeds that carry chart posts and gas prices rather than reporting. */
+const NON_EDITORIAL_SOURCE_KEYS: ReadonlySet<string> = new Set(['tradingview_crypto', 'etherscan_gas']);
+
+/** Articles written by a newsroom or author: no TradingView chart ideas, no gas price tickers. */
+export function editorialArticles(articles: NewsArticle[]): NewsArticle[] {
+  return articles.filter(
+    (a) =>
+      !NON_EDITORIAL_SOURCE_KEYS.has(a.sourceKey) &&
+      !/^https?:\/\/([\w-]+\.)*tradingview\.com\//i.test(a.link) &&
+      !/etherscan\.io\/gastracker/i.test(a.link),
+  );
+}
+
+const HTML_ENTITIES: Readonly<Record<string, string>> = {
+  '&lt;': '<', '&gt;': '>', '&quot;': '"', '&#39;': "'", '&apos;': "'", '&nbsp;': ' ', '&amp;': '&',
+};
+
+/** Feed text as one plain line: entities decoded, markup dropped, cut at a word near `max`. */
+export function plainText(text: string | undefined | null, max: number): string {
+  const clean = (text ?? '')
+    .replace(/&(lt|gt|quot|#39|apos|nbsp|amp);/g, (entity) => HTML_ENTITIES[entity])
+    .replace(/&#(\d{2,6});/g, (_, code) => String.fromCodePoint(Number(code)))
+    .replace(/<[/!a-z][^>]*(>|$)/gi, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+  if (clean.length <= max) return clean;
+  return `${clean.slice(0, max - 1).replace(/\s+\S*$/, '')}\u2026`;
+}
+
+/** `Source - headline: snippet` lines for a prompt, at most MAX_CONTEXT_ARTICLES of them. */
+export function contextLines(articles: NewsArticle[], max = MAX_CONTEXT_ARTICLES): string[] {
+  return articles.slice(0, max).map((a) => {
+    const snippet = plainText(a.description, MAX_CONTEXT_SNIPPET_CHARS);
+    return `${a.source} - ${plainText(a.title, MAX_CONTEXT_TITLE_CHARS)}${snippet ? `: ${snippet}` : ''}`;
+  });
 }

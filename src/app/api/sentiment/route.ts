@@ -39,11 +39,18 @@ const DEGRADED_CACHE_SECONDS = 60;
 
 /**
  * How long a request waits for the AI before answering without it. The provider
- * chain tries every rung in turn, up to 25 s each, so with most of them out of
+ * chain tries every rung in turn, up to 6 s each, so with most of them out of
  * quota an uncached request took 20-80 s to reach the keyword fallback. The
  * analysis keeps running after the response and fills the cache for later ones.
  */
 const AI_WAIT_MS = 4_000;
+
+/**
+ * Articles sent to the AI. A longer list needs a longer answer than the free
+ * tiers finish in time; the rest are read from their headline keywords.
+ */
+const AI_ARTICLES = 10;
+const MAX_PROMPT_DESCRIPTION_CHARS = 240;
 
 const DEFAULT_LIMIT = 20;
 const MAX_LIMIT = 50;
@@ -81,20 +88,20 @@ function parseLimit(raw: string | null): number {
 }
 
 async function analyzeWithAI(articles: NewsArticle[]): Promise<SentimentAnalysis> {
-  const articlesForAnalysis = articles.map((a) => ({
+  const articlesForAnalysis = articles.slice(0, AI_ARTICLES).map((a) => ({
     title: a.title,
     link: a.link,
     source: a.source,
-    description: a.description || '',
+    description: (a.description || '').slice(0, MAX_PROMPT_DESCRIPTION_CHARS),
     timeAgo: a.timeAgo,
   }));
 
   const userPrompt = `Analyze sentiment for these ${articlesForAnalysis.length} crypto news articles:
 
-${JSON.stringify(articlesForAnalysis, null, 2)}`;
+${JSON.stringify(articlesForAnalysis)}`;
 
   const result = await promptAIJson<AISentimentResponse>(SYSTEM_PROMPT, userPrompt, {
-    maxTokens: 4000,
+    maxTokens: 2500,
     temperature: 0.3,
   });
 
@@ -105,9 +112,25 @@ ${JSON.stringify(articlesForAnalysis, null, 2)}`;
   return {
     articles: result.articles,
     market: result.market,
-    articlesAnalyzed: articles.length,
+    articlesAnalyzed: articlesForAnalysis.length,
     analyzedAt: new Date().toISOString(),
     method: 'ai',
+  };
+}
+
+/** An AI analysis plus a keyword reading of the requested articles it did not cover. */
+function withRemainingArticles(
+  analysis: SentimentAnalysis,
+  articles: NewsArticle[],
+  asset: string | undefined,
+): SentimentAnalysis {
+  const covered = new Set(analysis.articles.map((a) => a.link));
+  const rest = articles.slice(AI_ARTICLES).filter((a) => !covered.has(a.link));
+  if (rest.length === 0) return analysis;
+  return {
+    ...analysis,
+    articles: [...analysis.articles, ...keywordSentiment(rest, asset).articles],
+    articlesAnalyzed: analysis.articlesAnalyzed + rest.length,
   };
 }
 
@@ -144,7 +167,7 @@ async function analyze(
       analyzeWithAI(articles),
     );
     const analysis = await settleWithin(pending, AI_WAIT_MS);
-    if (analysis) return { analysis };
+    if (analysis) return { analysis: withRemainingArticles(analysis, articles, asset) };
 
     after(() =>
       pending.then(
@@ -152,8 +175,9 @@ async function analyze(
         (error) => console.warn('[sentiment] background AI analysis failed:', String(error)),
       ),
     );
+    const lastGood = staleCache.get<SentimentAnalysis>(cacheKey);
     return {
-      analysis: staleCache.get<SentimentAnalysis>(cacheKey) ?? keywordSentiment(articles, asset),
+      analysis: lastGood ? withRemainingArticles(lastGood, articles, asset) : keywordSentiment(articles, asset),
       degradedReason: 'ai_slow',
     };
   } catch (error) {
@@ -226,6 +250,7 @@ export const GET = instrumented(
         articles,
         market: analysis.market,
         distribution,
+        ...(analysis.method === 'keyword' && { _fallback: 'heuristic' }),
         highImpactNews: articles.filter((a) => a.impactLevel === 'high'),
         meta: {
           articlesAnalyzed: analysis.articlesAnalyzed,

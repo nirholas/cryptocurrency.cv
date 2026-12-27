@@ -47,6 +47,13 @@
  * ```
  */
 
+import { editorialArticles, plainText } from "@/lib/ai-provider";
+import { getLatestNews } from "@/lib/crypto-news";
+import { extractCurrenciesStatic } from "./currency-extractor";
+import { generateEmbedding } from "./embedding-service";
+import type { NewsDocument } from "./types";
+import { vectorStore } from "./vector-store";
+
 // ═══════════════════════════════════════════════════════════════
 // TYPES
 // ═══════════════════════════════════════════════════════════════
@@ -452,3 +459,71 @@ export type {
   DuplicateCluster,
   DeduplicationResult,
 } from "./deduplication";
+
+// ═══════════════════════════════════════════════════════════════
+// AUTO-HYDRATION
+// ═══════════════════════════════════════════════════════════════
+
+/** Articles loaded into an empty index. */
+const HYDRATE_ARTICLES = 50;
+/** An empty index is filled at most this often per process. */
+const HYDRATE_LOCK_MS = 5 * 60_000;
+
+let hydration: { startedAt: number; done: Promise<number> } | null = null;
+
+/** Test hook: allow the next call to hydrate again. */
+export function resetVectorStoreHydration(): void {
+  hydration = null;
+}
+
+/**
+ * Fill an empty vector store with the latest editorial news and return how
+ * many documents it added. Does nothing when the store already has documents.
+ * Concurrent callers share one run, and a finished run is not repeated for
+ * five minutes; a failed one may be retried at once.
+ */
+export async function hydrateVectorStore(): Promise<number> {
+  if (!(await vectorStore.isEmpty())) return 0;
+  if (hydration && Date.now() - hydration.startedAt < HYDRATE_LOCK_MS) return hydration.done;
+  const run = { startedAt: Date.now(), done: loadLatestNews() };
+  hydration = run;
+  try {
+    return await run.done;
+  } catch (error) {
+    if (hydration === run) hydration = null;
+    throw error;
+  }
+}
+
+async function loadLatestNews(): Promise<number> {
+  const { articles } = await getLatestNews(HYDRATE_ARTICLES);
+  const documents: NewsDocument[] = [];
+  for (const article of editorialArticles(articles)) {
+    const published = new Date(article.pubDate);
+    if (Number.isNaN(published.getTime())) continue;
+    const description = plainText(article.description, 1000);
+    const content = description ? `${article.title}\n${description}` : article.title;
+    documents.push({
+      id: article.link,
+      content,
+      // The local 384-dimension embedding. It costs no request per article, and
+      // it is what generateEmbedding() gives a query when no embedding API answers.
+      embedding: await generateEmbedding(content, { provider: "local" }),
+      metadata: {
+        title: article.title,
+        description,
+        pubDate: published.toISOString(),
+        url: article.link,
+        source: article.source,
+        sourceKey: article.sourceKey,
+        category: article.category,
+        currencies: extractCurrenciesStatic(content),
+        voteScore: 0,
+      },
+    });
+  }
+  // Kept in memory only: a copy on disk would be reloaded as "latest" news
+  // after every restart.
+  await vectorStore.addBatch(documents);
+  return documents.length;
+}

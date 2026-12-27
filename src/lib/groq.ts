@@ -20,7 +20,17 @@
 
 import { aiCache, generateCacheKey, withCache } from './cache';
 import { GROQ_MODEL } from './ai-models';
-import { aiComplete, aiCompleteStream, aiStream, getGroqKeys, isAnyAIProviderConfigured } from './ai-provider';
+import {
+  aiComplete,
+  aiCompleteStream,
+  aiStream,
+  coolDownAfterRateLimit,
+  getGroqKeys,
+  isAnyAIProviderConfigured,
+  isRateLimited,
+  parseRetryAfter,
+  providerTimeoutMs,
+} from './ai-provider';
 import { withSpan, metrics } from '@/lib/telemetry';
 
 const GROQ_API_URL = 'https://api.groq.com/openai/v1/chat/completions';
@@ -46,7 +56,9 @@ const MODEL_CHAIN: readonly string[] = [
 
 
 /** Upper bound on a single Groq request. Without it a slow model hangs the route. */
-const GROQ_TIMEOUT_MS = Number(process.env.GROQ_TIMEOUT_MS) || 30_000;
+function groqTimeoutMs(): number {
+  return Number(process.env.GROQ_TIMEOUT_MS) || providerTimeoutMs();
+}
 
 /** Models this process has already seen rejected, so we skip them next time. */
 const retiredModels = new Set<string>();
@@ -214,8 +226,15 @@ async function callGroqDirect(
       const refusals: string[] = [];
       let rateLimited = false;
 
-      for (const apiKey of keys) {
+      attempts: for (const apiKey of keys) {
         for (const model of candidates) {
+          // Shared with aiComplete: a quota either path saw spent is skipped by both.
+          const bucket = { provider: 'groq' as const, model, apiKey };
+          if (isRateLimited(bucket)) {
+            rateLimited = true;
+            refusals.push(`${model}: skipped, recently rate-limited`);
+            continue;
+          }
           const body: Record<string, unknown> = {
             model,
             messages,
@@ -229,6 +248,7 @@ async function callGroqDirect(
           }
 
           let attempt: Response;
+          let text: string;
           try {
             attempt = await fetch(GROQ_API_URL, {
               method: 'POST',
@@ -237,16 +257,19 @@ async function callGroqDirect(
                 Authorization: `Bearer ${apiKey}`,
               },
               body: JSON.stringify(body),
-              signal: AbortSignal.timeout(GROQ_TIMEOUT_MS),
+              signal: AbortSignal.timeout(groqTimeoutMs()),
             });
+            text = await attempt.text();
           } catch (err) {
             metrics.aiErrors.add(1, { model, provider: 'groq' });
             refusals.push(`${model}: ${(err as Error).message}`);
-            continue;
+            // Every key and model shares this host, so trying the rest would
+            // spend a timeout each; the free chain answers sooner.
+            break attempts;
           }
 
           if (attempt.ok) {
-            const data = await attempt.json();
+            const data = JSON.parse(text);
             const content: string = data.choices?.[0]?.message?.content || '';
             if (!content.trim()) {
               refusals.push(`${model}: empty answer`);
@@ -270,7 +293,6 @@ async function callGroqDirect(
             return { content, usage: { promptTokens, completionTokens, totalTokens } };
           }
 
-          const error = await attempt.text();
           metrics.aiErrors.add(1, { model, provider: 'groq' });
 
           if (attempt.status === 401 || attempt.status === 403) {
@@ -279,10 +301,11 @@ async function callGroqDirect(
           }
           if (attempt.status === 429 || attempt.status === 402) {
             rateLimited = true;
+            coolDownAfterRateLimit(bucket, parseRetryAfter(attempt.headers.get('retry-after')));
             refusals.push(`${model}: rate-limited (${attempt.status})`);
             continue; // per-model quota: the next model may still have room
           }
-          if (isModelGoneError(attempt.status, error)) {
+          if (isModelGoneError(attempt.status, text)) {
             retiredModels.add(model);
             console.warn(`[groq] model ${model} is unavailable, falling back to the next model`);
             continue;
@@ -291,7 +314,7 @@ async function callGroqDirect(
             refusals.push(`${model}: ${attempt.status}`);
             continue;
           }
-          throw new Error(`Groq API error: ${attempt.status} - ${error}`);
+          throw new Error(`Groq API error: ${attempt.status} - ${text}`);
         }
       }
 
