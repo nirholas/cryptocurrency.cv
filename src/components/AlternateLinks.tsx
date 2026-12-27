@@ -4,7 +4,7 @@
  * @see https://github.com/nirholas/free-crypto-news
  */
 
-import { TRANSLATED_LOCALES, defaultLocale } from "@/i18n/config";
+import { INDEXABLE_LOCALES, defaultLocale } from "@/i18n/config";
 
 const BASE_URL = process.env.NEXT_PUBLIC_APP_URL || "https://cryptocurrency.cv";
 
@@ -31,7 +31,7 @@ export function getAlternateLanguages(path: string): {
 } {
   const languages: Record<string, string> = {};
   languages["x-default"] = localizedUrl(defaultLocale, path);
-  for (const locale of TRANSLATED_LOCALES) {
+  for (const locale of INDEXABLE_LOCALES) {
     languages[locale] = localizedUrl(locale, path);
   }
   return { languages };

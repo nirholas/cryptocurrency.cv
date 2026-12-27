@@ -115,3 +115,11 @@ export const TRANSLATED_LOCALES = [
 ] as const;
 
 export type TranslatedLocale = (typeof TRANSLATED_LOCALES)[number];
+
+/**
+ * Locales whose UI strings are at least 80% translated. Only these are advertised to
+ * search engines (hreflang, sitemaps); the rest are served noindex.
+ */
+export const INDEXABLE_LOCALES = [
+  'en',
+] as const;

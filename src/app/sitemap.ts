@@ -28,7 +28,7 @@ import path from 'node:path';
 import { getAllPostsMeta, getActiveCategories } from '@/lib/blog';
 import { getAllTags } from '@/lib/tags';
 import { categories as newsCategories } from '@/lib/categories';
-import { TRANSLATED_LOCALES, defaultLocale } from '@/i18n/config';
+import { INDEXABLE_LOCALES, defaultLocale } from '@/i18n/config';
 import { SITE_URL } from '@/lib/constants';
 
 type ChangeFrequency = NonNullable<MetadataRoute.Sitemap[number]['changeFrequency']>;
@@ -51,6 +51,8 @@ export const PRIVATE_SEGMENTS = new Set([
   'portfolio',
   'alerts',
   'export',
+  'search', // results page, served noindex
+  'sources', // served X-Robots-Tag noindex by src/middleware/intl.ts (anti-scrape)
 ]);
 
 /** Per-path crawl hints; anything not listed gets the default below */
@@ -144,12 +146,13 @@ export function localizedUrl(locale: string, pathSuffix: string): string {
 
 /**
  * hreflang map for a path; x-default points at the unprefixed default-locale URL.
- * Only locales with a real messages/<locale>.json are advertised (TRANSLATED_LOCALES):
- * routing accepts more, but an untranslated locale is a duplicate English page.
+ * Only locales whose UI is genuinely translated are advertised (INDEXABLE_LOCALES):
+ * routing accepts more, but an untranslated locale is a duplicate English page and is
+ * served noindex by src/middleware/intl.ts.
  */
 function buildAlternates(pathSuffix: string): Record<string, string> {
   const langs: Record<string, string> = { 'x-default': localizedUrl(defaultLocale, pathSuffix) };
-  for (const locale of TRANSLATED_LOCALES) {
+  for (const locale of INDEXABLE_LOCALES) {
     langs[locale] = localizedUrl(locale, pathSuffix);
   }
   return langs;

@@ -122,11 +122,24 @@ export type Locale = (typeof locales)[number];
  * time from the filesystem (scripts/lib/translated-locales.js). Routing accepts every
  * entry in `locales`; SEO surfaces (hreflang, sitemap) only advertise these.
  */
-export { TRANSLATED_LOCALES, type TranslatedLocale } from './translated-locales.generated';
-import {
-  TRANSLATED_LOCALES as _translatedLocales,
+export {
+  TRANSLATED_LOCALES,
+  INDEXABLE_LOCALES,
   type TranslatedLocale,
 } from './translated-locales.generated';
+import {
+  TRANSLATED_LOCALES as _translatedLocales,
+  INDEXABLE_LOCALES as _indexableLocales,
+  type TranslatedLocale,
+} from './translated-locales.generated';
+
+/**
+ * Locales offered to search engines (hreflang, sitemaps). Generated from translation
+ * coverage, not from file presence: see scripts/lib/translated-locales.js.
+ */
+export function isIndexableLocale(locale: string): boolean {
+  return (_indexableLocales as readonly string[]).includes(locale);
+}
 
 export function isTranslatedLocale(locale: string): locale is TranslatedLocale {
   return (_translatedLocales as readonly string[]).includes(locale);

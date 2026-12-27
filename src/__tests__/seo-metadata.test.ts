@@ -18,6 +18,7 @@ import {
   truncateDescription,
 } from '@/lib/seo';
 import { getAlternateLanguages } from '@/components/AlternateLinks';
+import { INDEXABLE_LOCALES, isIndexableLocale } from '@/i18n/config';
 
 const SITE = 'https://cryptocurrency.cv';
 
@@ -58,9 +59,21 @@ describe('hreflang alternates', () => {
     expect(languages.en).toBe(`${SITE}/developers`);
   });
 
-  it('prefixes every non-default locale', () => {
+  it('advertises exactly the indexable locales, prefixed unless default', () => {
     const { languages } = getAlternateLanguages('/developers');
-    expect(languages.de).toBe(`${SITE}/de/developers`);
+    expect(Object.keys(languages).sort()).toEqual(['x-default', ...INDEXABLE_LOCALES].sort());
+    for (const locale of INDEXABLE_LOCALES) {
+      if (locale === 'en') continue;
+      expect(languages[locale]).toBe(`${SITE}/${locale}/developers`);
+    }
+  });
+
+  it('does not advertise untranslated locales as alternates', () => {
+    const { languages } = getAlternateLanguages('/developers');
+    for (const locale of Object.keys(languages)) {
+      if (locale === 'x-default') continue;
+      expect(isIndexableLocale(locale)).toBe(true);
+    }
   });
 
   it('never advertises a /en/ URL', () => {

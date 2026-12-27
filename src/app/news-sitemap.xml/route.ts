@@ -18,6 +18,7 @@
 import { NextResponse } from 'next/server';
 import { getHomepageNews } from '@/lib/crypto-news';
 import { generateArticleSlug } from '@/lib/archive-v2';
+import { INDEXABLE_LOCALES } from '@/i18n/config';
 
 const BASE_URL = process.env.NEXT_PUBLIC_APP_URL || 'https://cryptocurrency.cv';
 
@@ -31,8 +32,10 @@ function localizedArticleUrl(locale: string, articleSlug: string): string {
     : `${BASE_URL}/${locale}/article/${articleSlug}`;
 }
 
-// Supported locales for Google News
-const locales = ['en', 'es', 'fr', 'de', 'ja', 'ko', 'zh-CN', 'zh-TW', 'pt', 'ru', 'ar', 'it', 'nl', 'pl', 'tr'];
+// Only locales that are genuinely translated are listed: article bodies are English, and a
+// /de/article/... URL tagged <news:language>de</news:language> would misstate the language
+// to Google News. Untranslated locale URLs are served noindex (src/middleware/intl.ts).
+const locales: readonly string[] = INDEXABLE_LOCALES;
 
 // Language codes for Google News (ISO 639-1)
 const googleNewsLangMap: Record<string, string> = {
@@ -113,8 +116,8 @@ ${article.imageUrl ? `    <image:image>
     </image:image>
 ` : ''}`;
         
-        // Add hreflang alternates
-        for (const altLocale of locales) {
+        // Add hreflang alternates (pointless for a single-language site)
+        for (const altLocale of locales.length > 1 ? locales : []) {
           const altUrl = localizedArticleUrl(altLocale, articleSlug);
           const altLang = googleNewsLangMap[altLocale] || 'en';
           xml += `    <xhtml:link rel="alternate" hreflang="${altLang}" href="${escapeXml(altUrl)}"/>

@@ -18,6 +18,7 @@ import { NextResponse } from 'next/server';
 import type { MiddlewareHandler } from './types';
 import { routing } from '../i18n/navigation';
 import { buildCspHeader } from './security';
+import { locales, defaultLocale, isIndexableLocale } from '../i18n/config';
 
 const intlMiddleware = createMiddleware(routing);
 
@@ -61,10 +62,20 @@ export const intl: MiddlewareHandler = (ctx) => {
   // bootstrap script allowlist.
   response.headers.set('Content-Security-Policy', csp);
 
+  // Strip a real locale prefix only. The old /^\/[a-z]{2}/ pattern also ate the first two
+  // letters of unprefixed paths ("/sources" -> "urces"), so the rule below never fired
+  // on the default locale.
+  const firstSegment = ctx.pathname.split('/')[1] ?? '';
+  const pathLocale = (locales as readonly string[]).includes(firstSegment) ? firstSegment : null;
+  const normalised = pathLocale ? ctx.pathname.slice(pathLocale.length + 1) || '/' : ctx.pathname;
+
   // Prevent search engines from indexing the sources page (anti-scrape)
-  const normalised = ctx.pathname.replace(/^\/[a-z]{2}(-[A-Z]{2})?/, '');
   if (normalised === '/sources' || normalised.startsWith('/sources/')) {
     response.headers.set('X-Robots-Tag', 'noindex, nofollow');
+  } else if (pathLocale && pathLocale !== defaultLocale && !isIndexableLocale(pathLocale)) {
+    // Untranslated locale: the page is the English page under another URL. Keep it out of
+    // the index, but let crawlers follow its links.
+    response.headers.set('X-Robots-Tag', 'noindex, follow');
   }
 
   return response;

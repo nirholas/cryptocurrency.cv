@@ -17,6 +17,13 @@
  * every build/dev start; it can also be run directly:
  *
  *   node scripts/lib/translated-locales.js
+ *
+ * A file on disk is not the same as a translation: most messages/<locale>.json files are
+ * machine-copied English. `readIndexableLocales()` measures how many of the English UI
+ * strings each locale actually translates, and only locales at or above
+ * MIN_INDEXABLE_COVERAGE are offered to search engines (hreflang, sitemaps). Every other
+ * locale still routes and renders, but is served with `X-Robots-Tag: noindex, follow`
+ * (src/middleware/intl.ts) so it cannot compete with the English page as a duplicate.
  */
 
 const fs = require('fs');
@@ -35,7 +42,39 @@ function readTranslatedLocales(messagesDir = MESSAGES_DIR) {
     .sort();
 }
 
-function renderModule(locales) {
+/** Share of English UI strings a locale must translate before search engines see it */
+const MIN_INDEXABLE_COVERAGE = 0.8;
+const DEFAULT_LOCALE = 'en';
+
+function flattenStrings(node, prefix = '', out = {}) {
+  for (const [key, value] of Object.entries(node || {})) {
+    if (value && typeof value === 'object') flattenStrings(value, `${prefix}${key}.`, out);
+    else if (typeof value === 'string') out[prefix + key] = value;
+  }
+  return out;
+}
+
+/** Fraction of translatable English strings whose value differs in `locale` (0..1) */
+function translationCoverage(locale, messagesDir = MESSAGES_DIR) {
+  const read = (l) => JSON.parse(fs.readFileSync(path.join(messagesDir, `${l}.json`), 'utf8'));
+  const english = flattenStrings(read(DEFAULT_LOCALE));
+  const target = flattenStrings(read(locale));
+  // Skip short tokens and strings without letters (numbers, symbols, "API"), which
+  // legitimately stay the same in every language.
+  const keys = Object.keys(english).filter((k) => english[k].length > 3 && /\p{L}{4,}/u.test(english[k]));
+  if (keys.length === 0) return 0;
+  const translated = keys.filter((k) => typeof target[k] === 'string' && target[k] !== english[k]);
+  return translated.length / keys.length;
+}
+
+function readIndexableLocales(messagesDir = MESSAGES_DIR) {
+  return readTranslatedLocales(messagesDir).filter(
+    (locale) =>
+      locale === DEFAULT_LOCALE || translationCoverage(locale, messagesDir) >= MIN_INDEXABLE_COVERAGE,
+  );
+}
+
+function renderModule(locales, indexable = [DEFAULT_LOCALE]) {
   const entries = locales.map((locale) => `  '${locale}',`).join('\n');
   return `/**
  * @copyright 2024-2026 nirholas. All rights reserved.
@@ -57,12 +96,20 @@ ${entries}
 ] as const;
 
 export type TranslatedLocale = (typeof TRANSLATED_LOCALES)[number];
+
+/**
+ * Locales whose UI strings are at least ${Math.round(MIN_INDEXABLE_COVERAGE * 100)}% translated. Only these are advertised to
+ * search engines (hreflang, sitemaps); the rest are served noindex.
+ */
+export const INDEXABLE_LOCALES = [
+${indexable.map((locale) => `  '${locale}',`).join('\n')}
+] as const;
 `;
 }
 
 function writeTranslatedLocalesModule() {
   const locales = readTranslatedLocales();
-  const next = renderModule(locales);
+  const next = renderModule(locales, readIndexableLocales());
   let current = null;
   try {
     current = fs.readFileSync(OUTPUT, 'utf8');
@@ -75,7 +122,15 @@ function writeTranslatedLocalesModule() {
   return locales;
 }
 
-module.exports = { readTranslatedLocales, writeTranslatedLocalesModule, MESSAGES_DIR, OUTPUT };
+module.exports = {
+  readTranslatedLocales,
+  readIndexableLocales,
+  translationCoverage,
+  writeTranslatedLocalesModule,
+  MIN_INDEXABLE_COVERAGE,
+  MESSAGES_DIR,
+  OUTPUT,
+};
 
 if (require.main === module) {
   const locales = writeTranslatedLocalesModule();

@@ -83,6 +83,12 @@ const nextConfig = {
           },
         ],
       },
+      // API responses are data, never search results. Googlebot may fetch them while
+      // rendering pages (see src/app/robots.ts) but must not index them.
+      {
+        source: '/api/:path*',
+        headers: [{ key: 'X-Robots-Tag', value: 'noindex' }],
+      },
       // ================================================================
       // AI Discoverability — llms.txt, robots.txt, .well-known, ai.txt
       // ================================================================

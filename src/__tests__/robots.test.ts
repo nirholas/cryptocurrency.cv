@@ -38,10 +38,25 @@ describe('robots', () => {
     expect(names).toContain(agent);
   });
 
+  const SEARCH_ENGINES = ['Googlebot', 'Bingbot'];
+
   it('never disallows anything for a named AI crawler', () => {
     for (const rule of rules()) {
-      if (rule.userAgent === '*') continue;
+      if (rule.userAgent === '*' || SEARCH_ENGINES.includes(String(rule.userAgent))) continue;
       expect(rule.disallow ?? []).toEqual([]);
+    }
+  });
+
+  it('keeps private paths blocked for search engines, whose own group replaces the * rules', () => {
+    for (const name of SEARCH_ENGINES) {
+      const rule = rules().find((r) => r.userAgent === name);
+      expect(rule?.disallow).toEqual(expect.arrayContaining(['/admin/', '/private/']));
+    }
+  });
+
+  it('never blocks the /_next/ assets search engines need to render pages', () => {
+    for (const rule of rules()) {
+      expect(([] as string[]).concat(rule.disallow ?? [])).not.toContain('/_next/');
     }
   });
 

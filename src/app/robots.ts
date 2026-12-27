@@ -28,7 +28,8 @@ export default function robots(): MetadataRoute.Robots {
         disallow: [
           '/api/',           // Protect API endpoints from indexing
           '/admin/',         // Admin pages
-          '/_next/',         // Next.js internals
+          // /_next/ is NOT blocked: it holds the JS and CSS search engines need to render
+          // pages, and blocking it makes them see a broken layout.
           '/private/',       // Any private pages
           '/*.json',         // JSON files (except sitemap)
         ],
@@ -135,15 +136,20 @@ export default function robots(): MetadataRoute.Robots {
         userAgent: 'CCBot',
         allow: ['/api/news', '/api/search', '/api/trending', '/llms.txt', '/llms-full.txt', '/api/llms-full.txt'],
       },
-      // Search engines
+      // Search engines. A crawler obeys only the most specific group that names it, so
+      // these groups must repeat the private-path rules from '*' or they would be lifted.
+      // /api/ stays crawlable for them because client-rendered pages fetch their data from
+      // it while being rendered; API responses carry X-Robots-Tag: noindex
+      // (next.config.js), so they are never indexed. Googlebot ignores crawl-delay.
       {
         userAgent: 'Googlebot',
         allow: '/',
-        crawlDelay: 1,
+        disallow: ['/admin/', '/private/'],
       },
       {
         userAgent: 'Bingbot',
         allow: '/',
+        disallow: ['/admin/', '/private/'],
         crawlDelay: 2,
       },
     ],

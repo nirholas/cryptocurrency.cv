@@ -19,6 +19,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import sitemap, { discoverStaticRoutes, LOCALE_APP_DIR, PRIVATE_SEGMENTS } from '@/app/sitemap';
 import { SITE_URL } from '@/lib/constants';
+import { INDEXABLE_LOCALES } from '@/i18n/config';
 import { CATEGORIES, getAllSlugs } from '@/lib/blog';
 import { getTagBySlug } from '@/lib/tags';
 import { categories as newsCategories } from '@/lib/categories';
@@ -131,7 +132,7 @@ describe('sitemap', () => {
       const langs = e.alternates?.languages as Record<string, string>;
       expect(langs['x-default']).toBe(e.url);
       expect(langs.en).toBe(e.url);
-      expect(langs.es).toMatch(new RegExp(`^${SITE_URL}/es(/|$)`));
+      expect(Object.keys(langs).sort()).toEqual(['x-default', ...INDEXABLE_LOCALES].sort());
     }
   });
 });
