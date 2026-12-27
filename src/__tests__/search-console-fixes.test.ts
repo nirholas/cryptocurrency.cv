@@ -163,3 +163,23 @@ describe('coin title price formatting', () => {
     expect(title(0.000012345)).toContain('$0.00001235');
   });
 });
+
+describe('retired pages Google still shows', () => {
+  it.each([
+    ['/ai/debate', '/ask'],
+    ['/af/ai/debate', '/af/ask'],
+    ['/ai/oracle/', '/ask'],
+    ['/kk/markets/gainers', '/kk/screener'],
+  ])('%s redirects permanently to %s', (from, to) => {
+    const res = redirects(ctxFor(from));
+    expect(res).toBeInstanceOf(NextResponse);
+    expect((res as NextResponse).status).toBe(308);
+    expect(new URL((res as NextResponse).headers.get('location') ?? '').pathname).toBe(to);
+  });
+
+  it('leaves pages without a successor alone (they answer 404)', () => {
+    for (const path of ['/orderbook', '/faq', '/ai', '/markets']) {
+      expect(redirects(ctxFor(path))).not.toBeInstanceOf(NextResponse);
+    }
+  });
+});

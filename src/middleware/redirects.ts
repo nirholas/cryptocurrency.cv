@@ -49,5 +49,22 @@ export const redirects: MiddlewareHandler = (ctx) => {
     return NextResponse.redirect(url, { status: 308 });
   }
 
+  // Pages removed in the March 2026 frontend rebuild that Google still shows in results
+  // (Search Console, Dec 2026: /ai/debate alone had 130 impressions at position 3).
+  // Only pages with a real successor are redirected; the rest correctly answer 404.
+  const retired = pathname.match(
+    /^(\/[a-z]{2,3}(?:-[A-Za-z]{2,4})?)?\/(ai\/debate|ai\/oracle|markets\/gainers)\/?$/,
+  );
+  if (retired) {
+    const successor: Record<string, string> = {
+      'ai/debate': '/ask', // "AI bull vs bear" on any claim -> Ask AI
+      'ai/oracle': '/ask',
+      'markets/gainers': '/screener', // sortable by 24h change
+    };
+    const url = new URL(ctx.request.url);
+    url.pathname = `${retired[1] || ''}${successor[retired[2]]}`;
+    return NextResponse.redirect(url, { status: 308 });
+  }
+
   return ctx;
 };
