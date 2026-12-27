@@ -251,6 +251,8 @@ export default async function HomePage({ params }: Props) {
       <DateHeader />
 
       <main id="main-content" className="min-h-screen">
+        {/* The page's one <h1>: the visual hero leads with the top story's <h2> */}
+        <h1 className="sr-only">Crypto Vision: live crypto prices, breaking news and market data</h1>
         {/* ── Hero section ── */}
         <section className="border-border relative overflow-hidden border-b">
           {/* Subtle premium background pattern */}

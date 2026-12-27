@@ -13,6 +13,7 @@
 
 import Image from 'next/image';
 import { Link } from '@/i18n/navigation';
+import { STRETCHED_LINK, INNER_LINK_LAYER } from '@/components/card-links';
 import { getTranslations } from 'next-intl/server';
 import { Badge, categoryToBadgeVariant } from '@/components/ui/Badge';
 import { BookmarkButton } from '@/components/BookmarkButton';
@@ -131,38 +132,38 @@ function EditorsPickCard({ article }: { article: NewsArticle }) {
         article={article}
         className="absolute top-2 right-2 z-10 opacity-0 transition-opacity group-hover:opacity-100 focus-within:opacity-100"
       />
-      <Link href={getArticlePath(article.title, article.pubDate)} className="block">
-        <article className="flex items-start gap-4">
-          <div className="bg-surface-tertiary relative h-24 w-24 shrink-0 overflow-hidden rounded-md">
-            <Image
-              src={imgSrc}
-              alt={article.title}
-              fill
-              sizes="96px"
-              quality={80}
-              loading="lazy"
-              className="object-cover transition-transform duration-300 group-hover:scale-105"
-            />
-          </div>
-          <div className="flex min-w-0 flex-col gap-1.5">
-            <Badge variant={categoryToBadgeVariant(article.category)} className="w-fit text-[10px]">
-              {article.category}
-            </Badge>
-            <h3 className="group-hover:text-accent line-clamp-3 font-serif text-base leading-snug font-bold tracking-tight transition-colors">
+      <article className="flex items-start gap-4">
+        <div className="bg-surface-tertiary relative h-24 w-24 shrink-0 overflow-hidden rounded-md">
+          <Image
+            src={imgSrc}
+            alt={article.title}
+            fill
+            sizes="96px"
+            quality={80}
+            loading="lazy"
+            className="object-cover transition-transform duration-300 group-hover:scale-105"
+          />
+        </div>
+        <div className="flex min-w-0 flex-col gap-1.5">
+          <Badge variant={categoryToBadgeVariant(article.category)} className="w-fit text-[10px]">
+            {article.category}
+          </Badge>
+          <h3 className="group-hover:text-accent line-clamp-3 font-serif text-base leading-snug font-bold tracking-tight transition-colors">
+            <Link href={getArticlePath(article.title, article.pubDate)} className={STRETCHED_LINK}>
               {article.title}
-            </h3>
-            <span className="text-text-tertiary text-xs">
-              <Link
-                href={`/source/${article.sourceKey}`}
-                className="text-text-secondary hover:text-accent font-medium transition-colors"
-              >
-                {article.source}
-              </Link>{' '}
-              · {article.timeAgo}
-            </span>
-          </div>
-        </article>
-      </Link>
+            </Link>
+          </h3>
+          <span className={`text-text-tertiary text-xs ${INNER_LINK_LAYER}`}>
+            <Link
+              href={`/source/${article.sourceKey}`}
+              className="text-text-secondary hover:text-accent font-medium transition-colors"
+            >
+              {article.source}
+            </Link>{' '}
+            · {article.timeAgo}
+          </span>
+        </div>
+      </article>
     </div>
   );
 }
@@ -198,42 +199,40 @@ export function CategorySection({
               article={lead}
               className="absolute top-2 right-2 z-10 opacity-0 transition-opacity group-hover:opacity-100 focus-within:opacity-100"
             />
-            <Link href={getArticlePath(lead.title, lead.pubDate)} className="block">
-              <article>
-                <div className="bg-surface-tertiary relative mb-4 overflow-hidden rounded-md">
-                  <Image
-                    src={resolveImageUrl(lead)}
-                    alt={lead.title}
-                    width={800}
-                    height={450}
-                    sizes="(max-width: 1024px) 100vw, 60vw"
-                    quality={80}
-                    loading="lazy"
-                    className="aspect-video w-full object-cover transition-transform duration-300 group-hover:scale-105"
-                  />
-                </div>
-                <Badge variant={categoryToBadgeVariant(lead.category)} className="mb-2">
-                  {lead.category}
-                </Badge>
-                <h3 className="group-hover:text-accent mb-2 font-serif text-xl leading-snug font-bold tracking-tight transition-colors md:text-2xl">
+            <article>
+              <div className="bg-surface-tertiary relative mb-4 overflow-hidden rounded-md">
+                <Image
+                  src={resolveImageUrl(lead)}
+                  alt={lead.title}
+                  width={800}
+                  height={450}
+                  sizes="(max-width: 1024px) 100vw, 60vw"
+                  quality={80}
+                  loading="lazy"
+                  className="aspect-video w-full object-cover transition-transform duration-300 group-hover:scale-105"
+                />
+              </div>
+              <Badge variant={categoryToBadgeVariant(lead.category)} className="mb-2">
+                {lead.category}
+              </Badge>
+              <h3 className="group-hover:text-accent mb-2 font-serif text-xl leading-snug font-bold tracking-tight transition-colors md:text-2xl">
+                <Link href={getArticlePath(lead.title, lead.pubDate)} className={STRETCHED_LINK}>
                   {lead.title}
-                </h3>
-                {lead.description && (
-                  <p className="text-text-secondary mb-2 line-clamp-2 text-sm">
-                    {lead.description}
-                  </p>
-                )}
-                <span className="text-text-tertiary text-xs">
-                  <Link
-                    href={`/source/${lead.sourceKey}`}
-                    className="text-text-secondary hover:text-accent font-medium transition-colors"
-                  >
-                    {lead.source}
-                  </Link>{' '}
-                  · {lead.timeAgo}
-                </span>
-              </article>
-            </Link>
+                </Link>
+              </h3>
+              {lead.description && (
+                <p className="text-text-secondary mb-2 line-clamp-2 text-sm">{lead.description}</p>
+              )}
+              <span className={`text-text-tertiary text-xs ${INNER_LINK_LAYER}`}>
+                <Link
+                  href={`/source/${lead.sourceKey}`}
+                  className="text-text-secondary hover:text-accent font-medium transition-colors"
+                >
+                  {lead.source}
+                </Link>{' '}
+                · {lead.timeAgo}
+              </span>
+            </article>
           </div>
 
           {/* Secondary stories */}
@@ -244,38 +243,38 @@ export function CategorySection({
                   article={article}
                   className="absolute top-2 right-2 z-10 opacity-0 transition-opacity group-hover:opacity-100 focus-within:opacity-100"
                 />
-                <Link
-                  href={getArticlePath(article.title, article.pubDate)}
-                  className="block"
-                >
-                  <article className="flex items-start gap-4">
-                    <div className="bg-surface-tertiary relative h-20 w-20 shrink-0 overflow-hidden rounded-md">
-                      <Image
-                        src={resolveImageUrl(article)}
-                        alt={article.title}
-                        fill
-                        sizes="80px"
-                        quality={80}
-                        loading="lazy"
-                        className="object-cover transition-transform duration-300 group-hover:scale-105"
-                      />
-                    </div>
-                    <div className="flex min-w-0 flex-col gap-1">
-                      <h4 className="group-hover:text-accent line-clamp-2 text-sm leading-snug font-semibold transition-colors">
+                <article className="flex items-start gap-4">
+                  <div className="bg-surface-tertiary relative h-20 w-20 shrink-0 overflow-hidden rounded-md">
+                    <Image
+                      src={resolveImageUrl(article)}
+                      alt={article.title}
+                      fill
+                      sizes="80px"
+                      quality={80}
+                      loading="lazy"
+                      className="object-cover transition-transform duration-300 group-hover:scale-105"
+                    />
+                  </div>
+                  <div className="flex min-w-0 flex-col gap-1">
+                    <h4 className="group-hover:text-accent line-clamp-2 text-sm leading-snug font-semibold transition-colors">
+                      <Link
+                        href={getArticlePath(article.title, article.pubDate)}
+                        className={STRETCHED_LINK}
+                      >
                         {article.title}
-                      </h4>
-                      <span className="text-text-tertiary text-xs">
-                        <Link
-                          href={`/source/${article.sourceKey}`}
-                          className="text-text-secondary hover:text-accent font-medium transition-colors"
-                        >
-                          {article.source}
-                        </Link>{' '}
-                        · {article.timeAgo}
-                      </span>
-                    </div>
-                  </article>
-                </Link>
+                      </Link>
+                    </h4>
+                    <span className={`text-text-tertiary text-xs ${INNER_LINK_LAYER}`}>
+                      <Link
+                        href={`/source/${article.sourceKey}`}
+                        className="text-text-secondary hover:text-accent font-medium transition-colors"
+                      >
+                        {article.source}
+                      </Link>{' '}
+                      · {article.timeAgo}
+                    </span>
+                  </div>
+                </article>
               </div>
             ))}
           </div>
@@ -356,33 +355,34 @@ export async function OpinionSection({ articles }: { articles: NewsArticle[] }) 
               role="article"
               aria-label={article.title}
             >
-              <Link href={getArticlePath(article.title, article.pubDate)} className="block">
-                <article className="flex flex-col gap-2">
-                  <div className="flex items-center gap-2">
-                    <span className="h-1.5 w-1.5 rounded-full bg-amber-500" />
-                    <span className="text-xs font-semibold tracking-wider text-amber-700 uppercase dark:text-amber-400">
-                      {t('opinion')}
-                    </span>
-                  </div>
-                  <h3 className="group-hover:text-accent line-clamp-3 font-serif text-lg leading-snug font-bold tracking-tight transition-colors">
-                    {article.title}
-                  </h3>
-                  {article.description && (
-                    <p className="text-text-secondary line-clamp-2 text-sm">
-                      {article.description}
-                    </p>
-                  )}
-                  <span className="text-text-tertiary text-xs">
-                    <Link
-                      href={`/source/${article.sourceKey}`}
-                      className="text-text-secondary hover:text-accent font-medium transition-colors"
-                    >
-                      {article.source}
-                    </Link>{' '}
-                    · {article.timeAgo}
+              <article className="flex flex-col gap-2">
+                <div className="flex items-center gap-2">
+                  <span className="h-1.5 w-1.5 rounded-full bg-amber-500" />
+                  <span className="text-xs font-semibold tracking-wider text-amber-700 uppercase dark:text-amber-400">
+                    {t('opinion')}
                   </span>
-                </article>
-              </Link>
+                </div>
+                <h3 className="group-hover:text-accent line-clamp-3 font-serif text-lg leading-snug font-bold tracking-tight transition-colors">
+                  <Link
+                    href={getArticlePath(article.title, article.pubDate)}
+                    className={STRETCHED_LINK}
+                  >
+                    {article.title}
+                  </Link>
+                </h3>
+                {article.description && (
+                  <p className="text-text-secondary line-clamp-2 text-sm">{article.description}</p>
+                )}
+                <span className={`text-text-tertiary text-xs ${INNER_LINK_LAYER}`}>
+                  <Link
+                    href={`/source/${article.sourceKey}`}
+                    className="text-text-secondary hover:text-accent font-medium transition-colors"
+                  >
+                    {article.source}
+                  </Link>{' '}
+                  · {article.timeAgo}
+                </span>
+              </article>
             </div>
           ))}
         </div>

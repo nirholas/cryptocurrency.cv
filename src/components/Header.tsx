@@ -251,7 +251,7 @@ export default function Header() {
                     <div className="border-border animate-dropdown min-w-55 rounded-xl border bg-(--color-surface) py-1.5 shadow-(--shadow-dropdown)">
                       {item.children.map((child) => (
                         <Link
-                          key={child.href}
+                          key={child.key}
                           href={child.href}
                           role="menuitem"
                           className="text-text-secondary hover:text-text-primary hover:bg-surface-secondary mx-1 flex items-center gap-2 rounded-md px-4 py-2 text-sm transition-colors"
@@ -427,7 +427,7 @@ export default function Header() {
                     >
                       {item.children.map((child) => (
                         <Link
-                          key={child.href}
+                          key={child.key}
                           href={child.href}
                           onClick={() => setMobileOpen(false)}
                           className="text-text-tertiary hover:text-text-primary flex min-h-11 items-center px-3 py-2.5 text-sm transition-colors"

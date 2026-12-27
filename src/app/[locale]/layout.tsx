@@ -31,7 +31,6 @@ import { PortfolioProvider } from '@/components/portfolio';
 import { SettingsProvider } from '@/components/SettingsProvider';
 import NavigationProgress from '@/components/NavigationProgress';
 
-import { ClientOnly } from '@/components/ClientOnly';
 import {
   WebsiteStructuredData,
   OrganizationStructuredData,
@@ -209,61 +208,40 @@ export default async function LocaleLayout({ children, params }: Props) {
       </head>
       <body className="min-h-screen antialiased">
         {/*
-          Everything inside ClientOnly is rendered in the browser only, so crawlers that do
-          not run JavaScript would see an empty body. The site-level structured data and the
-          noscript summary below are server-rendered outside it.
+          The app renders on the server. It used to sit inside <ClientOnly>, which sent
+          every visitor and crawler the same spinner and one generic paragraph; Google saw
+          no article, coin or blog content and none of the per-page structured data until
+          it ran the JavaScript.
         */}
         <WebsiteStructuredData />
         <OrganizationStructuredData />
         <SoftwareApplicationStructuredData />
-        <noscript>
-          <main style={{ maxWidth: 720, margin: '0 auto', padding: '2rem 1rem', fontFamily: 'system-ui, sans-serif', lineHeight: 1.6 }}>
-            <h1>Crypto Vision</h1>
-            <p>
-              Crypto Vision (cryptocurrency.cv) is a cryptocurrency news and market data site. It is
-              built on the Free Crypto News API: a free REST API, RSS and Atom feeds, search,
-              sentiment analysis and an MCP server over 300+ news sources. Anonymous use needs no
-              API key. This site needs JavaScript to show live content.
-            </p>
-            <ul>
-              <li><a href="/developers">Developer documentation</a></li>
-              <li><a href="/api-reference">Interactive API reference</a></li>
-              <li><a href="/api/openapi.json">OpenAPI specification</a></li>
-              <li><a href="/llms.txt">llms.txt for AI agents</a></li>
-              <li><a href="/sources">News sources</a></li>
-              <li><a href="/blog">Blog</a></li>
-              <li><a href="https://github.com/nirholas/cryptocurrency.cv">Source code on GitHub</a></li>
-            </ul>
-          </main>
-        </noscript>
-        <ClientOnly>
-          <a href="#main-content" className="skip-link">
-            Skip to main content
-          </a>
-          <NextIntlClientProvider messages={messages}>
-            <ThemeProvider>
-              <ToastProvider>
-                <SettingsProvider>
-                  <KeyboardShortcutsProvider>
-                    <WatchlistProvider>
-                      <AlertsProvider>
-                        <PortfolioProvider>
-                          <BookmarksProvider>
-                            <PWAProvider>
-                              <NavigationProgress />
-                              {children}
-                            </PWAProvider>
-                          </BookmarksProvider>
-                        </PortfolioProvider>
-                      </AlertsProvider>
-                    </WatchlistProvider>
-                  </KeyboardShortcutsProvider>
-                </SettingsProvider>
-              </ToastProvider>
-            </ThemeProvider>
-          </NextIntlClientProvider>
-          {isVercelHosted && <GpcAnalytics />}
-        </ClientOnly>
+        <a href="#main-content" className="skip-link">
+          Skip to main content
+        </a>
+        <NextIntlClientProvider messages={messages}>
+          <ThemeProvider>
+            <ToastProvider>
+              <SettingsProvider>
+                <KeyboardShortcutsProvider>
+                  <WatchlistProvider>
+                    <AlertsProvider>
+                      <PortfolioProvider>
+                        <BookmarksProvider>
+                          <PWAProvider>
+                            <NavigationProgress />
+                            {children}
+                          </PWAProvider>
+                        </BookmarksProvider>
+                      </PortfolioProvider>
+                    </AlertsProvider>
+                  </WatchlistProvider>
+                </KeyboardShortcutsProvider>
+              </SettingsProvider>
+            </ToastProvider>
+          </ThemeProvider>
+        </NextIntlClientProvider>
+        {isVercelHosted && <GpcAnalytics />}
       </body>
     </html>
   );

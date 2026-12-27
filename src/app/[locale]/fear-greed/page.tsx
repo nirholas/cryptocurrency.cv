@@ -84,6 +84,17 @@ async function fetchBtcPrice(): Promise<{ usd: number; usd_24h_change: number } 
   }
 }
 
+/**
+ * /api/fear-greed returns millisecond timestamps, but upstream sources use seconds;
+ * multiplying milliseconds by 1000 again rendered dates in the year 58877. Accept both,
+ * and format in a fixed locale and time zone so the server and the browser print the
+ * same text (a difference fails hydration).
+ */
+function formatFgDate(timestamp: number, options?: Intl.DateTimeFormatOptions): string {
+  const ms = timestamp < 1e12 ? timestamp * 1000 : timestamp;
+  return new Date(ms).toLocaleDateString('en-US', { timeZone: 'UTC', ...options });
+}
+
 function HistoricalChart({ data }: { data: FearGreedData[] }) {
   if (!data || data.length === 0) return null;
 
@@ -137,7 +148,7 @@ function HistoricalChart({ data }: { data: FearGreedData[] }) {
           const height = (d.value / maxVal) * chartHeight;
           return (
             <rect
-              key={d.timestamp}
+              key={`${d.timestamp}-${i}`}
               x={36 + i * (barWidth + 2)}
               y={chartHeight - height}
               width={barWidth}
@@ -146,15 +157,14 @@ function HistoricalChart({ data }: { data: FearGreedData[] }) {
               rx={2}
             >
               <title>
-                {new Date(d.timestamp * 1000).toLocaleDateString()} — {d.value} (
-                {d.valueClassification})
+                {formatFgDate(d.timestamp)} — {d.value} ({d.valueClassification})
               </title>
             </rect>
           );
         })}
 
         {/* X-axis labels — first, middle, last */}
-        {[0, Math.floor(sorted.length / 2), sorted.length - 1].map((idx) => {
+        {[...new Set([0, Math.floor(sorted.length / 2), sorted.length - 1])].map((idx) => {
           const d = sorted[idx];
           if (!d) return null;
           return (
@@ -166,10 +176,7 @@ function HistoricalChart({ data }: { data: FearGreedData[] }) {
               fontSize="8"
               fill="var(--color-text-secondary, #888)"
             >
-              {new Date(d.timestamp * 1000).toLocaleDateString(undefined, {
-                month: 'short',
-                day: 'numeric',
-              })}
+              {formatFgDate(d.timestamp, { month: 'short', day: 'numeric' })}
             </text>
           );
         })}

@@ -84,7 +84,7 @@ describe("FeaturedCard", () => {
 describe("NewsCardDefault", () => {
   it("renders article title in h3", () => {
     render(<NewsCardDefault article={mockArticle} />);
-    const heading = screen.getByText("Bitcoin Surges Past $100K");
+    const heading = screen.getByRole("heading", { name: "Bitcoin Surges Past $100K" });
     expect(heading.tagName).toBe("H3");
   });
 
@@ -132,13 +132,13 @@ describe("NewsCard (default export)", () => {
   it('renders featured variant', () => {
     render(<NewsCard article={mockArticle} variant="featured" />);
     // Featured card uses h2
-    const heading = screen.getByText("Bitcoin Surges Past $100K");
+    const heading = screen.getByRole("heading", { name: "Bitcoin Surges Past $100K" });
     expect(heading.tagName).toBe("H2");
   });
 
   it('renders default variant', () => {
     render(<NewsCard article={mockArticle} variant="default" />);
-    const heading = screen.getByText("Bitcoin Surges Past $100K");
+    const heading = screen.getByRole("heading", { name: "Bitcoin Surges Past $100K" });
     expect(heading.tagName).toBe("H3");
   });
 
@@ -154,7 +154,21 @@ describe("NewsCard (default export)", () => {
 
   it("defaults to default variant when unspecified", () => {
     render(<NewsCard article={mockArticle} />);
-    const heading = screen.getByText("Bitcoin Surges Past $100K");
+    const heading = screen.getByRole("heading", { name: "Bitcoin Surges Past $100K" });
     expect(heading.tagName).toBe("H3");
   });
+});
+
+describe("card markup", () => {
+  // Nested <a> is invalid HTML: the browser splits it while parsing, the server markup
+  // stops matching React's, and the homepage failed hydration (React error #418).
+  it.each(["featured", "default", "compact", "headline"] as const)(
+    "%s variant never nests a link inside another link",
+    (variant) => {
+      const taggedArticle = { ...mockArticle, author: "Jane Doe", authorSlug: "jane-doe", sourceKey: "coindesk" };
+      const { container } = render(<NewsCard article={taggedArticle} variant={variant} />);
+      expect(container.querySelectorAll("a a")).toHaveLength(0);
+      expect(container.querySelector('a[href^="/article/"]')).not.toBeNull();
+    },
+  );
 });

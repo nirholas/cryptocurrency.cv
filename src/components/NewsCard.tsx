@@ -20,6 +20,7 @@ import { getArticlePath } from '@/lib/article-url';
 import { getUnsplashFallback } from '@/lib/unsplash-fallback';
 import { classifyArticle } from '@/lib/article-classifier';
 import { NEWS_VERTICALS } from '@/lib/verticals';
+import { STRETCHED_LINK, INNER_LINK_LAYER } from '@/components/card-links';
 
 const BOOKMARK_BTN =
   'absolute top-2 right-2 z-10 opacity-0 group-hover:opacity-100 focus-within:opacity-100 transition-opacity';
@@ -126,7 +127,7 @@ function SourceMeta({
   authorSlug?: string;
 }) {
   return (
-    <span className="text-text-tertiary text-xs">
+    <span className={`text-text-tertiary text-xs ${INNER_LINK_LAYER}`}>
       {sourceKey ? (
         <Link
           href={`/source/${sourceKey}`}
@@ -164,47 +165,47 @@ export function FeaturedCard({ article }: { article: NewsArticle }) {
   return (
     <div className="group relative" role="article" aria-label={article.title}>
       <BookmarkButton article={article} className={BOOKMARK_BTN} />
-      <Link href={getArticlePath(article.title, article.pubDate)} className="block">
-        <article className="grid items-center gap-6 md:grid-cols-2 md:gap-10">
-          <ArticleImage
-            src={article.imageUrl}
-            alt={article.title}
-            source={article.source}
-            className="aspect-16/10 w-full rounded-xl shadow-lg"
-            sizes="(max-width: 768px) 100vw, 50vw"
-            priority
-          />
-          <div className="flex flex-col gap-4">
-            <div className="flex flex-wrap items-center gap-1.5">
-              <Badge variant={categoryToBadgeVariant(article.category)}>{article.category}</Badge>
-              <ContentTypeBadge contentType={article.contentType} />
-              <VerticalBadges article={article} />
-            </div>
-            <h2 className="group-hover:text-accent font-serif text-2xl leading-[1.15] font-bold tracking-tight transition-colors duration-200 md:text-3xl lg:text-4xl">
-              {article.title}
-            </h2>
-            {article.description && (
-              <p className="text-text-secondary line-clamp-3 text-sm leading-relaxed md:text-base">
-                {article.description}
-              </p>
-            )}{' '}
-            {tags.length > 0 && (
-              <div className="flex flex-wrap gap-1.5">
-                {tags.map((tag) => (
-                  <TagChip key={tag.slug} tag={tag} size="sm" />
-                ))}
-              </div>
-            )}
-            <SourceMeta
-              source={article.source}
-              sourceKey={article.sourceKey}
-              timeAgo={article.timeAgo}
-              author={article.author}
-              authorSlug={article.authorSlug}
-            />
+      <article className="grid items-center gap-6 md:grid-cols-2 md:gap-10">
+        <ArticleImage
+          src={article.imageUrl}
+          alt={article.title}
+          source={article.source}
+          className="aspect-16/10 w-full rounded-xl shadow-lg"
+          sizes="(max-width: 768px) 100vw, 50vw"
+          priority
+        />
+        <div className="flex flex-col gap-4">
+          <div className="flex flex-wrap items-center gap-1.5">
+            <Badge variant={categoryToBadgeVariant(article.category)}>{article.category}</Badge>
+            <ContentTypeBadge contentType={article.contentType} />
+            <VerticalBadges article={article} />
           </div>
-        </article>
-      </Link>
+          <h2 className="group-hover:text-accent font-serif text-2xl leading-[1.15] font-bold tracking-tight transition-colors duration-200 md:text-3xl lg:text-4xl">
+            <Link href={getArticlePath(article.title, article.pubDate)} className={STRETCHED_LINK}>
+              {article.title}
+            </Link>
+          </h2>
+          {article.description && (
+            <p className="text-text-secondary line-clamp-3 text-sm leading-relaxed md:text-base">
+              {article.description}
+            </p>
+          )}{' '}
+          {tags.length > 0 && (
+            <div className={`flex flex-wrap gap-1.5 ${INNER_LINK_LAYER}`}>
+              {tags.map((tag) => (
+                <TagChip key={tag.slug} tag={tag} size="sm" />
+              ))}
+            </div>
+          )}
+          <SourceMeta
+            source={article.source}
+            sourceKey={article.sourceKey}
+            timeAgo={article.timeAgo}
+            author={article.author}
+            authorSlug={article.authorSlug}
+          />
+        </div>
+      </article>
     </div>
   );
 }
@@ -218,43 +219,43 @@ export function NewsCardDefault({ article }: { article: NewsArticle }) {
   return (
     <div className="group relative" role="article" aria-label={article.title}>
       <BookmarkButton article={article} className={BOOKMARK_BTN} />
-      <Link href={getArticlePath(article.title, article.pubDate)} className="block">
-        <article className="flex flex-col gap-3">
-          <ArticleImage
-            src={article.imageUrl}
-            alt={article.title}
-            source={article.source}
-            className="aspect-16/10 w-full"
-          />
-          <div className="flex flex-col gap-2">
-            <div className="flex flex-wrap items-center gap-1.5">
-              <Badge variant={categoryToBadgeVariant(article.category)}>{article.category}</Badge>
-              <ContentTypeBadge contentType={article.contentType} />
-              <VerticalBadges article={article} />
-            </div>
-            <h3 className="group-hover:text-accent line-clamp-3 font-serif text-lg leading-snug font-bold tracking-tight transition-colors">
-              {article.title}
-            </h3>
-            {article.description && (
-              <p className="text-text-secondary line-clamp-2 text-sm">{article.description}</p>
-            )}{' '}
-            {tags.length > 0 && (
-              <div className="flex flex-wrap gap-1">
-                {tags.map((tag) => (
-                  <TagChip key={tag.slug} tag={tag} size="sm" />
-                ))}
-              </div>
-            )}
-            <SourceMeta
-              source={article.source}
-              sourceKey={article.sourceKey}
-              timeAgo={article.timeAgo}
-              author={article.author}
-              authorSlug={article.authorSlug}
-            />
+      <article className="flex flex-col gap-3">
+        <ArticleImage
+          src={article.imageUrl}
+          alt={article.title}
+          source={article.source}
+          className="aspect-16/10 w-full"
+        />
+        <div className="flex flex-col gap-2">
+          <div className="flex flex-wrap items-center gap-1.5">
+            <Badge variant={categoryToBadgeVariant(article.category)}>{article.category}</Badge>
+            <ContentTypeBadge contentType={article.contentType} />
+            <VerticalBadges article={article} />
           </div>
-        </article>
-      </Link>
+          <h3 className="group-hover:text-accent line-clamp-3 font-serif text-lg leading-snug font-bold tracking-tight transition-colors">
+            <Link href={getArticlePath(article.title, article.pubDate)} className={STRETCHED_LINK}>
+              {article.title}
+            </Link>
+          </h3>
+          {article.description && (
+            <p className="text-text-secondary line-clamp-2 text-sm">{article.description}</p>
+          )}{' '}
+          {tags.length > 0 && (
+            <div className={`flex flex-wrap gap-1 ${INNER_LINK_LAYER}`}>
+              {tags.map((tag) => (
+                <TagChip key={tag.slug} tag={tag} size="sm" />
+              ))}
+            </div>
+          )}
+          <SourceMeta
+            source={article.source}
+            sourceKey={article.sourceKey}
+            timeAgo={article.timeAgo}
+            author={article.author}
+            authorSlug={article.authorSlug}
+          />
+        </div>
+      </article>
     </div>
   );
 }
@@ -267,54 +268,24 @@ export function NewsCardCompact({ article }: { article: NewsArticle }) {
   return (
     <div className="group relative" role="article" aria-label={article.title}>
       <BookmarkButton article={article} className={BOOKMARK_BTN} />
-      <Link href={getArticlePath(article.title, article.pubDate)} className="block">
-        <article className="flex items-start gap-4">
-          <ArticleImage
-            src={article.imageUrl}
-            alt={article.title}
-            source={article.source}
-            className="aspect-square w-20 shrink-0"
-          />
-          <div className="flex min-w-0 flex-col gap-1.5">
-            <div className="flex items-center gap-2">
-              <Badge variant={categoryToBadgeVariant(article.category)} className="w-fit">
-                {article.category}
-              </Badge>
-              <ContentTypeBadge contentType={article.contentType} />
-            </div>
-            <h3 className="group-hover:text-accent line-clamp-2 text-sm leading-snug font-semibold transition-colors">
-              {article.title}
-            </h3>
-            <SourceMeta
-              source={article.source}
-              sourceKey={article.sourceKey}
-              timeAgo={article.timeAgo}
-              author={article.author}
-              authorSlug={article.authorSlug}
-            />
+      <article className="flex items-start gap-4">
+        <ArticleImage
+          src={article.imageUrl}
+          alt={article.title}
+          source={article.source}
+          className="aspect-square w-20 shrink-0"
+        />
+        <div className="flex min-w-0 flex-col gap-1.5">
+          <div className="flex items-center gap-2">
+            <Badge variant={categoryToBadgeVariant(article.category)} className="w-fit">
+              {article.category}
+            </Badge>
+            <ContentTypeBadge contentType={article.contentType} />
           </div>
-        </article>
-      </Link>
-    </div>
-  );
-}
-
-/* ------------------------------------------------
-   HEADLINE — text-only for dense lists
-   ------------------------------------------------ */
-
-export function NewsCardHeadline({ article, index }: { article: NewsArticle; index?: number }) {
-  return (
-    <Link href={getArticlePath(article.title, article.pubDate)} className="group block">
-      <article className="flex items-baseline gap-3">
-        {typeof index === 'number' && (
-          <span className="text-accent/30 shrink-0 font-serif text-2xl leading-none font-bold tabular-nums">
-            {String(index + 1).padStart(2, '0')}
-          </span>
-        )}
-        <div className="flex flex-col gap-1">
           <h3 className="group-hover:text-accent line-clamp-2 text-sm leading-snug font-semibold transition-colors">
-            {article.title}
+            <Link href={getArticlePath(article.title, article.pubDate)} className={STRETCHED_LINK}>
+              {article.title}
+            </Link>
           </h3>
           <SourceMeta
             source={article.source}
@@ -325,7 +296,39 @@ export function NewsCardHeadline({ article, index }: { article: NewsArticle; ind
           />
         </div>
       </article>
-    </Link>
+    </div>
+  );
+}
+
+/* ------------------------------------------------
+   HEADLINE — text-only for dense lists
+   ------------------------------------------------ */
+
+export function NewsCardHeadline({ article, index }: { article: NewsArticle; index?: number }) {
+  return (
+    <div className="group relative">
+      <article className="flex items-baseline gap-3">
+      {typeof index === 'number' && (
+        <span className="text-accent/30 shrink-0 font-serif text-2xl leading-none font-bold tabular-nums">
+          {String(index + 1).padStart(2, '0')}
+        </span>
+      )}
+      <div className="flex flex-col gap-1">
+        <h3 className="group-hover:text-accent line-clamp-2 text-sm leading-snug font-semibold transition-colors">
+          <Link href={getArticlePath(article.title, article.pubDate)} className={STRETCHED_LINK}>
+            {article.title}
+          </Link>
+        </h3>
+        <SourceMeta
+          source={article.source}
+          sourceKey={article.sourceKey}
+          timeAgo={article.timeAgo}
+          author={article.author}
+          authorSlug={article.authorSlug}
+        />
+      </div>
+      </article>
+    </div>
   );
 }
 
