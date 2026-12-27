@@ -9,30 +9,46 @@
  */
 
 import { type NextRequest, NextResponse } from 'next/server';
-import { getMarketSentiment } from '@/lib/apis/lunarcrush';
+import { getCoinSentiment, getMarketSentiment } from '@/lib/apis/lunarcrush';
 
 export const runtime = 'edge';
 export const revalidate = 300;
 
-/**
- * GET /api/social/sentiment
- * Returns overall crypto market sentiment derived from social data.
- * Shorthand alias for /api/social/sentiment/market.
- */
-export async function GET(_request: NextRequest): Promise<NextResponse> {
-  try {
-    const data = await getMarketSentiment();
+const CORS = { 'Access-Control-Allow-Origin': '*' };
 
-    return NextResponse.json(data, {
+/**
+ * GET /api/social/sentiment?coin=bitcoin
+ * Returns overall crypto market sentiment derived from social data.
+ *
+ * With `coin` (a symbol or name), `coin` holds that coin's own sentiment and
+ * the rest of the response stays market-wide, for comparison.
+ */
+export async function GET(request: NextRequest): Promise<NextResponse> {
+  const coinQuery = request.nextUrl.searchParams.get('coin')?.trim();
+
+  try {
+    const [market, coin] = await Promise.all([
+      getMarketSentiment(),
+      coinQuery ? getCoinSentiment(coinQuery) : null,
+    ]);
+
+    if (coinQuery && !coin) {
+      return NextResponse.json(
+        { error: `No social sentiment is tracked for "${coinQuery.slice(0, 40)}"` },
+        { status: 404, headers: CORS }
+      );
+    }
+
+    return NextResponse.json(coin ? { coin, ...market } : market, {
       headers: {
         'Cache-Control': 'public, s-maxage=300, stale-while-revalidate=600',
-        'Access-Control-Allow-Origin': '*',
+        ...CORS,
       },
     });
   } catch {
     return NextResponse.json(
       { error: 'Failed to fetch sentiment' },
-      { status: 500 }
+      { status: 500, headers: CORS }
     );
   }
 }

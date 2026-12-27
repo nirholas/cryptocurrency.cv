@@ -11,8 +11,9 @@
 /**
  * NFT Market APIs Integration
  * 
- * Multi-source NFT market data from OpenSea and Reservoir Protocol.
- * Collection stats, floor prices, sales volume, and trending data.
+ * Multi-source NFT market data from OpenSea and Reservoir Protocol, with a
+ * keyless fallback chain (DefiLlama -> NFTPriceFloor -> CoinGecko) for market
+ * totals and trending collections. All prices and volumes are in ETH.
  * 
  * @see https://docs.opensea.io/
  * @see https://docs.reservoir.tools/
@@ -96,8 +97,17 @@ export interface NFTMarketOverview {
   recentSales: NFTSale[];
   volumeByChain: Record<string, number>;
   volumeByMarketplace: Record<string, number>;
+  /** Provider the figures came from; 'unavailable' when every provider failed. */
+  source: NFTMarketSource;
   timestamp: string;
 }
+
+export type NFTMarketSource =
+  | 'reservoir'
+  | 'defillama'
+  | 'nftpricefloor'
+  | 'coingecko'
+  | 'unavailable';
 
 export interface CollectionActivity {
   sales: NFTSale[];
@@ -173,6 +183,9 @@ async function openseaFetch<T>(endpoint: string, params?: Record<string, string>
  * Fetch from Reservoir API
  */
 async function reservoirFetch<T>(endpoint: string, params?: Record<string, string>): Promise<T | null> {
+  // Reservoir no longer answers keyless requests; don't wait on a dead host.
+  if (!RESERVOIR_API_KEY) return null;
+
   try {
     const url = new URL(`${RESERVOIR_URL}${endpoint}`);
     if (params) {
@@ -183,11 +196,8 @@ async function reservoirFetch<T>(endpoint: string, params?: Record<string, strin
 
     const headers: Record<string, string> = {
       'Accept': 'application/json',
+      'x-api-key': RESERVOIR_API_KEY,
     };
-    
-    if (RESERVOIR_API_KEY) {
-      headers['x-api-key'] = RESERVOIR_API_KEY;
-    }
 
     const response = await resilientFetchResponse(url.toString(), {
       service: 'reservoir', timeoutMs: 8000, retries: 1,
@@ -340,12 +350,290 @@ function getEmptyStats(): CollectionStats {
   };
 }
 
+// =============================================================================
+// Keyless market fallbacks
+// =============================================================================
+
+interface MarketSnapshot {
+  source: NFTMarketSource;
+  /** Every collection with volume, sorted by 24h volume, in ETH. */
+  collections: NFTCollection[];
+}
+
+const SNAPSHOT_TTL_MS = 5 * 60_000;
+const SNAPSHOT_FAILURE_TTL_MS = 30_000;
+const SNAPSHOT_MAX_STALE_MS = 6 * 60 * 60_000;
+
+let snapshotCache: { value: MarketSnapshot; fetchedAt: number } | null = null;
+let snapshotFailedAt = 0;
+let snapshotInFlight: Promise<MarketSnapshot | null> | null = null;
+
+function num(value: unknown): number {
+  const n = typeof value === 'string' ? parseFloat(value.replace(/,/g, '')) : value;
+  return typeof n === 'number' && Number.isFinite(n) ? n : 0;
+}
+
+async function fetchPublicJson<T>(service: string, url: string): Promise<T | null> {
+  try {
+    const response = await resilientFetchResponse(url, {
+      service, timeoutMs: 6000, retries: 0,
+      headers: { 'Accept': 'application/json' },
+      next: { revalidate: 300 },
+    });
+    if (!response.ok) {
+      console.warn(`NFT market source ${service} returned ${response.status}`);
+      return null;
+    }
+    return await response.json();
+  } catch (error) {
+    console.warn(`NFT market source ${service} failed:`, error);
+    return null;
+  }
+}
+
+function buildCollection(
+  base: Pick<NFTCollection, 'slug' | 'name'> &
+    Partial<Pick<NFTCollection, 'imageUrl' | 'contractAddress' | 'chain'>>,
+  stats: Partial<CollectionStats>,
+): NFTCollection {
+  const merged = { ...getEmptyStats(), ...stats };
+  return {
+    slug: base.slug,
+    name: base.name,
+    description: '',
+    imageUrl: base.imageUrl || '',
+    contractAddress: base.contractAddress || '',
+    chain: base.chain || 'ethereum',
+    createdDate: '',
+    stats: {
+      ...merged,
+      averagePrice24h: merged.sales24h > 0 ? merged.volume24h / merged.sales24h : 0,
+      marketCap: merged.floorPrice * merged.totalSupply,
+    },
+    verified: false,
+  };
+}
+
+/** DefiLlama NFT collections. Figures are already in ETH. */
+async function fetchDefiLlamaCollections(): Promise<NFTCollection[]> {
+  const data = await fetchPublicJson<Array<{
+    collectionId?: string;
+    name?: string;
+    image?: string;
+    chain?: string;
+    floor?: number;
+    floorPrice?: number;
+    floorPricePctChange1Day?: number;
+    floorPricePctChange7Day?: number;
+    volume1d?: number;
+    volume7d?: number;
+    totalSupply?: number;
+    onSaleCount?: number;
+  }>>('defillama-nft', 'https://nft.llama.fi/collections');
+  if (!Array.isArray(data)) return [];
+
+  return data
+    .filter(c => c.collectionId && c.name)
+    .map(c => buildCollection(
+      {
+        slug: c.collectionId!,
+        name: c.name!,
+        imageUrl: c.image,
+        contractAddress: c.collectionId,
+        chain: c.chain?.toLowerCase(),
+      },
+      {
+        floorPrice: num(c.floor ?? c.floorPrice),
+        floorPriceChange24h: num(c.floorPricePctChange1Day),
+        floorPriceChange7d: num(c.floorPricePctChange7Day),
+        volume24h: num(c.volume1d),
+        volume7d: num(c.volume7d),
+        totalSupply: num(c.totalSupply),
+        listedCount: num(c.onSaleCount),
+      },
+    ));
+}
+
+interface PriceFloorMetric {
+  val24h?: number | null;
+  diff24h?: number | null;
+  val7d?: number | null;
+}
+
+interface PriceFloorProject {
+  name?: string;
+  slug?: string;
+  blockchain?: string;
+  providerCollectionId?: string;
+  stats?: {
+    totalSupply?: number | null;
+    totalOwners?: number | null;
+    listedCount?: number | null;
+    floorInfo?: {
+      currentFloorNative?: number | null;
+      currentFloorUsd?: number | null;
+      nativeCurrency?: string | null;
+    } | null;
+    floorTemporalityNative?: { diff24h?: number | null; diff7d?: number | null } | null;
+    salesTemporalityUsd?: { volume?: PriceFloorMetric; count?: PriceFloorMetric } | null;
+  } | null;
+}
+
 /**
- * Get trending collections
+ * NFTPriceFloor. Collections settle in several currencies (ETH, POL, APE...),
+ * so everything is converted from USD to ETH, using the ETH price implied by
+ * the ETH-denominated floors in the same payload.
+ */
+async function fetchPriceFloorCollections(): Promise<NFTCollection[]> {
+  const data = await fetchPublicJson<PriceFloorProject[]>(
+    'nftpricefloor',
+    'https://api-bff.nftpricefloor.com/projects',
+  );
+  if (!Array.isArray(data)) return [];
+
+  const ethPrices = data
+    .map(p => p.stats?.floorInfo)
+    .filter(f => f?.nativeCurrency === 'eth' && num(f.currentFloorNative) > 0 && num(f.currentFloorUsd) > 0)
+    .map(f => num(f!.currentFloorUsd) / num(f!.currentFloorNative))
+    .sort((a, b) => a - b);
+  const ethUsd = ethPrices[Math.floor(ethPrices.length / 2)];
+  if (!ethUsd) return [];
+
+  return data
+    .filter(p => p.slug && p.name && p.stats)
+    .map(p => {
+      const stats = p.stats!;
+      const volume = stats.salesTemporalityUsd?.volume;
+      const count = stats.salesTemporalityUsd?.count;
+      const contract = p.providerCollectionId || '';
+      return buildCollection(
+        {
+          slug: p.slug!,
+          name: p.name!,
+          contractAddress: contract.startsWith('0x') ? contract : '',
+          chain: p.blockchain?.toLowerCase(),
+        },
+        {
+          floorPrice: num(stats.floorInfo?.currentFloorUsd) / ethUsd,
+          floorPriceChange24h: num(stats.floorTemporalityNative?.diff24h),
+          floorPriceChange7d: num(stats.floorTemporalityNative?.diff7d),
+          volume24h: num(volume?.val24h) / ethUsd,
+          volumeChange24h: num(volume?.diff24h),
+          volume7d: num(volume?.val7d) / ethUsd,
+          sales24h: num(count?.val24h),
+          salesChange24h: num(count?.diff24h),
+          numOwners: num(stats.totalOwners),
+          totalSupply: num(stats.totalSupply),
+          listedCount: num(stats.listedCount),
+        },
+      );
+    });
+}
+
+/** CoinGecko trending NFTs: only a handful of collections, so a last resort. */
+async function fetchCoinGeckoCollections(): Promise<NFTCollection[]> {
+  const data = await fetchPublicJson<{
+    nfts?: Array<{
+      id: string;
+      name: string;
+      thumb?: string;
+      native_currency_symbol?: string;
+      floor_price_in_native_currency?: number;
+      floor_price_24h_percentage_change?: number;
+      data?: { h24_volume?: string };
+    }>;
+  }>('coingecko', 'https://api.coingecko.com/api/v3/search/trending');
+
+  return (data?.nfts ?? [])
+    // Volumes are quoted in each collection's own currency; keep the ETH ones.
+    .filter(n => n.native_currency_symbol?.toLowerCase() === 'eth')
+    .map(n => buildCollection(
+      { slug: n.id, name: n.name, imageUrl: n.thumb },
+      {
+        floorPrice: num(n.floor_price_in_native_currency),
+        floorPriceChange24h: num(n.floor_price_24h_percentage_change),
+        volume24h: num(n.data?.h24_volume),
+      },
+    ));
+}
+
+const FALLBACK_SOURCES: Array<[NFTMarketSource, () => Promise<NFTCollection[]>]> = [
+  ['defillama', fetchDefiLlamaCollections],
+  ['nftpricefloor', fetchPriceFloorCollections],
+  ['coingecko', fetchCoinGeckoCollections],
+];
+
+async function loadSnapshot(): Promise<MarketSnapshot | null> {
+  for (const [source, load] of FALLBACK_SOURCES) {
+    const collections = (await load())
+      .filter(c => c.stats.volume24h > 0)
+      .sort((a, b) => b.stats.volume24h - a.stats.volume24h);
+    if (collections.length > 0) return { source, collections };
+  }
+  return null;
+}
+
+/**
+ * Keyless market snapshot, shared by every caller for five minutes. If all
+ * sources fail, the last good snapshot is served for up to six hours.
+ */
+async function getFallbackSnapshot(): Promise<MarketSnapshot | null> {
+  const now = Date.now();
+  if (snapshotCache && now - snapshotCache.fetchedAt < SNAPSHOT_TTL_MS) return snapshotCache.value;
+
+  const stale =
+    snapshotCache && now - snapshotCache.fetchedAt < SNAPSHOT_MAX_STALE_MS ? snapshotCache.value : null;
+  if (now - snapshotFailedAt < SNAPSHOT_FAILURE_TTL_MS) return stale;
+
+  snapshotInFlight ??= loadSnapshot().finally(() => {
+    snapshotInFlight = null;
+  });
+  const fresh = await snapshotInFlight;
+  if (!fresh) {
+    snapshotFailedAt = Date.now();
+    return stale;
+  }
+  snapshotCache = { value: fresh, fetchedAt: Date.now() };
+  return fresh;
+}
+
+function toTrending(collections: NFTCollection[], period: '1h' | '6h' | '24h' | '7d'): TrendingCollection[] {
+  const weekly = period === '7d';
+  const volumeOf = (c: NFTCollection) => (weekly ? c.stats.volume7d : c.stats.volume24h);
+  // The keyless sources have no sub-daily figures, so 1h and 6h use 24h data.
+  return [...collections]
+    .sort((a, b) => volumeOf(b) - volumeOf(a))
+    .map((collection, index) => ({
+      rank: index + 1,
+      collection,
+      volume24h: volumeOf(collection),
+      volumeChange: collection.stats.volumeChange24h,
+      salesCount: collection.stats.sales24h,
+      // Volume-weighted momentum, so a one-sale collection can't outrank a busy one.
+      trendScore:
+        Math.log10(1 + collection.stats.volume24h) *
+        (1 + Math.max(-90, Math.min(collection.stats.floorPriceChange24h, 100)) / 100),
+    }));
+}
+
+/**
+ * Get trending collections, by volume. Uses Reservoir when a key is set and it
+ * answers, otherwise the keyless fallback chain.
  */
 export async function getTrendingCollections(
   period: '1h' | '6h' | '24h' | '7d' = '24h',
   limit: number = 25
+): Promise<TrendingCollection[]> {
+  const primary = await getReservoirTrending(period, limit);
+  if (primary.some(t => t.volume24h > 0)) return primary;
+
+  const snapshot = await getFallbackSnapshot();
+  return snapshot ? toTrending(snapshot.collections, period).slice(0, limit) : [];
+}
+
+async function getReservoirTrending(
+  period: '1h' | '6h' | '24h' | '7d',
+  limit: number
 ): Promise<TrendingCollection[]> {
   const data = await reservoirFetch<{
     collections: Array<{
@@ -543,30 +831,47 @@ export async function getCollectionActivity(
  * Get NFT market overview
  */
 export async function getNFTMarketOverview(): Promise<NFTMarketOverview> {
-  const [trending, recentSales] = await Promise.all([
-    getTrendingCollections('24h', 50),
+  const [primary, recentSales] = await Promise.all([
+    getReservoirTrending('24h', 50),
     getRecentSales(100),
   ]);
 
-  const totalVolume24h = trending.reduce((sum, t) => sum + t.volume24h, 0);
-  const totalSales24h = trending.reduce((sum, t) => sum + t.salesCount, 0);
-  const avgFloorPrice = trending.reduce((sum, t) => sum + t.collection.stats.floorPrice, 0) / Math.max(trending.length, 1);
+  let source: NFTMarketSource = 'reservoir';
+  let collections = primary;
+  if (!primary.some(t => t.volume24h > 0)) {
+    const snapshot = await getFallbackSnapshot();
+    source = snapshot?.source ?? 'unavailable';
+    collections = snapshot ? toTrending(snapshot.collections, '24h') : [];
+  }
 
-  // Volume by marketplace
+  // Floor average over the leading collections only: the long tail of
+  // near-zero floors would otherwise swamp it.
+  const floors = collections
+    .slice(0, 50)
+    .map(t => t.collection.stats.floorPrice)
+    .filter(floor => floor > 0);
+
+  const volumeByChain: Record<string, number> = {};
+  collections.forEach(t => {
+    const { chain } = t.collection;
+    volumeByChain[chain] = (volumeByChain[chain] || 0) + t.volume24h;
+  });
+
   const volumeByMarketplace: Record<string, number> = {};
   recentSales.forEach(sale => {
     volumeByMarketplace[sale.marketplace] = (volumeByMarketplace[sale.marketplace] || 0) + sale.priceUsd;
   });
 
   return {
-    totalVolume24h,
-    totalVolume7d: totalVolume24h * 7, // Estimate
-    totalSales24h,
-    averageFloorPrice: avgFloorPrice,
-    topCollections: trending.slice(0, 20),
+    totalVolume24h: collections.reduce((sum, t) => sum + t.volume24h, 0),
+    totalVolume7d: collections.reduce((sum, t) => sum + t.collection.stats.volume7d, 0),
+    totalSales24h: collections.reduce((sum, t) => sum + t.salesCount, 0),
+    averageFloorPrice: floors.reduce((sum, floor) => sum + floor, 0) / Math.max(floors.length, 1),
+    topCollections: collections.slice(0, 20),
     recentSales: recentSales.slice(0, 20),
-    volumeByChain: { ethereum: totalVolume24h },
+    volumeByChain,
     volumeByMarketplace,
+    source,
     timestamp: new Date().toISOString(),
   };
 }
