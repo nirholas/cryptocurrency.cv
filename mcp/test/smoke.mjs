@@ -26,6 +26,7 @@ const pkg = JSON.parse(readFileSync(path.join(root, 'package.json'), 'utf8'));
 const serverJson = JSON.parse(readFileSync(path.join(root, '..', 'server.json'), 'utf8'));
 
 const { TOOLS, TOOL_GROUPS } = await import(path.join(root, 'dist/tools.js'));
+const { MAX_RESULT_CHARS, toResultText } = await import(path.join(root, 'dist/api.js'));
 
 let failures = 0;
 function check(name, fn) {
@@ -81,6 +82,24 @@ check('tool names are snake_case', () => {
   for (const tool of TOOLS) {
     assert.match(tool.name, /^[a-z][a-z0-9_]*$/, `${tool.name} is not snake_case`);
   }
+});
+
+check('list_sources and get_options_data can be narrowed', () => {
+  const input = (name) => Object.keys(TOOLS.find((tool) => tool.name === name).input);
+  for (const key of ['category', 'tier', 'search', 'limit', 'offset']) {
+    assert.ok(input('list_sources').includes(key), `list_sources has no ${key}`);
+  }
+  assert.ok(input('get_options_data').includes('limit'), 'get_options_data has no limit');
+});
+
+check('an oversized result is cut to valid JSON', () => {
+  const sources = Array.from({ length: 1_000 }, (_, i) => ({ key: `source_${i}`, name: 'x'.repeat(100) }));
+  const text = toResultText({ sources });
+  assert.ok(text.length <= MAX_RESULT_CHARS, `${text.length} characters`);
+  const parsed = JSON.parse(text);
+  assert.equal(parsed._truncated, true);
+  assert.equal(parsed._originalItems, 1_000);
+  assert.equal(parsed.sources.length, parsed._returnedItems);
 });
 
 // ---------------------------------------------------------------------------
@@ -176,6 +195,20 @@ try {
       assert.ok(!result.error, `JSON-RPC error: ${JSON.stringify(result.error)}`);
       assert.ok(result.result.content?.[0]?.text, 'no text content returned');
     });
+
+    // The two tools whose payloads used to be cut mid-object.
+    const [sources, options] = await Promise.all([
+      call('tools/call', { name: 'list_sources', arguments: { limit: 200 } }),
+      call('tools/call', { name: 'get_options_data', arguments: { limit: 100 } }),
+    ]);
+    for (const [name, answer] of [['list_sources', sources], ['get_options_data', options]]) {
+      check(`${name} returns parseable JSON from the live API`, () => {
+        assert.ok(!answer.error && !answer.result.isError, JSON.stringify(answer.error ?? answer.result));
+        const { text } = answer.result.content[0];
+        assert.ok(text.length <= MAX_RESULT_CHARS, `${text.length} characters`);
+        JSON.parse(text);
+      });
+    }
   }
 } finally {
   child.kill();

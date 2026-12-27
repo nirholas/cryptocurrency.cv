@@ -6,7 +6,7 @@
  */
 
 import { z } from 'zod';
-import { apiJson, apiRequest, type ApiConfig, type QueryValue } from './api.js';
+import { AI_TIMEOUT_MS, apiJson, apiRequest, MAX_RESULT_CHARS, type ApiConfig, type QueryValue } from './api.js';
 
 export type ToolGroup =
   | 'News'
@@ -35,6 +35,8 @@ export interface ToolDefinition<Shape extends z.ZodRawShape = z.ZodRawShape> {
   /** Route(s) the tool calls, for documentation: "GET /api/news". */
   endpoint: string;
   input: Shape;
+  /** Request timeout for slow routes. An explicit CRYPTO_NEWS_TIMEOUT_MS still wins. */
+  timeoutMs?: number;
   run: (args: z.infer<z.ZodObject<Shape>>, ctx: ToolContext) => Promise<unknown>;
 }
 
@@ -42,7 +44,8 @@ function define<Shape extends z.ZodRawShape>(tool: ToolDefinition<Shape>): ToolD
   return tool as unknown as ToolDefinition<z.ZodRawShape>;
 }
 
-export function createToolContext(config: ApiConfig): ToolContext {
+export function createToolContext(baseConfig: ApiConfig, timeoutMs?: number): ToolContext {
+  const config = timeoutMs && !baseConfig.timeoutIsExplicit ? { ...baseConfig, timeoutMs } : baseConfig;
   return {
     config,
     get: (path, query) => apiJson(config, { path, query }),
@@ -64,6 +67,50 @@ const limit = (max: number, def: number, what = 'items') =>
 
 const coinId = (what: string) =>
   z.string().min(1).max(64).regex(/^[a-z0-9-]+$/, 'CoinGecko ids are lowercase, e.g. "bitcoin"').describe(what);
+
+interface SourceRow {
+  key?: string;
+  id?: string;
+  name?: string;
+  category?: string;
+  tier?: string | number;
+}
+
+/** The catalog labels tiers "tier1"; callers may also write 1 or "1". */
+function normalizeTier(tier: string | number): string {
+  const text = String(tier).trim().toLowerCase();
+  return /^\d+$/.test(text) ? `tier${text}` : text;
+}
+
+function isObject(value: unknown): value is Record<string, unknown> {
+  return value !== null && typeof value === 'object' && !Array.isArray(value);
+}
+
+/**
+ * Cuts the trade lists of an options response to `max` rows, and every other
+ * list of records too when the whole response is over the result cap. Reports
+ * what was cut under meta.trimmed so nothing goes missing silently.
+ */
+function trimOptions(response: unknown, max: number): unknown {
+  if (!isObject(response)) return response;
+  const oversized = JSON.stringify(response).length > MAX_RESULT_CHARS;
+  const trimmed: Record<string, { returned: number; total: number }> = {};
+  const walk = (value: unknown, path: string, key: string): unknown => {
+    if (Array.isArray(value)) {
+      const isTradeList = key === 'trades' || key === 'topTrades';
+      if (value.length <= max || !(isTradeList || (oversized && isObject(value[0])))) return value;
+      trimmed[path] = { returned: max, total: value.length };
+      return value.slice(0, max);
+    }
+    if (!isObject(value)) return value;
+    return Object.fromEntries(
+      Object.entries(value).map(([name, child]) => [name, walk(child, path ? `${path}.${name}` : name, name)]),
+    );
+  };
+  const result = walk(response, '', '') as Record<string, unknown>;
+  if (Object.keys(trimmed).length === 0) return result;
+  return { ...result, meta: { ...(isObject(result.meta) ? result.meta : {}), trimmed } };
+}
 
 export const TOOLS: ReadonlyArray<ToolDefinition> = [
   define({
@@ -225,6 +272,7 @@ export const TOOLS: ReadonlyArray<ToolDefinition> = [
     description: 'A compiled digest of the most important stories over the last 6, 12 or 24 hours, in full, brief or newsletter form.',
     group: 'News',
     endpoint: 'GET /api/digest',
+    timeoutMs: AI_TIMEOUT_MS,
     input: {
       period: z.enum(['6h', '12h', '24h']).default('24h'),
       format: z.enum(['full', 'brief', 'newsletter', 'ai-digest']).default('brief'),
@@ -259,6 +307,7 @@ export const TOOLS: ReadonlyArray<ToolDefinition> = [
     description: 'The narratives currently driving coverage (e.g. RWA, restaking, ETF flows) with momentum, sentiment and related tickers. emerging=true surfaces narratives that are just starting to pick up.',
     group: 'Analysis',
     endpoint: 'GET /api/narratives',
+    timeoutMs: AI_TIMEOUT_MS,
     input: {
       limit: limit(80, 20, 'narratives'),
       emerging: z.boolean().default(false).describe('Only emerging narratives'),
@@ -271,6 +320,7 @@ export const TOOLS: ReadonlyArray<ToolDefinition> = [
     description: 'AI sentiment for one asset or the whole market: score, confidence, and the headlines that drove it.',
     group: 'Analysis',
     endpoint: 'GET /api/sentiment',
+    timeoutMs: AI_TIMEOUT_MS,
     input: {
       asset: z.string().max(16).optional().describe('Asset symbol, e.g. BTC, ETH, SOL. Omit for the market as a whole'),
       limit: limit(50, 20, 'articles analysed'),
@@ -283,6 +333,7 @@ export const TOOLS: ReadonlyArray<ToolDefinition> = [
     description: 'Recent articles with topic classification and sentiment labels, filterable by topic or sentiment. Good for "show me bearish regulation stories".',
     group: 'Analysis',
     endpoint: 'GET /api/analyze',
+    timeoutMs: AI_TIMEOUT_MS,
     input: {
       limit: limit(50, 10, 'articles'),
       topic: z.string().max(64).optional().describe('Topic filter, e.g. Bitcoin, Ethereum, DeFi, Regulation, Exchange'),
@@ -296,6 +347,7 @@ export const TOOLS: ReadonlyArray<ToolDefinition> = [
     description: 'News-derived trading signals with direction, confidence and the evidence behind each. Filter by ticker or minimum confidence.',
     group: 'Analysis',
     endpoint: 'GET /api/signals',
+    timeoutMs: AI_TIMEOUT_MS,
     input: {
       ticker: z.string().max(16).optional().describe('Coin symbol filter, e.g. BTC'),
       min_confidence: z.number().int().min(0).max(100).default(50).describe('Minimum confidence percentage'),
@@ -560,15 +612,20 @@ export const TOOLS: ReadonlyArray<ToolDefinition> = [
   define({
     name: 'get_options_data',
     title: 'Options data',
-    description: 'Options market for BTC or ETH: dashboard, flow, volatility surface, max pain or gamma views.',
+    description: 'Options market for BTC or ETH: dashboard, flow, volatility surface, max pain or gamma views. limit caps the trades listed in the dashboard and flow views.',
     group: 'Derivatives',
     endpoint: 'GET /api/options',
     input: {
       underlying: z.enum(['BTC', 'ETH']).default('BTC'),
       view: z.enum(['dashboard', 'flow', 'surface', 'maxpain', 'gamma']).default('dashboard'),
       expiry: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional().describe('Expiry date YYYY-MM-DD for max pain'),
+      limit: limit(100, 25, 'trades'),
     },
-    run: (a, ctx) => ctx.get('/api/options', { underlying: a.underlying, view: a.view, expiry: a.expiry }),
+    run: async (a, ctx) =>
+      trimOptions(
+        await ctx.get('/api/options', { underlying: a.underlying, view: a.view, expiry: a.expiry, limit: a.limit }),
+        a.limit,
+      ),
   }),
   define({
     name: 'get_orderbook',
@@ -675,11 +732,41 @@ export const TOOLS: ReadonlyArray<ToolDefinition> = [
   define({
     name: 'list_sources',
     title: 'News sources',
-    description: 'Every news source the aggregator indexes, with ids (usable as the source argument elsewhere), tiers and feed URLs.',
+    description:
+      'The news sources the aggregator indexes: key (usable as the source argument elsewhere), name, category, tier and feed URL. Filter by category, tier or search text. Returns 50 per page by default; when hasMore is true, call again with a higher offset.',
     group: 'Reference',
     endpoint: 'GET /api/sources',
-    input: {},
-    run: (_a, ctx) => ctx.get('/api/sources'),
+    input: {
+      category: z.string().max(64).optional().describe('Only this category, e.g. bitcoin, defi, institutional'),
+      tier: z.union([z.number().int(), z.string().max(32)]).optional().describe('Only this tier, e.g. 1, "tier1" or "research"'),
+      search: z.string().max(100).optional().describe('Text to find in the source key, name or category'),
+      limit: limit(200, 50, 'sources'),
+      offset: z.number().int().min(0).default(0).describe('Pagination offset'),
+    },
+    run: async (a, ctx) => {
+      const category = a.category?.trim().toLowerCase() || undefined;
+      const tier = a.tier === undefined || a.tier === '' ? undefined : normalizeTier(a.tier);
+      const search = a.search?.trim().toLowerCase() || undefined;
+      // Paging is not forwarded: a backend that honoured it would return one page,
+      // and slicing that page by offset again would come back empty.
+      const response = await ctx.get('/api/sources', { category, tier, search });
+      const rows = Array.isArray(response) ? response : isObject(response) ? response.sources : undefined;
+      if (!Array.isArray(rows)) throw new Error('GET /api/sources returned no source list.');
+      const filtered = (rows as SourceRow[]).filter(
+        (row) =>
+          (!category || row.category?.toLowerCase() === category) &&
+          (!tier || (row.tier !== undefined && normalizeTier(row.tier) === tier)) &&
+          (!search || [row.key, row.id, row.name, row.category].some((field) => field?.toLowerCase().includes(search))),
+      );
+      const sources = filtered.slice(a.offset, a.offset + a.limit);
+      return {
+        sources,
+        total: filtered.length,
+        limit: a.limit,
+        offset: a.offset,
+        hasMore: a.offset + sources.length < filtered.length,
+      };
+    },
   }),
   define({
     name: 'get_source_health',
@@ -719,6 +806,7 @@ export const TOOLS: ReadonlyArray<ToolDefinition> = [
     description: 'AI-written summary of the latest articles, optionally for one source, as a brief, detailed prose or bullet points.',
     group: 'AI',
     endpoint: 'GET /api/summarize',
+    timeoutMs: AI_TIMEOUT_MS,
     input: {
       limit: z.number().int().min(1).max(20).default(5).describe('Articles to summarise'),
       source: z.string().max(64).optional().describe('Restrict to one source id'),
@@ -732,6 +820,7 @@ export const TOOLS: ReadonlyArray<ToolDefinition> = [
     description: 'Ask a natural-language question about crypto news and markets; the answer is grounded in current articles and cites its sources.',
     group: 'AI',
     endpoint: 'POST /api/ask',
+    timeoutMs: AI_TIMEOUT_MS,
     input: {
       question: z.string().min(3).max(2000).describe('The question, e.g. "Why did ETH move today?"'),
       context: z.string().max(4000).optional().describe('Extra context to steer the answer'),
@@ -744,6 +833,7 @@ export const TOOLS: ReadonlyArray<ToolDefinition> = [
     description: 'AI-generated daily market brief: price action, sentiment, key stories and what to watch.',
     group: 'AI',
     endpoint: 'GET /api/ai/brief',
+    timeoutMs: AI_TIMEOUT_MS,
     input: {
       date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional().describe('Brief for a specific date YYYY-MM-DD (default today)'),
     },

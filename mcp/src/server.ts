@@ -6,7 +6,7 @@
 
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js';
-import { ApiError, clipText, SERVER_NAME, SERVER_VERSION, toText, type ApiConfig } from './api.js';
+import { ApiError, clipText, SERVER_NAME, SERVER_VERSION, toResultText, type ApiConfig } from './api.js';
 import { PROMPTS } from './prompts.js';
 import { readResource, RESOURCES } from './resources.js';
 import { createToolContext, TOOLS } from './tools.js';
@@ -17,8 +17,8 @@ function errorText(error: unknown): string {
   return String(error);
 }
 
-function textResult(text: string, isError = false): CallToolResult {
-  return isError ? { content: [{ type: 'text', text: clipText(text) }], isError: true } : { content: [{ type: 'text', text: clipText(text) }] };
+function errorResult(error: unknown): CallToolResult {
+  return { content: [{ type: 'text', text: clipText(errorText(error)) }], isError: true };
 }
 
 export function createServer(config: ApiConfig): McpServer {
@@ -31,9 +31,9 @@ export function createServer(config: ApiConfig): McpServer {
         'Start with get_latest_news or get_market_overview for broad questions and search_news for specific topics.',
     },
   );
-  const ctx = createToolContext(config);
 
   for (const tool of TOOLS) {
+    const ctx = createToolContext(config, tool.timeoutMs);
     server.registerTool(
       tool.name,
       {
@@ -45,9 +45,9 @@ export function createServer(config: ApiConfig): McpServer {
       async (args) => {
         try {
           const result = await tool.run(args as never, ctx);
-          return textResult(toText(result));
+          return { content: [{ type: 'text', text: toResultText(result) }] };
         } catch (error) {
-          return textResult(errorText(error), true);
+          return errorResult(error);
         }
       },
     );
@@ -61,7 +61,7 @@ export function createServer(config: ApiConfig): McpServer {
       async (uri) => {
         try {
           const text = await readResource(config, resource);
-          return { contents: [{ uri: uri.href, mimeType: resource.mimeType, text: clipText(text) }] };
+          return { contents: [{ uri: uri.href, mimeType: resource.mimeType, text: toResultText(text) }] };
         } catch (error) {
           return { contents: [{ uri: uri.href, mimeType: 'text/plain', text: errorText(error) }] };
         }
