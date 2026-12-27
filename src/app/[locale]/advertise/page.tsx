@@ -17,7 +17,7 @@ type Props = {
 export async function generateMetadata({ params }: Props): Promise<Metadata> {
   const { locale } = await params;
   return generateSEOMetadata({
-    title: 'Advertise — Crypto Vision News',
+    title: 'Advertise',
     description:
       'Reach crypto-native audiences with display ads, sponsored content, and newsletter placements on Crypto Vision News.',
     path: '/advertise',

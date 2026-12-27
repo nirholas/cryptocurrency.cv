@@ -17,7 +17,7 @@ type Props = {
 export async function generateMetadata({ params }: Props): Promise<Metadata> {
   const { locale } = await params;
   return generateSEOMetadata({
-    title: 'Ethics Statement — Crypto Vision News',
+    title: 'Ethics Statement',
     description:
       'Core ethical principles and compliance standards for Crypto Vision News. Accuracy, transparency, independence, accessibility, privacy, and open source.',
     path: '/ethics',

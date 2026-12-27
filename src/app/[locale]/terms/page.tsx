@@ -18,7 +18,7 @@ type Props = {
 export async function generateMetadata({ params }: Props): Promise<Metadata> {
   const { locale } = await params;
   return generateSEOMetadata({
-    title: "Terms of Service — Crypto Vision News",
+    title: "Terms of Service",
     description:
       "Terms of service for Crypto Vision News (cryptocurrency.cv). Usage guidelines for our free crypto news API, RSS feeds, and website.",
     path: "/terms",

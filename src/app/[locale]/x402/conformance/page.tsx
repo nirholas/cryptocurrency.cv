@@ -34,7 +34,7 @@ const SITE_ORIGIN = 'https://cryptocurrency.cv';
 export async function generateMetadata({ params }: Props): Promise<Metadata> {
   const { locale } = await params;
   return generateSEOMetadata({
-    title: 'x402 Conformance Auditor — Crypto Vision',
+    title: 'x402 Conformance Auditor',
     description:
       'Audit any x402 API in one click. Cross-validates the OpenAPI discovery document against the live 402 challenge, catches prices that disagree, payments routed to unspendable addresses, and schemas no client can resolve.',
     path: '/x402/conformance',

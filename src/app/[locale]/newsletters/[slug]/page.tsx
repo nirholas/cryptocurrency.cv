@@ -60,7 +60,7 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
   }
 
   return generateSEOMetadata({
-    title: `${newsletter.name} Newsletter — Crypto Vision`,
+    title: `${newsletter.name} Newsletter`,
     description: newsletter.description,
     path: `/newsletters/${newsletter.slug}`,
     locale,
