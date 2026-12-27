@@ -15,6 +15,7 @@ import { Link } from "@/i18n/navigation";
 import { Badge, categoryToBadgeVariant } from "@/components/ui/Badge";
 import NewsCard from "@/components/NewsCard";
 import ShareBar from "@/components/ShareBar";
+import ArticleAISummary from "@/components/ArticleAISummary";
 import { ArticleStructuredData } from "@/components/StructuredData";
 import { getUnsplashFallback } from "@/lib/unsplash-fallback";
 import { notFound } from "next/navigation";
@@ -262,31 +263,13 @@ export default async function ArticlePage({ params }: Props) {
                 <ShareBar url={articleUrl} title={article.title} compact />
               </div>
 
-              {/* AI Summary Box */}
-              {article.description && article.description.length > 100 && (
-                <div className="mb-8 p-6 rounded-xl border border-blue-200 bg-blue-50/60 dark:border-blue-800 dark:bg-blue-950/40">
-                  <div className="flex items-center gap-2 mb-3">
-                    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" className="h-5 w-5 text-blue-600 dark:text-blue-400">
-                      <path d="M12 3l1.912 5.813a2 2 0 001.272 1.272L21 12l-5.813 1.912a2 2 0 00-1.272 1.272L12 21l-1.912-5.813a2 2 0 00-1.272-1.272L3 12l5.813-1.912a2 2 0 001.272-1.272z" />
-                    </svg>
-                    <span className="text-sm font-bold text-blue-700 dark:text-blue-300 uppercase tracking-wide">
-                      AI Summary
-                    </span>
-                  </div>
-                  <p className="text-blue-900 dark:text-blue-100 leading-relaxed">
-                    {article.description}
-                  </p>
-                </div>
-              )}
-
-              {/* Article Body / Description */}
-              {article.description && (
-                <div className="prose dark:prose-invert prose-headings:font-serif prose-lg max-w-none mb-8">
-                  <p className="text-text-primary leading-relaxed text-lg first-letter:text-5xl first-letter:font-serif first-letter:font-bold first-letter:float-left first-letter:mr-2 first-letter:mt-1 first-letter:text-accent">
-                    {article.description}
-                  </p>
-                </div>
-              )}
+              {/* Detailed AI summary of the original (feed description until it loads) */}
+              <ArticleAISummary
+                url={article.canonical_link || article.link || ""}
+                title={article.title}
+                source={article.source}
+                fallback={article.description || undefined}
+              />
 
               {/* Tickers mentioned */}
               {article.tickers.length > 0 && (
