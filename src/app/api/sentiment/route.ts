@@ -8,10 +8,10 @@
  * For licensing inquiries: nirholas@users.noreply.github.com
  */
 
-import { type NextRequest, NextResponse } from 'next/server';
+import { after, type NextRequest, NextResponse } from 'next/server';
 import { getLatestNews, type NewsArticle } from '@/lib/crypto-news';
 import { promptAIJson, isAIConfigured } from '@/lib/ai-provider';
-import { aiCache, generateCacheKey, withCache } from '@/lib/cache';
+import { aiCache, generateCacheKey, staleCache, withCache } from '@/lib/cache';
 import {
   articleAffectsAsset,
   keywordSentiment,
@@ -36,6 +36,14 @@ const ANALYSIS_TTL_SECONDS = 300;
 
 /** Edge cache lifetime for a keyword answer, kept short so AI output returns as soon as it can. */
 const DEGRADED_CACHE_SECONDS = 60;
+
+/**
+ * How long a request waits for the AI before answering without it. The provider
+ * chain tries every rung in turn, up to 25 s each, so with most of them out of
+ * quota an uncached request took 20-80 s to reach the keyword fallback. The
+ * analysis keeps running after the response and fills the cache for later ones.
+ */
+const AI_WAIT_MS = 4_000;
 
 const DEFAULT_LIMIT = 20;
 const MAX_LIMIT = 50;
@@ -103,10 +111,24 @@ ${JSON.stringify(articlesForAnalysis, null, 2)}`;
   };
 }
 
+/** Resolves to null when `promise` has not settled within `ms`; rejects if it rejects first. */
+async function settleWithin<T>(promise: Promise<T>, ms: number): Promise<T | null> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    return await Promise.race([
+      promise,
+      new Promise<null>((resolve) => {
+        timer = setTimeout(() => resolve(null), ms);
+      }),
+    ]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 /**
- * The AI analysis when a provider can give one (fresh, or the last good one
- * for up to an hour via the cache's stale-on-error), otherwise the keyword
- * reading of the same articles.
+ * The AI analysis when a provider gives one within AI_WAIT_MS, else the last
+ * good one from the past hour, else the keyword reading of the same articles.
  */
 async function analyze(
   articles: NewsArticle[],
@@ -116,14 +138,24 @@ async function analyze(
   if (!isAIConfigured()) {
     return { analysis: keywordSentiment(articles, asset), degradedReason: 'ai_not_configured' };
   }
+  const cacheKey = generateCacheKey('sentiment-analysis', { limit });
   try {
-    const analysis = await withCache(
-      aiCache,
-      generateCacheKey('sentiment-analysis', { limit }),
-      ANALYSIS_TTL_SECONDS,
-      () => analyzeWithAI(articles),
+    const pending = withCache(aiCache, cacheKey, ANALYSIS_TTL_SECONDS, () =>
+      analyzeWithAI(articles),
     );
-    return { analysis };
+    const analysis = await settleWithin(pending, AI_WAIT_MS);
+    if (analysis) return { analysis };
+
+    after(() =>
+      pending.then(
+        () => undefined,
+        (error) => console.warn('[sentiment] background AI analysis failed:', String(error)),
+      ),
+    );
+    return {
+      analysis: staleCache.get<SentimentAnalysis>(cacheKey) ?? keywordSentiment(articles, asset),
+      degradedReason: 'ai_slow',
+    };
   } catch (error) {
     console.warn('[sentiment] AI analysis unavailable, answering from headline keywords:', String(error));
     return { analysis: keywordSentiment(articles, asset), degradedReason: 'ai_unavailable' };

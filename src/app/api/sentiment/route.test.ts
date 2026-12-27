@@ -18,20 +18,28 @@
  *   ?limit=<number>  &asset=<ticker>
  */
 
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { NextRequest } from 'next/server';
+import type * as NextServer from 'next/server';
 
 // ---------------------------------------------------------------------------
 // Module mocks — use vi.hoisted so refs are available inside vi.mock factories
 // ---------------------------------------------------------------------------
 
-const { mockIsGroqConfigured, mockPromptGroqJson, mockGetLatestNews } = vi.hoisted(
+const { mockIsGroqConfigured, mockPromptGroqJson, mockGetLatestNews, mockAfter } = vi.hoisted(
   () => ({
+    mockAfter: vi.fn(),
     mockIsGroqConfigured: vi.fn(() => false),
     mockPromptGroqJson: vi.fn(),
     mockGetLatestNews: vi.fn(),
   })
 );
+
+// after() only works inside a Next.js request, which a direct GET() call is not.
+vi.mock('next/server', async (importOriginal) => ({
+  ...(await importOriginal<typeof NextServer>()),
+  after: mockAfter,
+}));
 
 vi.mock('@/lib/groq', () => ({
   isGroqConfigured: mockIsGroqConfigured,
@@ -387,5 +395,68 @@ describe('GET /api/sentiment', () => {
     expect(response.status).toBe(503);
     expect(response.headers.get('Retry-After')).toBe('60');
     error.mockRestore();
+  });
+
+  describe('when the AI providers are slow', () => {
+    beforeEach(() => {
+      vi.useFakeTimers();
+      mockIsGroqConfigured.mockReturnValue(true);
+      mockGetLatestNews.mockResolvedValue(newsOf(syntheticArticles));
+    });
+
+    afterEach(() => {
+      vi.useRealTimers();
+    });
+
+    it('answers from keywords after 4 s, then serves the analysis that finished late', async () => {
+      let finish: (value: unknown) => void = () => {};
+      mockPromptGroqJson.mockReturnValueOnce(new Promise((resolve) => { finish = resolve; }));
+
+      const pending = GET(makeRequest());
+      await vi.advanceTimersByTimeAsync(4_000);
+      const response = await pending;
+      const body = await response.json();
+
+      expect(response.status).toBe(200);
+      expect(body.meta).toMatchObject({ method: 'keyword', degraded: true, degradedReason: 'ai_slow' });
+      expect(response.headers.get('Cache-Control')).toContain('s-maxage=60');
+      expect(mockAfter).toHaveBeenCalledTimes(1);
+
+      finish(syntheticAIResult([['ZQX']]));
+      await mockAfter.mock.calls[0][0]();
+
+      const next = await (await GET(makeRequest())).json();
+      expect(next.meta.method).toBe('ai');
+      expect(mockPromptGroqJson).toHaveBeenCalledTimes(1);
+    });
+
+    it('prefers the last good analysis over keywords', async () => {
+      mockPromptGroqJson.mockResolvedValueOnce(syntheticAIResult([['ZQX']]));
+      await GET(makeRequest());
+      aiCache.clear();
+      mockPromptGroqJson.mockReturnValueOnce(new Promise(() => {}));
+
+      const pending = GET(makeRequest());
+      await vi.advanceTimersByTimeAsync(4_000);
+      const body = await (await pending).json();
+
+      expect(body.meta).toMatchObject({ method: 'ai', degradedReason: 'ai_slow' });
+    });
+
+    it('handles the providers failing after the response was sent', async () => {
+      let fail: (reason: Error) => void = () => {};
+      mockPromptGroqJson.mockReturnValueOnce(new Promise((_, reject) => { fail = reject; }));
+      const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+
+      // Another limit, so the never-settling call above is not reused.
+      const pending = GET(makeRequest('http://localhost/api/sentiment?limit=7'));
+      await vi.advanceTimersByTimeAsync(4_000);
+      expect((await pending).status).toBe(200);
+
+      fail(new Error('every configured provider is out of quota'));
+      await expect(mockAfter.mock.calls[0][0]()).resolves.toBeUndefined();
+      expect(warn).toHaveBeenCalled();
+      warn.mockRestore();
+    });
   });
 });
