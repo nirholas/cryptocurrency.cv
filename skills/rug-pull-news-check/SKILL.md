@@ -23,13 +23,16 @@ Use when the user asks about:
 
 ## Data Sources
 
-All endpoints free, no authentication required.
+Every endpoint answers without a key, within limits per IP address and hour: 120 requests to the news, prices, market, archive, signals, trending, unlocks and Fear & Greed routes, 20 to the others. Without a key `/api/news` returns at most 3 articles per call; search, breaking news and the archive are not cut. On HTTP 429 wait instead of retrying, since repeated 429s block the address for an hour. A key from https://cryptocurrency.cv/keys, sent as `X-API-Key`, raises the limits.
+
+If the `free-crypto-news` MCP server is connected, prefer its tools: they call these same endpoints.
 
 | Endpoint | Purpose |
 |----------|---------|
 | `GET https://cryptocurrency.cv/api/search?q={project name}` | All news mentioning the project |
-| `GET https://cryptocurrency.cv/api/news?coin={SYMBOL}` | Coin-specific news coverage |
-| `GET https://cryptocurrency.cv/api/archive?q={project}&limit=30` | Historical coverage and patterns |
+| `GET https://cryptocurrency.cv/api/search?q={SYMBOL}` | News that uses the token symbol |
+| `GET https://cryptocurrency.cv/api/news?category=security` | Recent hacks, exploits and scams |
+| `GET https://cryptocurrency.cv/api/archive?q={project}&limit=30` | Coverage since September 2017 |
 | `GET https://cryptocurrency.cv/api/breaking` | Any active breaking news about exploits or scams |
 
 ## Detection Framework

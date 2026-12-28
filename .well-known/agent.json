@@ -51,7 +51,7 @@
     },
     {
       "name": "historical",
-      "description": "News archive from 2010-present, AI predictions, backtesting",
+      "description": "News archive from September 2017, AI predictions, backtesting",
       "skills": ["get_archive", "get_predictions", "get_backtest"]
     }
   ],
@@ -93,7 +93,7 @@
   "documentation": {
     "llms_txt": "https://cryptocurrency.cv/llms.txt",
     "llms_full_txt": "https://cryptocurrency.cv/llms-full.txt",
-    "api_docs": "https://cryptocurrency.cv/docs/api",
+    "api_docs": "https://cryptocurrency.cv/api-reference",
     "quickstart": "https://cryptocurrency.cv/docs/quickstart",
     "skills": "https://github.com/nirholas/cryptocurrency.cv/blob/main/SKILLS.md",
     "agents": "https://github.com/nirholas/cryptocurrency.cv/blob/main/AGENTS.md"
@@ -102,7 +102,7 @@
   "contact": "nirholas@users.noreply.github.com",
   "keywords": [
     "cryptocurrency", "news", "api", "bitcoin", "ethereum", "defi", "solana",
-    "sentiment", "ai", "llm", "mcp", "rag", "real-time", "free", "open-source",
+    "sentiment", "ai", "llm", "mcp", "rag", "real-time", "free", "source-available",
     "market-data", "whale-alerts", "trading-signals", "nft", "web3"
   ]
 }

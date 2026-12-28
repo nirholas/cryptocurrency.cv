@@ -1,6 +1,6 @@
 ---
 name: competitive-moat
-description: Strategic analysis skill for benchmarking free-crypto-news against CoinGecko, DefiLlama, CoinMarketCap, and other crypto data platforms. Identifies differentiation opportunities and growth strategies for reaching 1M+ users.
+description: Strategic analysis skill for benchmarking free-crypto-news against CoinGecko, DefiLlama, CoinMarketCap, and other crypto data platforms. Compares what each offers and where this project differs. Use when planning the roadmap or positioning.
 license: MIT
 metadata:
   category: strategy
@@ -13,151 +13,53 @@ metadata:
 
 ## When to use this skill
 
-Use when:
-- Planning product roadmap and feature prioritization
-- Evaluating whether to build vs. partner for a data source
-- Pitching the project to contributors or investors
-- Deciding which markets/niches to focus on
-- Benchmarking against competitor releases
+- Choosing what to build next
+- Deciding whether to build or connect a data source
+- Describing the project next to its alternatives
+- Checking a competitor's new release
 
-## Competitor Landscape
+## Look facts up, do not recall them
 
-### CoinGecko
-- **Scale**: 13,000+ coins, 800+ exchanges, 100M+ monthly visits
-- **Revenue**: API subscriptions ($129-$499/mo), ads, Candy rewards
-- **Strengths**: Coin listing completeness, historical data depth, brand trust
-- **Weaknesses**: Expensive API, closed source, slow to add AI features, no news aggregation
-- **Their API**: $129/mo for 500 req/min, $499/mo for 1000 req/min
+Prices, limits and coverage of these services change often, so this file does not list them. Read the current pages and note the date and link of every figure you report:
 
-### CoinMarketCap (Binance)
-- **Scale**: 2.3M+ coins (including spam), 700+ exchanges
-- **Revenue**: Binance subsidiary, API subscriptions, advertising
-- **Strengths**: Brand recognition, Binance backing, historical data
-- **Weaknesses**: Perceived Binance bias, data quality issues (wash trading), bloated listings
-- **Their API**: Free 10K/mo, Basic $79/mo, Professional $299/mo
+| Service | Core offer | Read |
+|---------|------------|------|
+| CoinGecko | Coin prices and listings | coingecko.com/en/api/pricing |
+| CoinMarketCap | Coin prices and listings | coinmarketcap.com/api/pricing |
+| DefiLlama | DeFi TVL, yields, stablecoins | defillama.com/docs/api |
+| Messari | Research and asset data | messari.io/api |
+| The Block | Reporting and research | theblock.co |
+| CryptoPanic | News aggregation | cryptopanic.com/developers/api |
 
-### DefiLlama
-- **Scale**: 4,500+ protocols, all major chains
-- **Revenue**: Open source, community funded, DEX aggregator commissions
-- **Strengths**: DeFi protocol coverage, open source, community trust
-- **Weaknesses**: DeFi-only (no news, no social), no AI features, limited market data
-- **Their API**: Free, no key required
+For each, record: free tier (key needed, requests, history), paid tiers, news coverage, MCP or other agent support, licence of the data.
 
-### Messari
-- **Scale**: 500+ assets with deep research
-- **Revenue**: Research subscriptions ($24.99+/mo), enterprise API
-- **Strengths**: Research quality, governance data, regulatory intel
-- **Weaknesses**: Expensive, limited free tier, no real-time aggregation
+## What this project offers
 
-### The Block
-- **Scale**: Premium research + data dashboards
-- **Revenue**: Subscriptions, advertising, events
-- **Strengths**: Institutional credibility, original reporting
-- **Weaknesses**: Paywall, limited API, FTX scandal history
+Check each claim against the code before using it.
 
-## Our Competitive Advantages
+| Area | Now | Where to check |
+|------|-----|----------------|
+| News | 300+ crypto and market sources in one feed | `GET /api/sources`, `src/lib/crypto-news.ts` |
+| Archive | 662,047 articles from September 2017 | `GET /api/archive?stats=true` |
+| Access | Works without a key: 120 requests/hour on news, price and archive routes, 20 on others | `src/middleware/config.ts` |
+| Agents | Hosted MCP server (69 tools), local MCP server (59), `llms.txt`, Claude Code plugin | `mcp/README.md` |
+| Resilience | Provider chains with fallbacks and circuit breakers | `src/lib/providers/` |
+| Payment | Per-request USDC with x402 (off until a receiving wallet is set) | `docs/X402.md` |
+| Licence | Source-available, all rights reserved. Not open source | `LICENSE` |
 
-### 1. Open Source & Free API (No Key Required)
-**Why it matters**: Developers and AI agents can integrate without signup friction.
-- CoinGecko: requires API key for > 30 req/min
-- CoinMarketCap: requires key for everything
-- DefiLlama: also free — our closest comp here
-- **Our moat**: Broadest free API surface (100+ endpoints)
+Real limits to state plainly: anonymous answers from `/api/news` stop at 3 articles, AI routes depend on provider quota, and market data comes from the same public providers others use.
 
-### 2. 130+ News Sources → Real-Time Aggregation
-**Why it matters**: No competitor aggregates this many RSS sources.
-- CoinGecko: no news aggregation
-- CoinMarketCap: basic news section, not an API
-- DefiLlama: no news at all
-- **Our moat**: Largest real-time crypto news feed on the internet
+## How to judge an idea
 
-### 3. AI-Native Features
-**Why it matters**: AI commentary, podcasts, entity extraction are unique.
-- No competitor offers: AI-generated market commentary, AI podcast, LLM-ready endpoints
-- `llms.txt`, `llms-full.txt` for AI discoverability
-- ChatGPT plugin + Claude MCP server
-- **Our moat**: First API designed for AI consumption
+1. Does it use what others lack: news linked to prices, a long archive, answers made for agents?
+2. Can it run without a paid upstream? If not, what does it cost at ten times the use?
+3. Does it hold up when a provider fails?
+4. Can a user see that it is right? Prefer sourced data to generated text.
 
-### 4. Multi-Source Consensus (Provider Framework)
-**Why it matters**: More accurate data through cross-validation.
-- CoinGecko: single source per data point
-- Our system: 3-6 providers per data type with anomaly detection
-- Circuit breakers prevent cascading failures
-- **Our moat**: Netflix Hystrix-style resilience for crypto data
+Rank ideas on these four and give the reasons.
 
-### 5. x402 Micropayments
-**Why it matters**: Novel monetization without traditional API keys or subscriptions.
-- Pay-per-request with USDC on Arbitrum One
-- No signup, no credit card, no monthly commitment
-- Aligns with crypto-native users
-- **Our moat**: Only crypto data API with native payment protocol
+## Output
 
-### 6. 40+ Language Support
-**Why it matters**: Most competitors are English-only.
-- CoinGecko: 17 languages (UI only, not API)
-- CoinMarketCap: limited translations
-- Our API: 40+ locales with real-time translation
-- **Our moat**: Largest multilingual crypto API
+A short table (area, this project, each competitor, source link and date), then the three gaps most worth closing, each with the smallest useful version.
 
-## Growth Strategy: 0 → 1M Users
-
-### Phase 1: Developer Adoption (0 → 10K users)
-- Ship SDKs (Python, TypeScript, Go, React, PHP) ✅
-- Free API, no key required ✅
-- ChatGPT plugin ✅
-- Claude MCP server ✅
-- Postman collection ✅
-- **Next**: Publish to npm, PyPI, crates.io
-- **Next**: Developer tutorials on Dev.to, Hashnode
-- **Next**: GitHub Sponsors + Product Hunt launch
-
-### Phase 2: Content Network Effects (10K → 100K users)
-- RSS feeds that others can embed ✅
-- Embeddable widgets ✅
-- Alfred/Raycast extensions ✅
-- **Next**: WordPress plugin
-- **Next**: Telegram bot
-- **Next**: Discord bot with news alerts
-- **Next**: Twitter/X bot posting breaking news
-- **Next**: Newsletter (daily/weekly digest)
-
-### Phase 3: Data Leadership (100K → 500K users)
-- Most comprehensive free crypto news API
-- Add all missing data sources (on-chain, social, DEX, gas)
-- Historical archive going back to 2021 ✅
-- **Next**: Full-text search (Typesense)
-- **Next**: PostgreSQL for structured queries
-- **Next**: Real-time whale alert streaming
-- **Next**: Token unlock calendar API
-- **Next**: Regulatory tracker API
-
-### Phase 4: Platform (500K → 1M+ users)
-- Become the default data layer for AI crypto agents
-- Every ChatGPT/Claude crypto query routes through our API
-- **Next**: Agent marketplace (pay-per-skill)
-- **Next**: Custom alert builder API
-- **Next**: Portfolio tracking API
-- **Next**: Premium endpoints with deeper data
-- **Next**: Enterprise SLA tier
-
-## Key Metrics to Track
-
-| Metric | Current | 6-Month Target | 12-Month Target |
-|--------|---------|----------------|-----------------|
-| Monthly API requests | ? | 1M | 10M |
-| Unique API consumers | ? | 1,000 | 10,000 |
-| GitHub stars | ? | 1,000 | 5,000 |
-| NPM weekly downloads | ? | 500 | 5,000 |
-| PyPI weekly downloads | ? | 200 | 2,000 |
-| RSS subscribers | ? | 500 | 5,000 |
-| WebSocket concurrent | ? | 1,000 | 10,000 |
-| News articles/day | ~500 | 1,000 | 2,000 |
-| Data sources | 130+ RSS + 10 API | 200+ RSS + 20 API | 300+ RSS + 30 API |
-
-## Notes for Agent Use
-
-- Reference this skill when making product decisions
-- Our core differentiator is "broadest free crypto API + AI-native"
-- Never compromise the free tier — it's our growth engine
-- AI features are our strongest moat vs. CoinGecko/CMC
-- News aggregation breadth is our strongest moat vs. DefiLlama
+Never publish a claim such as "largest", "first" or "only" without evidence for it.

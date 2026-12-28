@@ -43,7 +43,7 @@ curl "https://cryptocurrency.cv/api/sentiment?asset=BTC"
 
 Two ways to use the MCP server (69 tools on the hosted endpoint, 59 in the local stdio server; the local list is in [mcp/README.md](mcp/README.md)):
 
-**Hosted, zero install.** A Streamable-HTTP endpoint runs at `https://cryptocurrency.cv/api/mcp`. Any client that speaks Streamable HTTP (Claude Desktop, Claude Code, Cursor, and others) can use it:
+**Hosted, zero install.** A Streamable-HTTP endpoint runs at `https://cryptocurrency.cv/api/mcp`. Any client that speaks Streamable HTTP can use it. In Claude Desktop add it under Settings, Connectors; in Cursor use `.cursor/mcp.json`:
 
 ```json
 {
@@ -74,9 +74,12 @@ claude mcp add --transport http crypto-news https://cryptocurrency.cv/api/mcp
 
 From a checkout instead: `git clone https://github.com/nirholas/cryptocurrency.cv.git && cd cryptocurrency.cv/mcp && npm install && npm run build && node dist/index.js`.
 
-------|-------------|
+Hosted tools include:
+
+| Tool | Description |
+|------|-------------|
 | `get_crypto_news` | Latest news from 300+ sources (category, limit, ticker) |
-| `search_crypto_news` | Full-text search across archive |
+| `search_crypto_news` | Search recent news |
 | `get_bitcoin_news` | Bitcoin-specific news |
 | `get_defi_news` | DeFi protocol news |
 | `get_breaking_news` | Articles from last 2 hours |
@@ -104,6 +107,8 @@ The table lists a selection of the hosted endpoint's tools. All tools are annota
 Manifest: `https://cryptocurrency.cv/.well-known/ai-plugin.json`
 OpenAPI: `https://cryptocurrency.cv/api/openapi.json`
 
+ChatGPT itself connects through the MCP server: see [docs/integrations/chatgpt.md](docs/integrations/chatgpt.md).
+
 ### Available Actions
 
 | Action | Endpoint | Description |
@@ -125,7 +130,7 @@ OpenAPI: `https://cryptocurrency.cv/api/openapi.json`
 |----------|-------------|
 | `GET /api/news` | Latest articles (limit, source, page, category, lang) |
 | `GET /api/search?q={query}` | Full-text search |
-| `GET /api/search/semantic?q={query}` | Semantic vector search |
+| `GET /api/search?q={query}&semantic=true` | Search by meaning |
 | `GET /api/bitcoin` | Bitcoin news |
 | `GET /api/defi` | DeFi news |
 | `GET /api/breaking` | Last 2 hours |
@@ -141,14 +146,14 @@ OpenAPI: `https://cryptocurrency.cv/api/openapi.json`
 | `POST /api/ai` | Summarize, sentiment, facts, factcheck, translate |
 | `GET /api/ask?q={question}` | Natural language Q&A |
 | `GET /api/ai/brief` | AI market briefing |
-| `GET /api/ai/research?q={topic}` | Deep research mode |
+| `GET /api/ai/research?topic={topic}` | Deep research mode |
 | `GET /api/ai/narratives` | Emerging market narratives |
 | `GET /api/ai/synthesize` | Multi-article synthesis |
-| `GET /api/ai/explain` | Plain-English explainer |
+| `GET /api/ai/explain?topic={topic}` | Plain-English explainer |
 | `GET /api/ai/correlation` | News-price correlation |
-| `GET /api/rag/ask?q={question}` | RAG-powered Q&A |
-| `GET /api/rag/search?q={query}` | Semantic archive search |
-| `GET /api/rag/stream?q={query}` | Streaming RAG (SSE) |
+| `POST /api/rag/ask` | RAG-powered Q&A, body `{"query": "..."}` |
+| `POST /api/rag/search` | Archive search by meaning, body `{"query": "...", "topK": 10}` |
+| `POST /api/rag/stream` | Streaming RAG (SSE), body `{"query": "..."}` |
 
 ### Market Data
 
@@ -168,7 +173,7 @@ OpenAPI: `https://cryptocurrency.cv/api/openapi.json`
 
 | Endpoint | Description |
 |----------|-------------|
-| `GET /api/archive?date={YYYY-MM-DD}` | Historical news by date |
+| `GET /api/archive?start_date={YYYY-MM-DD}&end_date={YYYY-MM-DD}` | Historical news by date (from September 2017) |
 | `GET /api/archive/v2` | Enhanced archive with filtering |
 | `GET /api/predictions` | AI market predictions |
 | `GET /api/predictions/history` | Historical predictions with outcomes |
@@ -192,8 +197,8 @@ news = client.get_latest(limit=10)
 ```
 
 ```tsx
-// React hook: copy sdk/react/src into your project (no npm package)
-import { useCryptoNews } from './crypto-news/useCryptoNews';
+// React hook: copy sdk/react/src/index.tsx into your project as crypto-news.tsx (no npm package)
+import { useCryptoNews } from './crypto-news';
 const { articles, loading } = useCryptoNews({ limit: 10 });
 ```
 
@@ -245,11 +250,11 @@ LangChain agents, AutoGPT, CrewAI, and Swarm multi-agent orchestration.
 ## Common Agent Workflows
 
 1. **Market briefing** → `GET /api/ai/brief` + `GET /api/fear-greed`
-2. **Topic research** → `GET /api/search?q={topic}` + `GET /api/ai/research?q={topic}`
+2. **Topic research** → `GET /api/search?q={topic}` + `GET /api/ai/research?topic={topic}`
 3. **Portfolio check** → `GET /api/portfolio?coins=BTC,ETH,SOL` + `GET /api/sentiment`
 4. **Breaking alerts** → `GET /api/breaking` + `GET /api/whale-alerts`
-5. **Historical analysis** → `GET /api/archive?date=2025-01-01` + `GET /api/rag/ask?q={question}`
-6. **Sentiment trading** → `GET /api/sentiment?asset=BTC&period=24h` + `GET /api/signals`
+5. **Historical analysis** → `GET /api/archive?start_date=2025-01-01&end_date=2025-01-31` + `POST /api/rag/ask`
+6. **Sentiment trading** → `GET /api/sentiment?asset=BTC` + `GET /api/signals`
 
 ---
 
@@ -260,7 +265,6 @@ All news endpoints return:
 ```json
 {
   "articles": [{
-    "id": "coindesk-1234",
     "title": "Bitcoin Hits New ATH",
     "link": "https://coindesk.com/...",
     "description": "Bitcoin surged past...",
@@ -268,9 +272,7 @@ All news endpoints return:
     "source": "CoinDesk",
     "sourceKey": "coindesk",
     "category": "bitcoin",
-    "timeAgo": "2h ago",
-    "sentiment": "bullish",
-    "tags": ["bitcoin", "price", "ath"]
+    "timeAgo": "2h ago"
   }],
   "totalCount": 1,
   "fetchedAt": "2026-03-27T12:00:00Z"

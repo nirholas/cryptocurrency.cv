@@ -1,6 +1,6 @@
 ---
 name: market-sentiment
-description: Synthesize crypto market sentiment by combining the Fear & Greed index, trending coins, narrative momentum, whale activity, and on-chain signals into a single actionable market read. Use when the user wants to know if the market is bullish, bearish, or transitioning. Powered by the free-crypto-news API.
+description: Synthesize crypto market sentiment by combining the Fear & Greed index, trending coins, narrative momentum, whale activity and trading signals into a single actionable market read. Use when the user wants to know if the market is bullish, bearish, or transitioning. Powered by the free-crypto-news API.
 license: MIT
 metadata:
   category: analysis
@@ -23,16 +23,19 @@ Use when the user asks about:
 
 ## Data Sources
 
-All endpoints free, no authentication required.
+Every endpoint answers without a key, within limits per IP address and hour: 120 requests to the news, prices, market, archive, signals, trending, unlocks and Fear & Greed routes, 20 to the others. Without a key `/api/news` returns at most 3 articles per call; search, breaking news and the archive are not cut. On HTTP 429 wait instead of retrying, since repeated 429s block the address for an hour. A key from https://cryptocurrency.cv/keys, sent as `X-API-Key`, raises the limits.
+
+If the `free-crypto-news` MCP server is connected, prefer its tools: they call these same endpoints.
 
 | Endpoint | Purpose |
 |----------|---------|
 | `GET https://cryptocurrency.cv/api/fear-greed` | Fear & Greed index + trend |
-| `GET https://cryptocurrency.cv/api/trending` | Coins trending in news volume |
+| `GET https://cryptocurrency.cv/api/trending` | Topics trending in news volume, with sentiment |
 | `GET https://cryptocurrency.cv/api/narratives` | Market narratives and sentiment |
-| `GET https://cryptocurrency.cv/api/signals` | Trading signals and market indicators |
-| `GET https://cryptocurrency.cv/api/whales` | Recent large wallet movements |
-| `GET https://cryptocurrency.cv/api/ai/agent` | Full market intelligence summary |
+| `GET https://cryptocurrency.cv/api/signals` | News-derived trading signals |
+| `GET https://cryptocurrency.cv/api/whales` | Large ETH, USDT, USDC and BTC transfers of the last few minutes |
+| `GET https://cryptocurrency.cv/api/flows?coin=BTC` | Exchange balance and market read for one coin |
+| `GET https://cryptocurrency.cv/api/ai/brief` | Summary of the day: sentiment, key metrics, top stories, risks |
 
 ## Sentiment Framework
 
@@ -62,12 +65,12 @@ Narrative lifecycle: New → Growing → Peak → Declining → Dead
 
 When a narrative is at Peak coverage, the easy money is often already gone.
 
-### 3. Trending Coins Signal
+### 3. Trending Topics Signal
 
 Fetch from `/api/trending`:
-- **Positive attention**: Coins trending due to upgrades, adoption, or positive fundamentals
-- **Negative attention**: Coins trending due to hacks, controversy, or regulatory issues
-- **Sector clustering**: Are trending coins from the same sector? (signals rotation)
+- **Positive attention**: Topics trending due to upgrades, adoption, or positive fundamentals
+- **Negative attention**: Topics trending due to hacks, controversy, or regulatory issues
+- **Sector clustering**: Do the trending topics belong to one sector? (signals rotation)
 - **Volume vs narrative**: Is price action confirming the news attention?
 
 Divergence signal: A coin trending heavily in news but not moving in price often precedes a large move.
@@ -75,10 +78,11 @@ Divergence signal: A coin trending heavily in news but not moving in price often
 ### 4. Whale Activity Analysis
 
 Fetch from `/api/whales`:
-- **Exchange inflows**: Large wallets sending to exchanges = potential sell pressure
-- **Exchange outflows**: Large wallets withdrawing from exchanges = accumulation
-- **Smart money wallets**: Are wallets with a track record of early entry accumulating?
-- **Concentration changes**: Is supply becoming more or less concentrated?
+- **Exchange deposits** (`exchangeDeposits` in the summary): coins sent to exchanges = potential sell pressure
+- **Exchange withdrawals** (`exchangeWithdrawals`): coins leaving exchanges = accumulation
+- `coin` narrows the list to eth, usdt, usdc or btc; `min_usd` sets the smallest transfer
+
+The list covers minutes, not days, so it shows what is moving now and cannot prove a trend. For the daily picture use exchange net flow (`get_exchange_flows` on the MCP server).
 
 Interpretation guide:
 - Sustained exchange outflows + flat price = coiled spring (bullish)
@@ -87,26 +91,24 @@ Interpretation guide:
 ### 5. Trading Signals
 
 Fetch from `/api/signals`:
-- Review active buy/sell signals with confidence scores
+- Review the signals with their confidence scores and the headlines behind them
 - Note consensus vs divergence across signals — agreement = higher confidence
-- Check signal age: signals older than 24h have diminishing relevance
-- Check which coins have the most signals firing simultaneously
+- `_fallback: "heuristic"` means a keyword reading of headlines rather than an AI analysis; give it little weight
 
 ### 6. Full Intelligence Synthesis
 
-Fetch from `/api/ai/agent?format=summary` for a pre-synthesized summary:
-- `regime`: accumulation / markup / distribution / markdown / ranging
-- `fearGreedIndex`: current number
-- `volatilityRegime`: low / medium / high
-- `dominantNarrative`: leading market theme
+Fetch from `/api/ai/brief` for a pre-synthesized summary:
+- `executiveSummary`: the day in a paragraph
+- `marketOverview`: sentiment, BTC trend, Fear & Greed, BTC dominance, total market cap
+- `topStories`, `sectorsInFocus` and `riskAlerts`
 
-Use this as a quick calibration, then apply your own judgment from the individual signal layers.
+Use this as a quick calibration, then apply your own judgment from the individual signal layers. The market regime in the output format below is your own conclusion; no endpoint returns it.
 
 ### 7. Contrarian Framework
 
 Extreme readings are often the most actionable:
 - When Fear & Greed > 85 AND social volume is spiking: trim exposure, not a buy signal
-- When Fear & Greed < 20 AND whale outflows are positive: high conviction accumulation zone
+- When Fear & Greed < 20 AND coins are leaving exchanges: high conviction accumulation zone
 - When narratives are uniformly bullish across all categories: healthy skepticism warranted
 - When nobody is talking about a sector: potential early entry opportunity
 
@@ -142,6 +144,7 @@ Extreme readings are often the most actionable:
 ## Notes for Agent Use
 
 - Combine with `crypto-news-briefing` skill for a complete market picture
-- For real-time monitoring, poll `/api/fear-greed` every hour
-- The `/api/ai/agent` endpoint synthesizes multiple signals — use for quick reads
-- Historical sentiment data available via the archive for backtesting context
+- The Fear & Greed index changes once a day; there is no need to poll it more often
+- `/api/fear-greed?days=365` returns past readings for comparison
+- Say which layers were unavailable or keyword-only, and lower the confidence accordingly
+- This is a market read, not financial advice

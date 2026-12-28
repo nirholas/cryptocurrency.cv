@@ -77,8 +77,9 @@ export async function GET() {
       },
       quickStart: [
         'npm install @x402/fetch',
-        'import { payFetch } from "@x402/fetch";',
-        'const res = await payFetch("https://cryptocurrency.cv/api/v1/news", { wallet });',
+        'import { wrapFetchWithPayment } from "@x402/fetch";',
+        'const payFetch = wrapFetchWithPayment(fetch, wallet);',
+        'const res = await payFetch("https://cryptocurrency.cv/api/v1/news");',
       ],
     },
 
@@ -106,7 +107,7 @@ export async function GET() {
         description: 'Fetch the latest cryptocurrency headlines',
         steps: [
           'GET /api/v1/news?limit=20 — latest 20 articles from 300+ sources',
-          'GET /api/v1/breaking — breaking news only',
+          'GET /api/breaking — breaking news only',
           'GET /api/search?q=bitcoin+ETF — search for specific topics',
         ],
       },
@@ -125,7 +126,7 @@ export async function GET() {
           'GET /api/v1/coin/{coinId} — detailed coin data',
           'GET /api/v1/sentiment?asset={symbol} — AI sentiment analysis',
           'GET /api/search?q={coinName} — recent news about it',
-          'GET /api/v1/forecast?coinId={coinId} — AI price forecast',
+          'GET /api/v1/forecast?asset={symbol} — AI price forecast',
           'GET /api/onchain/exchange-flows — exchange flow data',
         ],
       },
@@ -136,7 +137,7 @@ export async function GET() {
           'GET /api/v1/digest — daily market summary',
           'GET /api/v1/narratives — emerging market narratives',
           'GET /api/ai/research?topic={topic} — deep research report',
-          'GET /api/premium/ai/signals?coin={coinId} — trading signals ($0.05)',
+          'GET /api/premium/ai/signals — trading signals ($0.05)',
         ],
       },
       'defi-monitoring': {
@@ -183,8 +184,6 @@ export async function GET() {
         parameters: [
           { name: 'q', type: 'string', required: true, description: 'Search keywords (e.g. "bitcoin ETF,blackrock")' },
           { name: 'limit', type: 'integer', description: 'Max results (default 10)' },
-          { name: 'from', type: 'string', description: 'Start date (ISO 8601)' },
-          { name: 'to', type: 'string', description: 'End date (ISO 8601)' },
         ],
       },
       {
@@ -218,7 +217,6 @@ export async function GET() {
         price: '$0.005',
         parameters: [
           { name: 'asset', type: 'string', description: 'Asset symbol (BTC, ETH, SOL). Omit for overall market.' },
-          { name: 'period', type: 'string', description: 'Time window: 1h, 24h, 7d, 30d' },
         ],
       },
       {
@@ -229,7 +227,6 @@ export async function GET() {
         price: '$0.001',
         parameters: [
           { name: 'limit', type: 'integer', description: 'Number of results' },
-          { name: 'period', type: 'string', description: 'Time window: 1h, 6h, 24h, 7d' },
         ],
       },
       {
@@ -270,7 +267,7 @@ export async function GET() {
         method: 'GET',
         price: '$0.005',
         parameters: [
-          { name: 'coinId', type: 'string', required: true, description: 'Coin ID (bitcoin, ethereum, etc.)' },
+          { name: 'asset', type: 'string', required: true, description: 'Asset symbol (BTC, ETH, etc.)' },
         ],
       },
       {

@@ -4,6 +4,8 @@
 > Feed these to your AI coding agent one at a time, in order.
 > Each prompt is self-contained and produces a shippable result.
 
+**Read this first.** These prompts were written in early 2026 and much of phases 1 to 4 and 6 has been built since. The status table in [scale-to-1m](scale-to-1m/SKILL.md#current-state-december-2026) says what exists and where. "Current state" inside a prompt describes the project when the prompt was written.
+
 ---
 
 ## Phase 1: Database & Persistence (Week 1)
@@ -13,7 +15,7 @@
 ```
 Add a PostgreSQL database to free-crypto-news using Drizzle ORM.
 
-Project: /workspaces/free-crypto-news
+Project: the root of this repository
 
 Current state:
 - Articles stored as JSONL files in archive/articles/YYYY-MM.jsonl
@@ -51,15 +53,15 @@ Requirements:
 Target: Archive queries <100ms for 1M+ articles with full-text search.
 ```
 
-### Prompt 1.2 — Migrate from Vercel KV to Dedicated Redis Cluster
+### Prompt 1.2 — Dedicated Redis Cluster
 
 ```
-Migrate from Vercel KV (Upstash REST) to support a dedicated Redis cluster.
+Support a dedicated Redis cluster next to the Upstash REST API.
 
-Project: /workspaces/free-crypto-news
+Project: the root of this repository
 
 Current state:
-- Vercel KV via @upstash/redis REST API in src/lib/redis.ts, src/lib/database.ts
+- Upstash via the @upstash/redis REST API in src/lib/redis.ts, src/lib/database.ts
 - In-memory fallback when KV is unavailable
 - Rate limiting in middleware.ts uses @upstash/ratelimit
 
@@ -83,7 +85,7 @@ Target: <50ms p99 for cache reads at 10K concurrent connections.
 ```
 Add Inngest as the background job queue for reliable async processing.
 
-Project: /workspaces/free-crypto-news
+Project: the root of this repository
 
 Requirements:
 1. Install inngest package
@@ -104,7 +106,7 @@ Requirements:
    - "analytics/usage.aggregate" — aggregate API usage stats hourly
 6. Each function: 3x retry with backoff, idempotency keys, error reporting
 7. Add INNGEST_EVENT_KEY and INNGEST_SIGNING_KEY to .env.example
-8. Keep Vercel cron routes as fallback when Inngest is not configured
+8. Keep the /api/cron/* routes as fallback when Inngest is not configured
 
 Target: Process 10K+ articles/hour and 100K+ price updates/hour.
 ```
@@ -119,7 +121,7 @@ Target: Process 10K+ articles/hour and 100K+ price updates/hour.
 Implement CDN-level cache invalidation so we can cache aggressively and purge
 selectively when new data arrives.
 
-Project: /workspaces/free-crypto-news
+Project: the root of this repository
 
 Current state:
 - middleware.ts sets default Cache-Control: public, s-maxage=60, stale-while-revalidate=300
@@ -138,9 +140,9 @@ Requirements:
    - prices: "prices prices:{coinId}"
    - archive: "archive archive:{month}"
 3. Create src/lib/cache/purge.ts:
-   - purgeByTag(tag) — calls Vercel revalidation / Cloudflare purge API
+   - purgeByTag(tag) — calls the Cloudflare purge API or empties the nginx cache
    - purgeByPath(path) — purge specific URL
-   - Support CACHE_PURGE_PROVIDER env (vercel, cloudflare, fastly)
+   - Support CACHE_PURGE_PROVIDER env (nginx, cloudflare, fastly)
 4. Apply presets to ALL /api/* route handlers
 5. Add Cache-Status header: HIT/MISS/STALE/BYPASS
 6. Add ?force=1 bypass (admin only)
@@ -153,7 +155,7 @@ Target: 95% cache hit ratio, <10ms for cached responses at edge.
 ```
 Large API responses should stream as NDJSON instead of buffering in memory.
 
-Project: /workspaces/free-crypto-news
+Project: the root of this repository
 
 Requirements:
 1. Create src/lib/streaming.ts:
@@ -173,7 +175,7 @@ Target: Serve 100K+ article archives without OOM, <200MB server memory.
 ```
 Add GraphQL subscriptions for real-time data via WebSocket.
 
-Project: /workspaces/free-crypto-news
+Project: the root of this repository
 
 Current: ws-server.js handles WebSocket with Redis pub/sub and leader election.
 
@@ -199,7 +201,7 @@ Target: 50K+ concurrent subscriptions across 4 WS replicas.
 ```
 Create production Kubernetes manifests for 1M+ deployment.
 
-Project: /workspaces/free-crypto-news
+Project: the root of this repository
 
 Requirements:
 1. Create k8s/ directory with:
@@ -227,7 +229,7 @@ Target: Auto-scale 4→40 pods, handle 10K req/sec sustained.
 ```
 Move archival content to object storage for cost efficiency.
 
-Project: /workspaces/free-crypto-news
+Project: the root of this repository
 
 Requirements:
 1. Create src/lib/object-storage.ts:
@@ -252,7 +254,7 @@ Target: Archive storage <$5/mo for 10GB+ of data.
 ```
 Add distributed tracing across the full request lifecycle.
 
-Project: /workspaces/free-crypto-news
+Project: the root of this repository
 
 Current state:
 - src/lib/telemetry.ts exists but has missing @opentelemetry/* dependencies (TS2307 errors)
@@ -279,7 +281,7 @@ Target: Full request waterfall, <1% overhead.
 ```
 Add Prometheus-compatible metrics for all API endpoints.
 
-Project: /workspaces/free-crypto-news
+Project: the root of this repository
 
 Requirements:
 1. Create src/lib/metrics.ts with prom-client:
@@ -304,7 +306,7 @@ Target: Identify any endpoint >200ms p99 within 1 minute.
 ```
 Validate scaling targets with comprehensive load tests.
 
-Project: /workspaces/free-crypto-news
+Project: the root of this repository
 
 Requirements:
 1. Create loadtest/ directory:
@@ -331,13 +333,13 @@ Target: Prove 10K req/sec with <200ms p95.
 ```
 Build a composite index that no competitor has — our "Fear & Greed on steroids."
 
-Project: /workspaces/free-crypto-news
+Project: the root of this repository
 
 Requirements:
 1. Create src/lib/crypto-pulse/index.ts with sub-signals:
    - News Velocity: articles/hour by category, weighted by source tier
    - Sentiment Momentum: rolling 4h AI sentiment change
-   - Social Buzz: Discord/Telegram/Reddit mention velocity
+   - Social Buzz: Reddit and StockTwits mention velocity
    - On-Chain Heat: funding rates + exchange inflows
    - Whale Activity: large tx count from whale-alert
    - Options Skew: put/call ratio from Deribit
@@ -357,7 +359,7 @@ CoinGecko/DeFiLlama have data — we have INTELLIGENCE.
 ```
 Auto-generate market briefings every hour — Bloomberg Terminal for crypto.
 
-Project: /workspaces/free-crypto-news
+Project: the root of this repository
 
 Requirements:
 1. Create src/lib/narratives/generator.ts:
@@ -378,7 +380,7 @@ Target: The only API that tells you "what happened and why."
 ```
 Surpass DeFiLlama by combining more sources with AI analysis.
 
-Project: /workspaces/free-crypto-news
+Project: the root of this repository
 
 Requirements:
 1. Create src/lib/defi-aggregator/index.ts:
@@ -405,7 +407,7 @@ Target: Single API for ALL DeFi data across every chain.
 ```
 Harden the API against DDoS, bot abuse, and malicious actors.
 
-Project: /workspaces/free-crypto-news
+Project: the root of this repository
 
 Current: Rate limiting (60/hr public, 300/hr API), basic bot detection,
 WS cap (10K), SSE cap (500).
@@ -433,7 +435,7 @@ Target: Survive 100K req/sec DDoS without degrading legitimate users.
 ```
 Gracefully degrade under extreme load — never crash.
 
-Project: /workspaces/free-crypto-news
+Project: the root of this repository
 
 Requirements:
 1. Create src/lib/load-shedding.ts:
@@ -456,7 +458,7 @@ Target: System never crashes — degrades gracefully under any load.
 ```
 Survive complete infrastructure failure with <5 min recovery.
 
-Project: /workspaces/free-crypto-news
+Project: the root of this repository
 
 Requirements:
 1. scripts/dr/snapshot.ts — nightly export Redis + PostgreSQL to R2/S3
@@ -478,7 +480,7 @@ Target: API stays up even when everything else goes down.
 ```
 Add fast, typo-tolerant search across 1M+ articles.
 
-Project: /workspaces/free-crypto-news
+Project: the root of this repository
 
 Requirements:
 1. Add meilisearch-js dependency
@@ -502,7 +504,7 @@ Target: <50ms search for 1M+ articles with typo tolerance.
 ```
 Webhook system for real-time event notifications at scale.
 
-Project: /workspaces/free-crypto-news
+Project: the root of this repository
 
 Requirements:
 1. Create src/lib/webhooks/delivery.ts:
@@ -528,7 +530,7 @@ Target: 99.9% delivery, <5s latency, 100K registered webhooks.
 ```
 Implement paid API tiers with Stripe billing.
 
-Project: /workspaces/free-crypto-news
+Project: the root of this repository
 
 Current: API keys in src/lib/api-keys.ts, Stripe price IDs in .env.example,
 x402 micropayments for premium routes.
@@ -555,7 +557,7 @@ Target: Self-serve signup in <2 min. $50K MRR at scale.
 ```
 Global deployment for <50ms latency worldwide.
 
-Project: /workspaces/free-crypto-news
+Project: the root of this repository
 
 Requirements:
 1. terraform/: US-East, EU-West, Asia-Pacific
@@ -575,15 +577,15 @@ Target: <50ms p95 cached, <200ms uncached, globally.
 ```
 Zero-downtime releases with automatic rollback.
 
-Project: /workspaces/free-crypto-news
+Project: the root of this repository
 
 Requirements:
-1. .github/workflows/canary-deploy.yml:
+1. scripts/canary/deploy.sh (this project does not use GitHub Actions):
    - Deploy canary (10%) → smoke test → monitor 10 min → rollout 25→50→100%
    - Auto-rollback if error rate spikes
 2. scripts/canary/health-check.ts — hit critical endpoints, compare to baseline
 3. k8s/canary/ manifests
-4. Slack/Discord notifications per deployment stage
+4. Webhook notification per deployment stage
 5. `npm run deploy:rollback`
 
 Target: 10+ deploys/day, zero downtime, auto-rollback in 60s.
@@ -598,7 +600,7 @@ Target: 10+ deploys/day, zero downtime, auto-rollback in 60s.
 ```
 Build a developer portal that makes onboarding instant.
 
-Project: /workspaces/free-crypto-news
+Project: the root of this repository
 
 Requirements:
 1. /developers — interactive API playground
@@ -617,14 +619,12 @@ Target: Landing page → working code in <2 minutes.
 ```
 Build the community that wins developers from CoinGecko.
 
-Project: /workspaces/free-crypto-news
+Project: the root of this repository
 
 Requirements:
 1. /api/v1/community/showcase — apps built with our API
 2. /api/v1/feedback — feature requests with upvoting
-3. Discord bot: !price btc, !news defi, !pulse sol + daily narratives
-4. Telegram bot: same + inline mode @cryptonewsbot btc
-5. Partnership program: higher limits for partners who link back
+3. Partnership program: higher limits for partners who link back
 
 Target: 10K+ developers, 50+ community apps.
 ```
@@ -638,7 +638,7 @@ Target: 10K+ developers, 50+ community apps.
 ```
 Scale to 1M users while keeping infra under $2K/month.
 
-Project: /workspaces/free-crypto-news
+Project: the root of this repository
 
 Requirements:
 1. docs/COST-MODEL.md — costs at 10K, 100K, 500K, 1M users
@@ -673,17 +673,18 @@ Target: <$0.001 per request. Infra <$2K/mo at 1M users.
 
 ## Success Metrics
 
-| Metric | Current | Target |
-|--------|---------|--------|
-| API response time (p95) | ~300ms | < 100ms |
-| API response time (p99) | ~1.5s | < 500ms |
-| CDN cache hit rate | ~60% | > 95% |
-| Error rate | ~1% | < 0.05% |
-| WebSocket connections | 1K | 100K+ per region |
-| DB query time (p95) | N/A (no DB) | < 50ms |
-| TTFB (global) | ~400ms | < 50ms |
-| Monthly requests | ~100K | 1B+ |
-| Uptime | ~99% | 99.99% |
-| Data sources | 7 adapters | 70+ adapters |
-| Developer signups | ~0 | 10K+ |
-| MRR | $0 | $50K+ |
+Measure the current value before starting; the starting values once listed here were guesses.
+
+| Metric | Target |
+|--------|--------|
+| API response time (p95) | < 100ms |
+| API response time (p99) | < 500ms |
+| CDN cache hit rate | > 95% |
+| Error rate | < 0.05% |
+| WebSocket connections | 100K+ per region |
+| DB query time (p95) | < 50ms |
+| TTFB (global) | < 50ms |
+| Monthly requests | 1B+ |
+| Uptime | 99.99% |
+| Developer signups | 10K+ |
+| MRR | $50K+ |

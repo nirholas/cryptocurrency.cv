@@ -156,13 +156,13 @@ A compact map of the API, grouped by area. The interactive explorer is at **[cry
 | --- | --- | --- |
 | **News** | `/api/news`, `/api/breaking`, `/api/search?q=`, `/api/news?category=` | `limit`, `source`, `page`, `category` params |
 | **Categories** | `/api/bitcoin`, `/api/defi`, `/api/news?category=institutional` | 26 `category` values, listed in `availableCategories` of each `/api/news` response |
-| **International** | `/api/news/international?lang=ko`, `/api/news?translate=es` | 77 outlets, 18 translation targets |
+| **International** | `/api/news/international?language=ko`, `&translate=true` | 77 outlets, 18 translation targets |
 | **AI** | `/api/ask`, `/api/ai` (summarize, sentiment, fact-check), `/api/ai/summarize`, `/api/ai/narratives`, `/api/ai/research`, `/api/ai/brief`, `/api/rag`, `/api/predictions` | 20 requests/hour anonymous; paid variants under `/api/premium/ai/` |
 | **Sentiment and social** | `/api/sentiment`, `/api/fear-greed`, `/api/trending`, `/api/social` | News sentiment plus social routes under `/api/social/*` |
 | **Market data** | `/api/market/coins`, `/api/prices`, `/api/defi`, `/api/gas`, `/api/yields`, `/api/hyperliquid` | Prices, DeFi, gas, derivatives |
 | **On-chain** | `/api/whales`, `/api/whale-alerts`, `/api/flows`, `/api/liquidations`, `/api/unlocks` | Whale alerts, exchange flows, unlock calendar |
 | **Portfolio and signals** | `/api/portfolio`, `/api/signals`, `/api/alerts` | Portfolio-aware news, trading signals |
-| **Archive** | `/api/archive?date=2024-01`, `?ticker=BTC`, `?q=`, `?stats=true` | 662k articles, see [archive](docs/reference/archive.md) |
+| **Archive** | `/api/archive?start_date=2024-01-01&end_date=2024-01-31`, `?ticker=BTC`, `?q=`, `?stats=true` | 662k articles, see [archive](docs/reference/archive.md) |
 | **Feeds** | `/api/rss`, `/api/atom`, `/api/opml`, `/api/sse`, WebSocket | Streaming and syndication |
 | **Meta** | `/api/sources`, `/api/health`, `/api/openapi.json`, `/api/stats` | Source list, uptime, spec |
 | **Premium (x402)** | `/api/premium/*`, `/.well-known/x402` | Pay per call with USDC, no account. [x402 docs](docs/X402.md) |
@@ -177,17 +177,19 @@ The AI routes need no key but sit outside the free tier (20 requests/hour per IP
 # Natural-language question over today's news
 curl "https://cryptocurrency.cv/api/ask?q=what%20happened%20with%20the%20SEC%20this%20week"
 
-# One-paragraph summary of the current feed
-curl "https://cryptocurrency.cv/api/ai/summarize"
+# Summaries of the latest articles
+curl "https://cryptocurrency.cv/api/summarize?limit=5"
 
 # Emerging narratives, ranked by momentum
-curl "https://cryptocurrency.cv/api/ai/narratives?emerging=true"
+curl "https://cryptocurrency.cv/api/narratives?emerging=true"
 
 # Daily brief for a given date
 curl "https://cryptocurrency.cv/api/ai/brief?date=2026-08-26&format=summary"
 
 # Retrieval-augmented answer over the 662k-article archive
-curl "https://cryptocurrency.cv/api/rag?q=bitcoin%20etf%20approval%20timeline"
+curl -X POST "https://cryptocurrency.cv/api/rag/ask" \
+  -H "Content-Type: application/json" \
+  -d '{"query": "bitcoin etf approval timeline"}'
 ```
 
 ### Historical archive
@@ -195,7 +197,7 @@ curl "https://cryptocurrency.cv/api/rag?q=bitcoin%20etf%20approval%20timeline"
 662,047 articles (CryptoPanic English coverage from September 2017 plus Odaily Chinese coverage), enriched with tickers, named entities, sentiment and the BTC/ETH price and Fear & Greed reading at capture time.
 
 ```bash
-curl "https://cryptocurrency.cv/api/archive?date=2024-01"                 # one month
+curl "https://cryptocurrency.cv/api/archive?start_date=2024-01-01&end_date=2024-01-31"   # one month
 curl "https://cryptocurrency.cv/api/archive?ticker=BTC&limit=100"          # by ticker
 curl "https://cryptocurrency.cv/api/archive?q=bitcoin%20etf"               # full text
 curl "https://cryptocurrency.cv/api/archive?start_date=2025-01-01&end_date=2025-01-07"
@@ -228,6 +230,15 @@ Claude Code, one line:
 claude mcp add --transport http crypto-news https://cryptocurrency.cv/api/mcp
 ```
 
+In Claude Desktop add the same address under Settings, Connectors, Add custom connector.
+
+**Claude Code plugin.** The local server plus skills for news briefings, coin research, market sentiment, historical trends and rug-pull checks:
+
+```
+/plugin marketplace add nirholas/cryptocurrency.cv
+/plugin install free-crypto-news@cryptocurrency-cv
+```
+
 **Local stdio server.** The same tools on your machine, published as [`@nirholas/free-crypto-news-mcp`](https://www.npmjs.com/package/@nirholas/free-crypto-news-mcp) (source in [`mcp/`](mcp/)):
 
 ```json
@@ -243,7 +254,7 @@ claude mcp add --transport http crypto-news https://cryptocurrency.cv/api/mcp
 
 Or run it from a checkout: `git clone https://github.com/nirholas/cryptocurrency.cv.git && cd cryptocurrency.cv/mcp && npm install && npm run build && node dist/index.js`.
 
-Other agent surfaces: a ChatGPT custom GPT and OpenAI plugin manifest (`/.well-known/ai-plugin.json`), Google A2A agent card (`/.well-known/agent.json`), LangChain and CrewAI samples in [`examples/agents/`](examples/agents/), and copy-paste integrations for Discord, Telegram, Slack and LangChain in [docs/reference/integrations.md](docs/reference/integrations.md).
+Other agent surfaces: [ChatGPT](docs/integrations/chatgpt.md) through the hosted endpoint, an OpenAI plugin manifest (`/.well-known/ai-plugin.json`), Google A2A agent card (`/.well-known/agent.json`), LangChain and CrewAI samples in [`examples/agents/`](examples/agents/), and copy-paste integrations for Discord, Telegram, Slack and LangChain in [docs/reference/integrations.md](docs/reference/integrations.md).
 
 ---
 
@@ -401,7 +412,7 @@ No for the anonymous tier: a plain `curl https://cryptocurrency.cv/api/news` wor
 120 requests/hour per IP on the free-tier routes, and 20 requests/hour per IP (10 for browsers) on other routes such as the AI endpoints. The exact route lists are in `src/middleware/config.ts`.
 
 **How do I use it from Claude, Cursor or another MCP client?**
-Claude Code: `claude mcp add --transport http crypto-news https://cryptocurrency.cv/api/mcp`. Claude Desktop, Cursor and Windsurf: add the hosted `url` entry or the local `npx -y @nirholas/free-crypto-news-mcp` entry shown in [MCP Server](#-mcp-server) to `claude_desktop_config.json` or `.cursor/mcp.json`.
+Claude Code: `claude mcp add --transport http crypto-news https://cryptocurrency.cv/api/mcp`. Claude Desktop: add the hosted address as a custom connector. Cursor: put the hosted `url` entry shown in [MCP Server](#-mcp-server) in `.cursor/mcp.json`. The local `npx -y @nirholas/free-crypto-news-mcp` entry works in both.
 
 **How does it compare with other crypto news APIs?**
 See [How it compares](#how-it-compares). Other providers change their pricing and limits, so check their own pages for current numbers.

@@ -11,20 +11,30 @@ metadata:
 
 # Scale to 1M+ Users — Prompt Playbook
 
-> **Goal**: Transform free-crypto-news from a single-instance Vercel app into a horizontally-scaled, multi-region platform capable of serving 1M+ concurrent users — surpassing CoinGecko and DeFiLlama.
+> **Goal**: Transform free-crypto-news from a single-server deployment into a horizontally-scaled, multi-region platform capable of serving 1M+ concurrent users — surpassing CoinGecko and DeFiLlama.
 
-## Current State (Feb 2026)
+## Current State (December 2026)
 
-- ~82% Edge Runtime routes on Vercel (226/351 API routes)
-- Redis (Upstash) for distributed caching + rate limiting
-- Nginx load balancer with 2+ app replicas in Docker
-- WebSocket server with Redis pub/sub, leader election, 10K connection cap per instance
-- SSE with 500 concurrent connection cap + auto-disconnect at 30min
-- HTTP connection pool via undici Agent for upstream API calls
-- No persistent database — static JSON archive + Redis cache
-- Provider framework with circuit breakers, anomaly detection, health monitoring
-- Only `market-price` category wired through ProviderChain (3 adapters: CoinGecko, CoinCap, Binance)
-- 11 API client libs (CoinMarketCap, CryptoQuant, DeFiLlama, Glassnode, L2Beat, LunarCrush, Messari, NFT Markets, The Graph, CryptoPanic, NewsAPI) NOT wired through ProviderChain
+Production is one Oracle Cloud server: Caddy for TLS, an nginx cache shared by all visitors, and several app replicas behind it, deployed blue/green ([deploy/oracle/README.md](../../deploy/oracle/README.md)). News comes from 300+ feeds; market data goes through provider chains with fallbacks and circuit breakers (`src/lib/providers/`).
+
+Much of this playbook has been built since it was written. Check this table and the code before running a prompt, and turn a prompt for something that exists into "review and finish it":
+
+| Part | Status | Where |
+|------|--------|-------|
+| PostgreSQL and Drizzle | Built, used when `DATABASE_URL` is set | `src/lib/db/`, `drizzle.config.ts`, `db:*` scripts in `package.json`, [docs/DATABASE.md](../../docs/DATABASE.md) |
+| Inngest jobs | Built, optional; production runs its crons from systemd timers | `src/lib/inngest/`, `src/app/api/inngest/route.ts` |
+| WebSocket server | Built in JavaScript with Redis pub/sub, a connection cap and heartbeats; not part of the production stack | `ws-server.js`, `Dockerfile.ws` |
+| Shared edge cache | Built: nginx in front of the replicas | `deploy/oracle/up.sh` |
+| CDN header presets | Module and tests exist, no route uses it; no purge by tag | `src/lib/cache/cdn-headers.ts` |
+| Metrics | Built: Prometheus endpoint and dashboards; no distributed tracing | `src/lib/observability/`, `src/app/api/metrics/route.ts`, `docker-compose.observability.yml`, `infra/grafana/` |
+| Load tests | Built (k6) | `scripts/load-tests/` |
+| Abuse protection, load shedding | Modules exist; the request path uses the limits in `src/middleware/` instead | `src/lib/security/`, `src/lib/load-shedding.ts` |
+| API keys and tiers | Built | `src/lib/gateway/`, `src/middleware/config.ts`, [docs/PREMIUM.md](../../docs/PREMIUM.md) |
+| Kubernetes chart | Written, not deployed | `infra/k8s/` |
+| Backups | Scripts exist | `scripts/backup-full.sh`, `scripts/restore-full.sh`, [docs/DISASTER-RECOVERY.md](../../docs/DISASTER-RECOVERY.md) |
+| Several regions | Not built | |
+
+The numbers under "Target" are goals. Nothing here has been load-tested at 1M users, so do not quote them as capacity.
 
 ## Prompt Sequence
 
@@ -76,7 +86,7 @@ Requirements:
    - cache/warm.predictive (2m) — predictive cache warming
    - analytics/usage.aggregate (1h) — rollup stats
 5. 3x retry with backoff, idempotency keys, error reporting
-6. Fallback to Vercel cron when Inngest not configured
+6. Keep the /api/cron/* routes for deployments without Inngest
 
 Target: 10K+ articles/hr, 100K+ price updates/hr.
 ```
@@ -116,7 +126,7 @@ Requirements:
 1. src/lib/cache/cdn-headers.ts — setCacheHeaders(res, preset):
    REALTIME (s-maxage=5), FAST (30), STANDARD (120), SLOW (3600), STATIC (86400)
 2. Surrogate-Key headers for tag-based purging
-3. src/lib/cache/purge.ts — purgeByTag/Path/All, support Vercel/Cloudflare/Fastly
+3. src/lib/cache/purge.ts — purgeByTag/Path/All, support nginx/Cloudflare/Fastly
 4. Apply presets to ALL /api/* handlers:
    /api/prices/* → REALTIME, /api/news/* → FAST, /api/search → STANDARD,
    /api/archive/* → SLOW, /api/openapi.json → STATIC

@@ -98,8 +98,7 @@ Database: Neon (PostgreSQL), Drizzle ORM
 Cache: Redis (Upstash or self-hosted), in-memory fallback
 AI: Claude (Anthropic), GPT-4 (OpenAI)
 Search: Vector embeddings, full-text search
-Hosting: Google Cloud Run
-Monitoring: Google Cloud Logging
+Hosting: Oracle Cloud
 
 /* AI INTEGRATIONS */
 
@@ -113,7 +112,7 @@ AI Permissions: https://cryptocurrency.cv/ai.txt
 /* DATA */
 
 News Sources: 300+
-API Endpoints: 150+
+API Endpoints: 450+ operations
 Archived Articles: 662,000+
 Date Range: 2017-present
 Update Frequency: Real-time

@@ -1,47 +1,43 @@
 # Skills
 
-Agent Skills for the Free Crypto News API, following the [agentskills.io](https://agentskills.io) open standard.
+[Agent Skills](https://agentskills.io) for the Free Crypto News API. Each folder holds a `SKILL.md` that teaches an AI agent one task.
 
-Each skill is a self-contained folder with a `SKILL.md` that teaches AI agents (Claude, Codex, or any compatible runtime) how to use this API effectively for a specific task.
+## Skills that use the API
 
-## Available Skills
+| Skill | What it does |
+|-------|--------------|
+| [crypto-news-briefing](./crypto-news-briefing/) | Turns the latest news into a structured market briefing |
+| [market-sentiment](./market-sentiment/) | Reads the market from Fear & Greed, narratives and whale activity |
+| [coin-research](./coin-research/) | Writes a research brief on one coin from news and market data |
+| [rug-pull-news-check](./rug-pull-news-check/) | Checks what the news says about a project's credibility |
+| [historical-trend-analysis](./historical-trend-analysis/) | Searches the archive for patterns and parallels |
 
-| Skill | Description | Difficulty |
-|-------|-------------|------------|
-| [crypto-news-briefing](./crypto-news-briefing/) | Synthesize latest news into a structured market briefing | Beginner |
-| [market-sentiment](./market-sentiment/) | Combine Fear & Greed, narratives, and whale data into a sentiment read | Intermediate |
-| [coin-research](./coin-research/) | Full research brief on any coin using news + market data | Intermediate |
-| [rug-pull-news-check](./rug-pull-news-check/) | Assess project credibility using news-layer signals | Beginner |
-| [historical-trend-analysis](./historical-trend-analysis/) | Mine the archive for patterns, cycle positioning, and historical parallels | Advanced |
-| [scale-to-1m](./scale-to-1m/) | 10-prompt playbook to scale infrastructure for 1M+ concurrent users | Advanced |
-| [add-data-sources](./add-data-sources/) | 20-prompt playbook to integrate 70+ crypto data sources across 25 categories | Advanced |
-
-Also see [SCALING-PROMPTS.md](./SCALING-PROMPTS.md) for the master scaling reference.
-
-## Using in Claude Code
+In Claude Code, the plugin installs all five with the MCP server:
 
 ```
-/plugin marketplace add nirholas/free-crypto-news
+/plugin marketplace add nirholas/cryptocurrency.cv
+/plugin install free-crypto-news@cryptocurrency-cv
 ```
 
-Or install a specific skill directly:
+For another agent, copy a skill's folder into the directory that agent loads skills from.
 
-```
-/plugin install crypto-news-briefing@free-crypto-news
-```
+The skills call `https://cryptocurrency.cv`. No key is needed within the [rate limits](https://cryptocurrency.cv/pricing); a [key](https://cryptocurrency.cv/keys) raises them.
 
-## Using in Codex
+The plugin ships copies of these folders. After changing one, run `npm run agents:sync`; a test fails while they differ.
 
-```
-$skill-installer install https://github.com/nirholas/free-crypto-news/tree/main/skills/crypto-news-briefing
-```
+## Playbooks for working on this repository
 
-## API
+| Skill | What it does |
+|-------|--------------|
+| [add-data-source](./add-data-source/) | Adds one data source, step by step |
+| [add-data-sources](./add-data-sources/) | Prompts for extending the data sources by category |
+| [traffic-surge-runbook](./traffic-surge-runbook/) | Keeps the site up during a traffic spike |
+| [scale-to-1m](./scale-to-1m/) | Prompts for scaling the infrastructure |
+| [scale-to-million](./scale-to-million/) | Checklist for planning that scaling |
+| [competitive-moat](./competitive-moat/) | Compares the project with other crypto data services |
 
-All skills use the Free Crypto News API — **no authentication required**.
-
-Base URL: `https://cryptocurrency.cv`
+[SCALING-PROMPTS.md](./SCALING-PROMPTS.md) collects the scaling prompts.
 
 ## License
 
-All skills in this directory are MIT licensed.
+The skills in this directory are MIT licensed.

@@ -22,18 +22,14 @@ Use when:
 
 ## Current Architecture Baseline
 
-| Component | Current | Target (1M) |
-|-----------|---------|-------------|
-| Edge Runtime coverage | 82% | 95% |
-| Cache hit rate | Unknown | 90%+ |
-| API response time (p50) | ~200ms | <100ms |
-| API response time (p99) | ~2s | <500ms |
-| Concurrent WebSocket connections | ~100 | 50,000+ |
-| RSS sources | 130+ | 200+ |
-| Data provider chains | 4 categories | 8+ categories |
-| Background job processing | Vercel cron only | Dedicated queue |
-| Database | Redis/KV + static JSON | PostgreSQL + Redis |
-| CDN cache | Basic | Multi-tier |
+What exists today, with file paths, is in the status table of [scale-to-1m](../scale-to-1m/SKILL.md#current-state-december-2026). That skill holds the build prompts; this one is the checklist. Measure before you plan: response times from `/api/metrics`, cache results from the nginx log (`docker logs edge` on the server), and a k6 run from `scripts/load-tests/`.
+
+| Component | Target (1M) |
+|-----------|-------------|
+| Shared cache hit rate | 90%+ |
+| API response time (p50) | <100ms |
+| API response time (p99) | <500ms |
+| Concurrent WebSocket connections | 50,000+ |
 
 ## Phase 1: Quick Wins (1 week → handles 100K users)
 
@@ -43,8 +39,6 @@ Use when:
 # Required environment variables
 UPSTASH_REDIS_REST_URL=your_url
 UPSTASH_REDIS_REST_TOKEN=your_token
-VERCEL_KV_URL=your_url
-VERCEL_KV_REST_API_TOKEN=your_token
 ```
 
 - Verify distributed cache is active (not in-memory fallback)
@@ -56,20 +50,15 @@ VERCEL_KV_REST_API_TOKEN=your_token
 ### 1.2 Rate Limiting
 
 - Activate Upstash rate limiting in middleware.ts
-- Configure tiered limits:
-  - Anonymous: 60 req/min
-  - Free (registered): 200 req/min
-  - Pro: 1,000 req/min
-  - Enterprise: 10,000 req/min
+- Review the tiers in `src/middleware/config.ts`: 120 requests/hour per address on the free routes, 20 on the others, then Pro and Enterprise keys
 - Set up rate limit bypass for internal services
 - Add exponential backoff hints in 429 responses
 
-### 1.3 Edge Runtime Audit
+### 1.3 Keep Heavy Work Off the Request
 
-- Move remaining Node.js routes to Edge Runtime where possible
-- Target: 95% of routes on Edge
-- Exceptions: routes requiring Node.js-only libraries (crypto, fs)
-- Verify Cold Start < 50ms on all Edge routes  
+- The site runs on Node servers, so `runtime = 'edge'` brings nothing there
+- Answer from cache and refresh in the background (`src/lib/distributed-cache.ts`)
+- Give AI and upstream calls a time budget and a fallback (`answerWithin` in `src/lib/ai-provider.ts`)
 
 ### 1.4 Static Generation
 
@@ -86,12 +75,12 @@ VERCEL_KV_REST_API_TOKEN=your_token
 DATABASE_URL=postgresql://...
 ```
 
-Add PostgreSQL for:
+The schema and client exist (`src/lib/db/`). Use PostgreSQL for:
 - Article metadata & full-text search
 - User accounts, API keys, subscriptions
 - Rate limit state (more durable than Redis alone)
 - Analytics / usage tracking
-- Article deduplication across 300+ RSS sources
+- Article deduplication across 300+ sources
 
 Schema priorities:
 1. `articles` — id, title, url, source, category, published_at, content_hash
@@ -101,7 +90,7 @@ Schema priorities:
 
 ### 2.2 Job Queue (Inngest or Trigger.dev)
 
-Replace Vercel cron with a proper queue for:
+Move work from the `/api/cron/*` timers to the queue (`src/lib/inngest/`) for:
 - RSS feed polling (every 1-5 min per source, staggered)
 - Article enrichment (AI classification, entity extraction)
 - Archive generation (daily snapshots)
@@ -128,7 +117,7 @@ docker compose -f docker-compose.scale.yml up -d --scale app=8
 ```
 
 - Deploy to 3+ regions (US-East, EU-West, Asia-Pacific)
-- Use Vercel Edge Network or Cloudflare for global distribution
+- Use a CDN such as Cloudflare for global distribution
 - Region-aware routing: users hit nearest PoP
 - Redis replication across regions (Upstash Global)
 
@@ -146,12 +135,7 @@ Target architecture:
 
 ### 3.3 CDN & Edge Caching
 
-```nginx
-# Already configured in nginx.conf
-proxy_cache_valid 200 10m;
-proxy_cache_use_stale error timeout updating http_500 http_502 http_503 http_504;
-proxy_cache_lock on;
-```
+The production nginx cache is configured in `deploy/oracle/up.sh` (`nginx.conf` serves the Docker Compose setup).
 
 Additions:
 - Cloudflare or Fastly CDN in front of origin
@@ -187,7 +171,7 @@ Additions:
 ```bash
 # K6 load test for 1M user simulation
 # Install: brew install grafana/tap/k6
-k6 run --vus 1000 --duration 5m scripts/load-test.js
+k6 run scripts/load-tests/baseline.js
 ```
 
 Test scenarios:
@@ -219,20 +203,9 @@ Key endpoints to test:
 - Status page (Upptime or Instatus)
 - PagerDuty/Opsgenie for on-call alerts
 
-## Data Source Scaling Targets
+## Data Sources
 
-| Category | Current Sources | Target | New Sources to Add |
-|----------|----------------|--------|-------------------|
-| News RSS | 130+ English, 75 intl | 250+ | Decrypt newsletters, Mirror.xyz, Paragraph |
-| Market Price | 6 (CoinGecko, CoinCap, Binance, CMC, CoinPaprika, CryptoCompare) | 8+ | Kraken, KuCoin |
-| DeFi TVL | 1 (DefiLlama) | 3+ | DeFi Pulse, L2Beat API |
-| Funding Rates | 3 (Binance, Bybit, OKX) | 5+ | Deribit, Hyperliquid |
-| On-Chain | 2 (Blockchain.info, Etherscan) + new Mempool.space | 5+ | Glassnode API, Santiment |
-| Gas Fees | 3 (Etherscan, eth_feeHistory, Owlracle) | 3+ | ✅ Done |
-| DEX Data | 0 → 2 (DexScreener, GeckoTerminal) | 3+ | 1inch API |
-| Fear & Greed | 0 → 2 (Alternative.me, CoinStats) | 2 | ✅ Done |
-| Whale Alerts | 0 → 1 (Whale Alert) | 2+ | Arkham Intelligence |
-| Social Metrics | 0 | 2+ | LunarCrush, Santiment |
+The adapters per category are listed in [add-data-source](../add-data-source/SKILL.md); [docs/DATA-SOURCES-RUNBOOK.md](../../docs/DATA-SOURCES-RUNBOOK.md) covers their keys and limits.
 
 ## API Keys to Sign Up For
 
@@ -251,29 +224,12 @@ Key endpoints to test:
 | LunarCrush | 300 req/day | https://lunarcrush.com/developers | MEDIUM |
 | Arkham Intelligence | Research tier | https://platform.arkhamintelligence.com | LOW |
 
-## Competition Benchmark
-
-### vs CoinGecko
-- CoinGecko: 13,000+ coins, 800+ exchanges, 100M+ monthly visits
-- Our advantages: open-source, no API key required, 130+ news sources, AI analysis, x402 micropayments
-- Their moat: coin listing depth, historical data completeness
-
-### vs DefiLlama
-- DefiLlama: TVL tracking, yields, DEX aggregator, NFT data
-- Our advantages: news aggregation, AI commentary, multi-source consensus, podcast
-- Their moat: DeFi protocol coverage depth, community contributions
-
-### Key differentiators to double down on:
-1. **Real-time AI analysis** — no competitor offers live AI commentary
-2. **130+ RSS sources** — broadest news coverage, no competitor aggregates this many
-3. **Free & open source** — lower barrier than CoinGecko Pro / CMC API
-4. **Multi-language** — 40+ locales, most competitors are English-only
-5. **x402 micropayments** — novel monetization without API keys
+For positioning against other platforms see [competitive-moat](../competitive-moat/SKILL.md).
 
 ## Notes for Agent Use
 
 - Run this skill before any major deployment or scaling decision
 - Use the provider health check (`registry.report()`) to verify all data sources
-- The docker-compose.scale.yml is production-ready for 4-8 replicas
+- docker-compose.scale.yml runs several replicas behind nginx on one host; production uses deploy/oracle/up.sh
 - Always load test before claiming a capacity number
 - WebSocket scaling is the biggest bottleneck — address early

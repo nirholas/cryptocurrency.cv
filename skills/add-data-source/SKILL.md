@@ -22,18 +22,43 @@ Use when:
 
 ## Data Source Categories
 
-| Category | Directory | Existing Count | Interface |
-|----------|-----------|---------------|-----------|
-| Market Price | `src/lib/providers/adapters/market-price/` | 6 | `MarketPrice[]` |
-| DeFi TVL | `src/lib/providers/adapters/tvl/` | 1 | `TvlData[]` |
-| DeFi Yields | `src/lib/providers/adapters/defi-yields/` | 1 | `YieldPool[]` |
-| Funding Rates | `src/lib/providers/adapters/funding-rate/` | 3 | `FundingRate[]` |
-| Gas Fees | `src/lib/providers/adapters/gas/` | 2 | `GasPrice` |
-| DEX Pairs | `src/lib/providers/adapters/dex/` | 2 | `DexPair[]` |
-| Fear & Greed | `src/lib/providers/adapters/fear-greed/` | 2 | `FearGreedIndex` |
-| On-Chain | `src/lib/providers/adapters/on-chain/` | 4 | `OnChainMetric[]` |
-| Whale Alerts | `src/lib/providers/adapters/on-chain/` | 1 | `WhaleAlert[]` |
-| News (RSS) | `src/lib/crypto-news.ts` | 130+ | Direct RSS |
+Directories are under `src/lib/providers/adapters/`. Look at an existing adapter for the category's data type.
+
+| Category | Directory | Adapters |
+|----------|-----------|----------|
+| Market prices | `market-price/` | binance, coinbase, coincap, coingecko, coinlore, coinmarketcap, coinpaprika, cryptocompare, gate-io, gemini, kraken, kucoin, messari, mexc |
+| Funding rates | `funding-rate/` | binance-futures, bybit, coinglass-funding, dydx, hyperliquid, okx |
+| Derivatives, open interest | `derivatives/` | binance-liquidations, bybit-oi, coinglass, dydx-oi, hyperliquid, hyperliquid-liquidations, okx-oi |
+| Liquidations | `liquidations/` | coinglass-liquidations |
+| Order books | `order-book/` | binance-orderbook, bybit-orderbook, coinbase-orderbook, kraken-orderbook, okx-orderbook |
+| Candles | `ohlcv/` | binance-ohlcv, coingecko-ohlcv, cryptocompare-ohlcv |
+| TVL | `tvl/` | defillama, l2beat |
+| DeFi yields | `defi-yields/` | defillama-yields |
+| DeFi protocols | `defi/` | aave, apy-vision, defi-pulse, defillama-tvl, defillama-yields, eigenlayer, l2beat, lido, thegraph, tokenterminal |
+| DEX pairs | `dex/` | dexscreener, geckoterminal |
+| On-chain metrics, whale alerts | `on-chain/` | arkham, arkham-whales, blockchain, cryptoquant, dune, etherscan, etherscan-whales, glassnode, mempool-space, santiment, whale-alert |
+| Gas fees | `gas/` | etherscan, fee-history, owlracle |
+| Social | `social/` | cryptopanic, cryptopanic-sentiment, farcaster, lunarcrush, reddit, santiment |
+| Fear & Greed | `fear-greed/` | alternative-me, coinstats, composite-fng |
+| Stablecoins | `stablecoin-flows/` | artemis, cryptoquant-stables, defillama-stablecoins, dune, glassnode |
+| NFTs | `nft-market/` | opensea, reservoir, simplehash |
+| Gaming | `gaming-data/` | defillama, footprint |
+| Macro | `macro-data/` | alpha-vantage, fred, yahoo-finance |
+| Solana | `solana-ecosystem/` | birdeye, helius, jupiter |
+| Prediction markets | `prediction-markets/` | metaculus, polymarket |
+| Governance | `governance/` | snapshot, tally |
+| Protocol revenue | `protocol-revenue/` | defillama-fees |
+| Layer 2 | `l2-data/` | defillama-chains, l2beat |
+| MEV | `mev/` | flashbots |
+| Bridges | `bridges/` | defillama-bridges |
+| Bitcoin ETFs | `btc-etf/` | coinglass-etf, sosovalue |
+| Mining | `mining/` | blockchain-mining, mempool-mining |
+| Token unlocks | `token-unlocks/` | defillama-unlocks |
+| Staking | `staking-data/` | stakingrewards |
+| DePIN | `depin-data/` | depinscan |
+| News APIs | `news/` | cryptopanic-news, newsdata |
+
+News feeds are not adapters: they are entries of `RSS_SOURCES` in `src/lib/crypto-news.ts` (300+).
 
 ## Step 1: Evaluate the Source
 
@@ -78,8 +103,8 @@ Create a new file: `src/lib/providers/adapters/{category}/{name}.adapter.ts`
  */
 
 import type { DataProvider, FetchParams, RateLimitConfig } from '../../types';
-// import the shared type for this category
-import type { MarketPrice } from './coingecko.adapter'; // example
+// the category's data type: see which import an existing adapter there uses
+import type { MarketPrice } from './coingecko.adapter';
 
 const API_BASE = 'https://api.example.com/v1';
 const API_KEY = process.env.EXAMPLE_API_KEY ?? '';
@@ -131,19 +156,14 @@ Add entry to `RSS_SOURCES` in `src/lib/crypto-news.ts`:
 example_source: {
   name: 'Example News',
   url: 'https://example.com/feed/',
-  category: 'general', // general|bitcoin|defi|ethereum|nft|trading|research|security|layer2|mining|institutional|mainstream|altl1|stablecoin
+  category: 'general', // an id from GET /api/news/categories
 },
 ```
 
-And add tier in `src/lib/source-tiers.ts`:
+And its tier in `SOURCE_TIERS` in `src/lib/source-tiers.ts` (the header there gives the credibility and reputation range of each tier):
 
 ```typescript
-'example-news': {
-  tier: 2, // 1=most credible, 3=least
-  displayName: 'Example News',
-  credibility: 0.7, // 0-1
-  reputation: 0.6, // 0-1
-},
+example_source: { tier: 'tier3', displayName: 'Example News', credibility: 0.7, reputation: 60 }, // same key as in RSS_SOURCES
 ```
 
 ## Step 3: Register in the Chain
@@ -157,13 +177,17 @@ import { exampleAdapter } from './example.adapter';
 chain.addProvider(exampleAdapter);
 ```
 
+A new category also needs its name in `DataCategory` (`src/lib/providers/types.ts`) and an entry in `src/lib/providers/registry-init.ts`.
+
 ## Step 4: Test
 
 Create test: `src/lib/providers/__tests__/{name}.test.ts`
 
 ```typescript
-import { describe, it, expect, vi } from 'vitest';
+import { afterEach, describe, it, expect, vi } from 'vitest';
 import { exampleAdapter } from '../adapters/{category}/{name}.adapter';
+
+afterEach(() => vi.restoreAllMocks());
 
 describe('exampleAdapter', () => {
   it('should have correct metadata', () => {
@@ -173,23 +197,21 @@ describe('exampleAdapter', () => {
     expect(exampleAdapter.weight).toBeLessThanOrEqual(1);
   });
 
-  it('should fetch data successfully', async () => {
-    const data = await exampleAdapter.fetch({ limit: 5 });
-    expect(Array.isArray(data)).toBe(true);
-    expect(data.length).toBeGreaterThan(0);
-  });
-
-  it('should pass validation', async () => {
+  it('normalizes a response', async () => {
+    vi.spyOn(globalThis, 'fetch').mockResolvedValue(Response.json(fixture)); // a saved real response
     const data = await exampleAdapter.fetch({ limit: 5 });
     expect(exampleAdapter.validate?.(data)).toBe(true);
+    expect(data[0].currentPrice).toBe(fixture[0].price);
   });
 
-  it('should pass health check', async () => {
-    const healthy = await exampleAdapter.healthCheck?.();
-    expect(healthy).toBe(true);
+  it('fails on an upstream error, so that the chain moves on', async () => {
+    vi.spyOn(globalThis, 'fetch').mockResolvedValue(new Response('', { status: 500 }));
+    await expect(exampleAdapter.fetch({ limit: 5 })).rejects.toThrow();
   });
 });
 ```
+
+Tests must not call the real API: they run offline and in parallel. Try the live source once by hand instead.
 
 ## Step 5: Document
 
@@ -198,30 +220,9 @@ Add the new source to:
 2. `README.md` — if it's a major addition
 3. `CHANGELOG.md` — under the next version
 
-## Priority Data Sources to Add
+## Finding Candidates
 
-### Tier 1 — High Impact, Free APIs
-
-| Source | Category | Free Tier | URL |
-|--------|----------|-----------|-----|
-| **Kraken** | Market Price | 1 req/s | https://docs.kraken.com/api/ |
-| **KuCoin** | Market Price | 1800/min | https://docs.kucoin.com/ |
-| **Hyperliquid** | Funding Rate | No limit | https://hyperliquid.gitbook.io/ |
-| **1inch** | DEX | 1 req/s | https://portal.1inch.dev/ |
-| **Owlracle** | Gas Fees | 300/mo | https://owlracle.info/docs |
-| **Bitquery** | On-Chain | 10K pts/mo | https://graphql.bitquery.io/ |
-| **Mirror.xyz** | News (RSS) | Free | `https://mirror.xyz/feed/atom` |
-
-### Tier 2 — Requires API Key, But Worth It
-
-| Source | Category | Free Tier | Sign Up URL |
-|--------|----------|-----------|-------------|
-| **LunarCrush** | Social | 300/day | https://lunarcrush.com/developers |
-| **Santiment** | Social + On-Chain | Limited | https://app.santiment.net/ |
-| **Glassnode** | On-Chain | Limited | https://glassnode.com/ |
-| **Nansen** | Whale Alerts | Paid | https://www.nansen.ai/ |
-| **Arkham Intelligence** | Whale Alerts | Research | https://platform.arkhamintelligence.com/ |
-| **Token Terminal** | DeFi Metrics | Limited | https://tokenterminal.com/ |
+[docs/DATA-SOURCES-RUNBOOK.md](../../docs/DATA-SOURCES-RUNBOOK.md) lists the services in use with their keys and limits. Categories with a single adapter in the table above have no fallback, so they gain most from a second source. Check free-tier limits on the provider's own site before relying on them.
 
 ## Notes for Agent Use
 

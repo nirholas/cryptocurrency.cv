@@ -1,6 +1,6 @@
 ---
 name: add-data-sources
-description: Prompts to integrate 70+ new crypto data sources into free-crypto-news, wiring them through the ProviderChain framework with circuit breakers, anomaly detection, and consensus. Covers market data, on-chain analytics, DeFi, derivatives, social, news, Solana ecosystem, L2s, NFTs, prediction markets, RWA, MEV, and more.
+description: Prompts for extending the crypto data sources of free-crypto-news across more than 25 categories, wiring them through the ProviderChain framework with circuit breakers, anomaly detection, and consensus. Covers market data, on-chain analytics, DeFi, derivatives, social, news, Solana ecosystem, L2s, NFTs, prediction markets, RWA, MEV, and more.
 license: MIT
 metadata:
   category: data-sources
@@ -11,44 +11,17 @@ metadata:
 
 # Add Data Sources — Prompt Playbook
 
-> **Goal**: Expand free-crypto-news from 3 market-price adapters to 70+ data sources across all 15 DataCategories, plus new categories. All wired through the resilient ProviderChain framework with circuit breakers, rate limiting, consensus, and health monitoring.
+> **Goal**: broaden and maintain the data sources behind each category, all wired through the ProviderChain framework with circuit breakers, rate limiting, consensus and health monitoring.
 
-## Current State
+## Current State (December 2026)
 
-### Provider Framework (src/lib/providers/)
-- **ProviderChain** supports 4 strategies: fallback, race, consensus, broadcast
-- **Built-in protections**: circuit breakers, rate limiting, anomaly detection, stale-while-revalidate caching
-- **15 DataCategories defined** in types.ts — only `market-price` has adapters
+Most of the adapters these prompts ask for exist. The list per category is in [add-data-source](../add-data-source/SKILL.md#data-source-categories), and `src/lib/providers/registry-init.ts` shows which chains are registered. Before running a prompt:
 
-### Implemented Adapters (3 total)
-| Provider | Category | Weight |
-|----------|----------|--------|
-| CoinGecko | market-price | 0.40 |
-| CoinCap | market-price | 0.25 |
-| Binance | market-price | 0.30 |
+1. `ls src/lib/providers/adapters/{category}/` and drop the adapters that already exist from the prompt.
+2. Look for the route under `src/app/api/`. Several routes named below were never built (for example `/api/rwa`, `/api/etf/flows` and `/api/mining/hashrate`); those are the open part of the playbook.
+3. Check that the source is still alive. Some upstreams named below have closed or changed their free tier since the prompts were written.
 
-### Partially Implemented (in adapters/ but need wiring or testing)
-| Provider | Category | Status |
-|----------|----------|--------|
-| CoinMarketCap | market-price | Adapter exists, needs integration |
-| CoinPaprika | market-price | Adapter exists |
-| CryptoCompare | market-price | Adapter exists |
-| DeFiLlama TVL | tvl | Adapter exists |
-| DeFiLlama Yields | defi-yields | Adapter exists |
-| Binance Futures | funding-rate | Adapter exists |
-| Bybit | funding-rate | Adapter exists |
-| OKX | funding-rate | Adapter exists |
-
-### Client Libraries (src/lib/apis/) — NOT wired through ProviderChain
-CoinMarketCap, CryptoQuant, DeFiLlama, Glassnode, L2Beat, LunarCrush, Messari, NFT Markets (OpenSea + Reservoir), The Graph, CryptoPanic, NewsAPI
-
-### External APIs Already Referenced in Codebase (fetch calls exist)
-Binance, Bybit, OKX, Kraken, KuCoin, MEXC, Gemini, Coinbase, Bitfinex,
-dYdX, Hyperliquid, 1inch, DeFiLlama, GeckoTerminal, DEXScreener,
-Etherscan, Arbiscan, BaseScan, Polygonscan, Blockchain.info, Blockchair,
-CryptoQuant, Glassnode, Santiment, IntoTheBlock, Dune, Flipside,
-Arkham Intelligence, SimpleHash, CryptoRank, Mobula, Hashrateindex,
-Coinalyze, Circle, InsurAce, NexusMutual, DeFi Safety, DeFiYield
+To add a single source, use the shorter [add-data-source](../add-data-source/SKILL.md) skill.
 
 ## How Adapters Work
 
@@ -1219,31 +1192,3 @@ DEFIPULSE_API_KEY=                 # DeFi Pulse TVL data
 | 11 | 19 (News) + 20 (Registry) | +6 | news-aggregate (NEW) + full dashboard |
 
 **Total: ~93 provider adapters across 25+ DataCategories.**
-
-## What This Gets Us vs Competition
-
-| Feature | CoinGecko | DeFiLlama | Us (After) |
-|---------|-----------|-----------|------------|
-| Market prices | ✅ | ❌ | ✅ 9 exchanges + consensus |
-| DeFi TVL | ❌ | ✅ | ✅ 3 sources |
-| DeFi yields | ❌ | ✅ | ✅ 3 sources |
-| DEX pair data | ❌ | ✅ | ✅ DEXScreener + GeckoTerminal + Birdeye + Jupiter |
-| Derivatives aggregate | ❌ | ❌ | ✅ CoinGlass + Coinalyze |
-| On-chain metrics | ❌ | ❌ | ✅ Glassnode + CryptoQuant + Santiment + Dune |
-| Social metrics | ❌ | ❌ | ✅ LunarCrush + Santiment + Reddit |
-| News aggregation | ❌ | ❌ | ✅ 40+ RSS + CryptoPanic + NewsAPI + YouTube |
-| AI narratives | ❌ | ❌ | ✅ Hourly AI market briefs |
-| Crypto Pulse index | ❌ | ❌ | ✅ Proprietary composite |
-| Prediction markets | ❌ | ❌ | ✅ Polymarket + Kalshi |
-| NFT multi-chain | ✅ partial | ❌ | ✅ OpenSea + Reservoir + SimpleHash + Magic Eden |
-| BTC ETF flows | ❌ | ❌ | ✅ Multiple sources |
-| Token unlocks | ❌ | ✅ partial | ✅ Dedicated tracking |
-| RWA tracking | ❌ | ✅ partial | ✅ Full RWA dashboard |
-| L2 analytics | ❌ | ❌ | ✅ L2Beat + explorers |
-| MEV tracking | ❌ | ❌ | ✅ Flashbots + EigenPhi |
-| Governance | ❌ | ❌ | ✅ Tally + Snapshot |
-| Free API | ❌ ($130/mo Pro) | ✅ | ✅ Free + paid tiers |
-| Real-time WS | ❌ | ❌ | ✅ Multi-channel |
-| MCP server | ❌ | ❌ | ✅ Claude/ChatGPT ready |
-| Circuit breakers | N/A | N/A | ✅ Automatic failover |
-| Consensus fusion | N/A | N/A | ✅ Multi-source verification |

@@ -1,6 +1,6 @@
 ---
 name: traffic-surge-runbook
-description: Emergency runbook for handling sudden traffic surges (viral events, market crashes, exchange collapses). Provides step-by-step actions to keep the platform stable under 10-100x normal load. Use during or before anticipated high-traffic events.
+description: Runbook for sudden traffic surges on cryptocurrency.cv (viral events, market crashes, exchange collapses). Gives ordered steps to find the bottleneck and keep the site answering on its Oracle Cloud server. Use during a surge or before an expected high-traffic event.
 license: MIT
 metadata:
   category: operations
@@ -11,189 +11,63 @@ metadata:
 
 # Traffic Surge Runbook
 
-## When to use this skill
+The site runs on one server: Caddy (TLS), then nginx (shared cache), then app replicas, then Valkey. [deploy/oracle/README.md](../../deploy/oracle/README.md) describes it and is the source for the commands below. Run them on the server.
 
-Use when:
-- Traffic spikes 5x+ above normal (viral post, market crash, hack)
-- Anticipating a major event (ETF decision, halving, exchange listing)
-- API response times degrading (p99 > 1s)
-- WebSocket connections approaching limit
-- Redis/cache memory approaching capacity
-- Upstream providers being rate-limited
+Deploying, restarting and changing limits affect every visitor. Get the owner's approval before each of them.
 
-## Severity Levels
-
-| Level | Trigger | Response Time |
-|-------|---------|---------------|
-| **S1 Critical** | Site down, all APIs 500 | Immediate |
-| **S2 Major** | p99 > 2s, 10%+ error rate | 15 min |
-| **S3 Minor** | p99 > 1s, 5%+ error rate | 1 hour |
-| **S4 Warning** | Traffic 3x normal, cache hit < 80% | 4 hours |
-
-## Immediate Actions (first 5 minutes)
-
-### 1. Increase Cache TTLs
-
-The single most impactful action. Every cache hit saves an upstream request.
+## 1. Look before changing anything
 
 ```bash
-# Emergency cache TTL overrides (set via environment)
-CACHE_TTL_NEWS=300       # 2min → 5min
-CACHE_TTL_PRICES=60      # 30s → 60s
-CACHE_TTL_AI=600         # 5min → 10min
-CACHE_TTL_STATIC=7200    # 1hr → 2hr
+sudo docker ps                                   # are all replicas up?
+sudo docker stats --no-stream                    # CPU and memory of each container
+sudo docker logs --tail 200 edge                 # requests with status and cache result
+sudo docker logs --tail 100 app-blue-1           # or app-green-1: app errors
+journalctl -u 'ccv-*' -n 50                      # crons and the watchdog
+curl -s https://cryptocurrency.cv/api/health     # feeds, market data, uptime
 ```
 
-Or if no env-based override, update the stale-while-revalidate window to serve stale for longer.
+| What you see | Likely cause | Go to |
+|--------------|--------------|-------|
+| Many cache misses for one path | A page or parameter that is not cached | 2 |
+| One address or user agent dominates | A scraper | 3 |
+| CPU of all replicas near 100% | Real load on uncached routes | 4 |
+| 429 or 5xx from providers in the app logs | An upstream is overloaded | 5 |
+| AI routes slow or 503 | AI quota used up | 6 |
 
-### 2. Enable Aggressive Rate Limiting
+## 2. Let the cache do the work
 
-Temporarily lower rate limits to protect the system:
+nginx follows the `Cache-Control` header of each response, sends one request per expired entry to the app, and serves a stale copy for up to a day when the app fails. The best fix for a hot route is a longer `s-maxage` in that route's response.
 
-```
-anonymous:    30 req/min  (was 60)
-free:        100 req/min  (was 200)
-pro:         500 req/min  (was 1,000)
-```
+Shared data in Valkey uses the `CACHE_TTL` presets in `src/lib/distributed-cache.ts`. They are constants: no environment variable changes them, so a change needs a deploy.
 
-### 3. Scale Horizontally
+Do not empty the nginx cache during a surge. Every request would reach the app at once.
 
-```bash
-# Docker: add replicas
-docker compose -f docker-compose.scale.yml up -d --scale app=8
+## 3. Rate limits
 
-# Vercel: scales automatically (but check function limits)
-# Railway: increase instance count via dashboard
-```
+`src/middleware/config.ts` holds the limits: 120 requests an hour per address on the free-tier routes, 20 (10 for browsers) on the others. Requests answered by nginx do not count. An address that keeps hitting 429 is blocked for an hour. Changing a limit needs a deploy.
 
-### 4. Disable Non-Essential Endpoints
+## 4. More capacity
 
-Temporarily return 503 for expensive endpoints:
+- `REPLICAS` and `HEAP_MB` set the number and size of the app containers (one per CPU less one by default). More replicas than CPUs do not help.
+- A larger or second server: see "Replacing the server" in the deploy guide. The reserved IP address moves with it, so DNS stays as it is.
 
-```
-/api/ai/*          → 503 (AI analysis is expensive)
-/api/podcast/*     → 503 (TTS generation)
-/api/commentary/*  → 503 (streaming AI)
-/api/translate/*   → 503 (Gemini API calls)
-/api/vector-search → 503 (embedding computation)
-```
+## 5. Upstream providers
 
-Keep running:
-```
-/api/news          → Essential (core product)
-/api/prices        → Essential (most popular)
-/api/rss           → Essential (feed readers, low cost)
-/api/breaking      → Essential (core product)
-/api/health        → Essential (monitoring)
-```
+Market data goes through provider chains with circuit breakers (`src/lib/providers/`). When one provider fails the next is used, and stale data is served when all fail. Leave the breakers to recover. Do not restart the app to reset them: it also empties the in-memory caches.
 
-### 5. Check Provider Health
+## 6. AI routes
 
-```typescript
-// Via API: GET /api/health
-// Or in code:
-import { registry } from '@/lib/providers/registry';
-console.log(registry.report());
-```
+They are the slowest and use a daily quota. With no provider left, sentiment falls back to a keyword reading and the other AI routes answer 503. The news, price and feed routes do not depend on them.
 
-If providers are failing:
-- Check if upstream APIs are also experiencing high load
-- If CoinGecko is down → system falls back to CoinCap → Binance
-- If all market price providers fail → serve stale cache
+## 7. Afterwards
 
-## Medium-Term Actions (30 min – 2 hours)
+1. Undo temporary changes.
+2. Run `deploy/oracle/verify.sh` against the site.
+3. Write down the peak request rate, the slowest routes, the share of cache hits, which providers failed and how long it lasted.
+4. Give each route that missed the cache a proper `Cache-Control` header.
 
-### 6. Enable CDN Edge Caching
+## Before an expected event
 
-Add cache headers to responses if not already present:
-
-```typescript
-// In API route:
-return new Response(json, {
-  headers: {
-    'Cache-Control': 'public, s-maxage=120, stale-while-revalidate=300',
-    'CDN-Cache-Control': 'max-age=120',
-    'Vercel-CDN-Cache-Control': 'max-age=120',
-  },
-});
-```
-
-### 7. WebSocket Shedding
-
-If WebSocket connections are maxed:
-- Increase heartbeat interval: 30s → 60s
-- Reduce broadcast frequency: every 5s → every 15s
-- Disconnect idle connections (no subscription, no recent messages)
-- Reject new connections with 503 + Retry-After header
-
-### 8. Database Connection Pool
-
-```bash
-# If using Neon PostgreSQL:
-# Increase connection pool via dashboard
-# Enable connection pooler (PgBouncer)
-
-# If Redis is under pressure:
-# Increase maxmemory
-# Switch eviction to allkeys-lru
-# Increase maxclients
-```
-
-### 9. RSS Polling Throttle
-
-Reduce RSS polling frequency during surges:
-- Tier 1 sources (CoinDesk, Decrypt): keep 1min polling
-- Tier 2 sources: reduce to 5min polling
-- Tier 3 sources: reduce to 15min polling
-- Disabled sources: skip entirely
-
-## Recovery Actions (post-surge)
-
-### 10. Restore Normal Configuration
-
-After traffic returns to normal (< 2x baseline):
-
-1. Restore original cache TTLs
-2. Restore original rate limits
-3. Re-enable disabled endpoints
-4. Restore RSS polling frequency
-5. Verify all provider chains are healthy
-6. Check for any data gaps during the surge
-
-### 11. Post-Incident Review
-
-Collect:
-- Peak request rate (req/s)
-- Peak concurrent WebSocket connections
-- Max error rate
-- Cache hit rate during surge
-- Which providers failed
-- Which endpoints were slowest
-- Total duration of degraded service
-
-Then:
-- File an incident report
-- Identify permanent fixes
-- Update capacity planning targets
-- Add monitoring for any blind spots discovered
-
-## Monitoring Dashboards
-
-| Metric | Tool | Alert Threshold |
-|--------|------|-----------------|
-| Request rate | Vercel Analytics | > 3x normal |
-| Error rate | Sentry | > 1% |
-| p99 latency | Vercel Speed Insights | > 500ms |
-| Cache hit rate | Redis metrics | < 80% |
-| WS connections | Custom metric | > 80% capacity |
-| RSS polling success | Pino logs | < 90% |
-| Provider health | registry.report() | Any "critical" |
-
-## Notes for Agent Use
-
-- This runbook should be run proactively before known events
-- The most impactful single action is increasing cache TTLs
-- Horizontal scaling is fast with docker-compose.scale.yml
-- AI endpoints are the most expensive — disable first
-- RSS and news endpoints are cheap — keep running
-- Always verify recovery with a health check sweep
+- Check the cache headers of the pages that will be shared.
+- Build ahead with `BUILD_ONLY=1`, and avoid deploying during the event.
+- Make sure the outside monitor in the deploy guide (`WATCHDOG_PING_URL`) is set up.

@@ -214,7 +214,7 @@ function BreakdownCard({
               <span className="text-text-secondary">{labels[key] || key}</span>
               <span className="font-medium tabular-nums">
                 {value}/100{' '}
-                <span className="text-text-secondary text-xs">({Math.round(weight * 100)}%)</span>
+                <span className="text-text-secondary text-xs">({weight}%)</span>
               </span>
             </div>
             <div className="bg-border h-2 overflow-hidden rounded-full">
@@ -237,6 +237,7 @@ function BreakdownCard({
             </div>
           </div>
         ))}
+        {note && <p className="text-text-secondary text-xs">{note}</p>}
       </CardContent>
     </Card>
   );

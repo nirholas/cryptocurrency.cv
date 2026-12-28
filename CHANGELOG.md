@@ -7,6 +7,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### MCP servers, plugin and skills (4.2.0)
+- **Tools no longer claim to cost money** - 33 hosted tools told models that anonymous callers get a payment request. They are free within the rate limits, and the label kept agents from using them.
+- **Arguments that did nothing are gone, and wrong ones work** - every tool argument now reaches a parameter its endpoint reads. The archive's `bullish` and `bearish` filters return articles, and slow tools wait 25 seconds instead of failing at 10.
+- **A key can be sent to the hosted endpoint** as `X-API-Key`, for higher limits.
+- **The Claude Code plugin ships the five API skills** (briefing, coin research, sentiment, historical trends, rug-pull check), rewritten against the real endpoints. Before, it had one general skill.
+- **Documents for agents match the API** - `llms.txt`, `llms-full.txt`, `agent.json`, SKILLS.md, AGENTS.md, the skills and the integration guides named endpoints, methods and parameters that do not exist. They are corrected, and a test now checks each against the route code. `npm run agents:sync` rewrites the generated parts.
+- **The checked files are the served files** - `/.well-known/agent.json`, `/.well-known/ai-plugin.json` and `/api/llms-full.txt` answered with older generated text saying that every endpoint needs payment.
+
+### Fear & Greed, whale alerts and digest
+- **`/api/fear-greed` and `/api/v1/fear-greed` report real changes** - the free route computed the trend from only the days asked for, and the paid one always reported a 7-day change of 0. Both read 31 days now. A change or average that cannot be known is `null`. The breakdown says that it is this site's estimate.
+- **`/api/backtest` runs a real backtest** - it returned made-up win rates, returns and random trades. It now applies a Fear & Greed rule to the daily prices of the last year and compares it with buying and holding. The invented strategies are gone.
+- **`/api/whale-alerts` reads transfers on the chain** without an API key, and takes `symbol`. `/api/whales` takes `coin`.
+- **`/api/digest` answers from the headlines** when no AI provider is available, instead of `503`.
+- **The mobile app's market, chart, sentiment and coin screens load** - they called endpoints that do not exist or expected other field names.
+
 ### Hosted MCP server (`/api/mcp` 4.1.0)
 - **69 tools (was 47) and 3 prompts** - the hosted endpoint has the tools and prompts of the local package, and accepts its tool names, its argument names and camelCase forms.
 - **Results are always valid JSON** - long ones were cut mid-document. They are now shortened by whole items and marked `_truncated`, `_originalItems` and `_returnedItems`.

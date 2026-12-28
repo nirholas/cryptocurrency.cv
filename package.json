@@ -44,6 +44,7 @@
     "quality-gate:full": "./scripts/quality-gate.sh --continue",
     "hooks:install": "./scripts/install-pre-push-hook.sh",
     "hooks:remove": "./scripts/install-pre-push-hook.sh --remove",
+    "agents:sync": "UPDATE_AGENT_DOCS=1 vitest run src/__tests__/agent-docs.test.ts",
     "contributors:generate": "node scripts/generate-contributors.mjs",
     "contributors:check": "node scripts/generate-contributors.mjs --check",
     "pwa:icons": "node scripts/generate-pwa-icons.js",

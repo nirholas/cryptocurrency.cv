@@ -8,8 +8,8 @@
 This document is the complete inline reference intended for AI assistants and LLMs.
 It contains full API documentation, usage examples, response schemas, and integration guides.
 
-**Note:** https://cryptocurrency.cv/llms-full.txt serves this document followed by live data:
-archive totals and the most recent archived articles.
+**Note:** The full, machine-readable endpoint list is the OpenAPI document at
+https://cryptocurrency.cv/openapi.json
 
 ---
 
@@ -37,8 +37,10 @@ CryptoSlate, Messari, Delphi Digital, Bankless, Unchained, Pomp Letters, and oth
 ### GET /api/news
 Returns latest cryptocurrency news from all sources.
 
-Params: `limit` (1-100, default 20), `source` (e.g. `coindesk`), `page`,
-`category` (one of the values listed in `availableCategories` in the response, for example general, bitcoin, defi, ethereum, nft, etf, institutional, solana, layer2), `lang`
+Params: `limit` (1-100, default 10; without a key at most 3 articles come back), `page`, `per_page`,
+`source` (a key from `/api/sources`), `sources=homepage` (leading outlets only), `from` and `to` (ISO dates), `sort=impact` (highest impact first),
+`quality` (all, high, premium), `contentType` (news, opinion, analysis, press-release), `lang`,
+`category` (general, bitcoin, defi, ethereum, nft, research, institutional, etf, derivatives, onchain, macro, quant, journalism, asia, tradfi, mainstream, mining, gaming, altl1, stablecoin, geopolitical, security, developer, layer2, solana, trading).
 
 Example: `GET /api/news?limit=5&source=coindesk&category=bitcoin`
 
@@ -46,7 +48,6 @@ Response:
 ```json
 {
   "articles": [{
-    "id": "coindesk-1234",
     "title": "Bitcoin Hits New ATH",
     "link": "https://coindesk.com/...",
     "description": "Bitcoin surged past...",
@@ -55,8 +56,9 @@ Response:
     "sourceKey": "coindesk",
     "category": "bitcoin",
     "timeAgo": "2h ago",
-    "sentiment": "bullish",
-    "tags": ["bitcoin", "price", "ath"]
+    "author": "Jane Doe",
+    "contentType": "news",
+    "credibility": 0.95
   }],
   "totalCount": 1,
   "fetchedAt": "2026-02-21T12:00:00Z",
@@ -65,39 +67,47 @@ Response:
 ```
 
 ### GET /api/search
-Full-text search across all aggregated news.
-Params: `q` (required), `limit`, `from` (ISO date), `to` (ISO date), `source`
+Search recent headlines and descriptions. Params: `q` (required), `limit` (1-100, default 10), `type` (news|coins|all), `lang`,
+`semantic=true` (rank by meaning). There is no date or source filter: use `/api/archive` for past dates.
 Example: `GET /api/search?q=ethereum+ETF&limit=5`
 
-### GET /api/search/semantic
-Semantic (vector) search over news archive. Params: `q`, `limit`
+### POST /api/search/semantic
+Ranks articles you send by meaning. JSON body: `query` (required), `articles` (required array of articles), `topK` (default 10).
+To search this site's news by meaning use `GET /api/search?q=...&semantic=true`.
 
 ### GET /api/bitcoin
-Bitcoin-specific news. Params: `limit`, `page`
+Bitcoin-specific news.
+Params: `limit` (default 10), `lang`
 
 ### GET /api/defi
-DeFi news: yield farming, DEXs, lending protocols, hacks. Params: `limit`, `page`
+DeFi news: yield farming, DEXs, lending protocols, hacks.
+Params: `limit` (default 10), `lang`
 
 ### GET /api/breaking
-Articles from the last 2 hours. Params: `limit` (default 5)
+Articles from the last 2 hours.
+Params: `limit` (1-50, default 10), `priority` (high|critical), `lang`
 
 ### GET /api/trending
 Trending keywords and topics across all sources.
+Params: `limit`, `hours`
 
 ### GET /api/sources
 All 300+ news sources with status, RSS URL, language. Returns `sources[]`, `totalActive`.
+Params: `category`, `status`, `tier`, `search`, `page`, `limit`
 
 ### GET /api/news/categories
 List of available news categories with article counts.
 
 ### GET /api/news/international
 International / non-English news feed.
+Params: `language`, `region`, `translate=true`, `limit`
 
 ### GET /api/narratives
 Currently trending market narratives.
+Params: `limit`, `emerging=true`
 
 ### GET /api/tags
-Tag-based news browsing. Params: `tag`
+List of tags with article counts. Params: `category`, `sort`, `slug`
 
 ### GET /api/tags/[slug]
 News articles for a specific tag.
@@ -122,25 +132,29 @@ Natural language Q&A about crypto news. Params: `q` (required)
 Example: `GET /api/ask?q=What+happened+to+Bitcoin+this+week`
 
 ### GET /api/ai/research
-Deep multi-source research on a topic. Params: `q` (required)
+Deep multi-source research on a topic. Params: `topic` (required), `mode`, `compare`, `contrarian`
+Example: `GET /api/ai/research?topic=DeFi+TVL+trends`
 
 ### GET /api/ai/narratives
 Emerging market narratives detected from news patterns.
 
 ### GET /api/ai/brief
 AI-generated short briefing / digest of recent news.
+Params: `date` (YYYY-MM-DD), `format`
 
-### GET /api/ai/debate
-Bull vs bear debate format for a given topic or asset.
+### POST /api/ai/debate
+Bull and bear case for a topic. JSON body: `topic` (string) or `article` (`{title, content}`). GET returns usage.
 
-### GET /api/ai/counter
-Counter-argument generation for a given claim or headline.
+### POST /api/ai/counter
+Counter-arguments to a claim. JSON body: `claim` (required), `context`. GET returns usage.
 
 ### GET /api/ai/digest
 Daily AI digest summary.
+Params: `topic`, `coins`, `limit`
 
 ### GET /api/ai/flash-briefing
 Short AI flash briefing (smart speaker / widget compatible).
+Params: `stories`
 
 ### GET /api/ai/correlation
 AI correlation analysis between tokens/narratives.
@@ -148,89 +162,95 @@ AI correlation analysis between tokens/narratives.
 ### GET /api/ai/cross-lingual
 Cross-lingual news comparison for a topic.
 
-### GET /api/ai/entities
-Named-entity extraction from news.
+### GET, POST /api/ai/entities
+Named entities in a text. GET params: `text` (required), `types`. POST takes the same fields as JSON.
 
 ### GET /api/ai/explain
 Plain-English explanation of a crypto concept or headline.
+Params: `topic` (required), `includePrice=true`
 
-### GET /api/ai/social
-AI summary of social sentiment for an asset.
+### POST /api/ai/social
+Turns an article into a thread and a LinkedIn post. JSON body: `url`, or `title` and `content`. GET returns usage.
 
-### GET /api/ai/synthesize
-Synthesise multiple articles into a unified narrative.
+### GET, POST /api/ai/synthesize
+Groups articles about the same story into one account. GET params: `limit`, `threshold`. POST body: `articles` (array).
 
-### GET /api/ai/oracle
-AI predictions as a news-backed oracle.
+### GET, POST /api/ai/oracle
+Answers a question from current news. GET params: `q` (required). POST body: `query` (required), `history`.
 
-### GET /api/ai/portfolio-news
-News filtered and summarised for a given portfolio of assets.
+### POST /api/ai/portfolio-news
+News scored against your holdings. JSON body: `holdings` (`[{symbol, name, allocation}]`). GET answers for a demo portfolio.
 
-### GET /api/ai/relationships
-Token/entity relationship graph derived from news.
+### POST /api/ai/relationships
+Relationships between the entities in a text. JSON body: `text` (required).
 
-### GET /api/ai/source-quality
-AI credibility scoring for news sources.
+### GET, POST /api/ai/source-quality
+Credibility of sources. GET params: `source`, `category`, `clickbait`. POST body: `title`, `source` (required), `description`, `content`.
 
-### GET /api/ai/blog-generator
-AI-powered crypto blog post generator.
+### POST /api/ai/blog-generator
+Drafts blog posts from the past week of news. Params: `topics`, `days`. GET returns usage.
 
-### GET /api/ai/summarize
-Standalone article summarisation endpoint.
+### GET, POST /api/ai/summarize
+Summary of a text or URL. GET params: `text` or `url`, `type`. POST takes the same fields as JSON.
 
-### GET /api/ai/summarize/stream
-Streaming article summarisation (SSE).
+### POST /api/ai/summarize/stream
+Streaming summary (SSE). JSON body: `text` (required), `type`.
 
 ### GET /api/ai-anchor
 Read-aloud news script (POST with action "preview"). No video generation.
 
 ### GET /api/summarize
-Summarise any URL or article text.
+Summaries of the latest articles. Params: `limit`, `source`, `style`
 
-### GET /api/classify
-Classify news articles by category and topic.
+### POST /api/classify
+Classifies an event by type. JSON body: `title` and `content` (both required). GET returns usage.
 
 ### GET /api/factcheck
-AI fact-checking of crypto news claims. Params: `claim` or article body.
+Fact-checks claims found in the latest headlines. Params: `limit`, `type`, `confidence`
 
-### GET /api/claims
-Claim extraction from news articles.
+### POST /api/claims
+Extracts the claims an article makes. JSON body: `title` and `content` (both required). GET returns usage.
 
 ### GET /api/entities
 Entity extraction across recent news.
+Params: `type`, `min_mentions`, `limit`
 
 ### GET /api/relationships
 Entity relationship graph from news.
+Params: `action`, `actor_type`, `sentiment`, `limit`
 
 ### GET /api/clickbait
 Clickbait detection for news headlines.
+Params: `limit`, `threshold`
 
-### GET /api/detect/ai-content
-AI-generated content detection for news articles.
+### POST /api/detect/ai-content
+Estimates whether a text is AI-written. JSON body: `text` or `texts` (array), `quick`. GET returns usage.
 
 ### GET /api/citations
 Citation and source verification for claims.
 
 ### GET /api/compare
 Compare two assets or topics by news coverage and sentiment.
+Params: `coins` (comma-separated)
 
 ### GET /api/coverage-gap
 Detect under-covered stories in the crypto news cycle.
+Params: `action`, `period`, `severity`, `topic`
 
-### GET /api/translate
-Translate news articles. Params: `text`, `to` (language code)
+### POST /api/translate
+Translates text. JSON body: `text` or `texts` (array), `targetLocale` (for example `es`), `context`. GET lists the languages.
 
-### GET /api/i18n/translate
-Bulk translation for internationalisation.
+### GET, POST /api/i18n/translate
+Translates interface text. GET params: `text`, `from`, `to`, `locale`. POST takes the same fields as JSON.
 
 ### GET /api/extract
-Extract structured data from article content.
+Reads the text and metadata of an article. Params: `url` (required)
 
-### GET /api/news/extract
-Extract news metadata from a URL.
+### POST /api/news/extract
+Reads the metadata of an article. JSON body: `url` (required).
 
 ### GET /api/analyze
-General analysis endpoint (multi-mode).
+Latest news with topic and sentiment labels. Params: `limit`, `topic`, `sentiment`
 
 ---
 
@@ -249,23 +269,25 @@ Prediction market data aggregation.
 
 ## RAG (Retrieval-Augmented Generation)
 
-### GET /api/rag
-Top-level RAG endpoint - status and capabilities.
+### GET, POST /api/rag
+Answers a question from the news archive, as `POST /api/rag/ask`. GET reports status and capabilities.
 
-### GET /api/rag/ask
-RAG-powered natural language Q&A. Params: `q`
+### POST /api/rag/ask
+Answers a question with cited archive articles. JSON body: `query` (required), `options` (`limit`, `similarityThreshold`, `conversationId`).
+Example: `curl -X POST https://cryptocurrency.cv/api/rag/ask -H "Content-Type: application/json" -d '{"query":"Why did BTC drop?"}'`
 
-### GET /api/rag/search
-Semantic search over archived articles. Params: `q`, `limit`
+### POST /api/rag/search
+Search over archived articles by meaning. JSON body: `query` (required), `topK` (default 10), `similarityThreshold`, `dateRange` (`{startDate, endDate}`), `currencies`.
 
-### GET /api/rag/stream
-Streaming RAG response (SSE). Params: `q`
+### POST /api/rag/stream
+Streaming answer (SSE). JSON body: `query` (required), `conversationId`, `options`.
 
 ### GET /api/rag/summary/[crypto]
 AI summary for a specific cryptocurrency using RAG over recent news.
+Params: `days`
 
-### GET /api/rag/timeline
-Chronological RAG timeline for a topic or asset.
+### POST /api/rag/timeline
+Timeline of a topic or asset. JSON body: `topic` (required), `startDate`, `endDate`, `granularity` (day|week|month), `maxEvents`.
 
 ### GET /api/rag/stats
 RAG index statistics (article count, last update, coverage).
@@ -275,18 +297,19 @@ RAG quality metrics (recall, precision).
 
 ### GET /api/rag/similar/[id]
 Articles similar to a given article ID.
+Params: `topK`
 
-### GET /api/rag/batch
-Batch RAG processing for multiple queries.
+### POST /api/rag/batch
+Several questions in one request. JSON body: `queries` (array of 1-10 questions).
 
-### GET /api/rag/eval
-RAG evaluation against a test set.
+### GET, POST /api/rag/eval
+GET describes the evaluation; POST runs one.
 
-### GET /api/rag/feedback
-Submit feedback on RAG answers.
+### GET, POST /api/rag/feedback
+POST records feedback on an answer (`queryId` required); GET returns statistics.
 
-### GET /api/rag/personalization
-Personalised RAG based on user preferences.
+### GET, POST, DELETE /api/rag/personalization
+Preferences for answers. GET and DELETE take `userId`; POST updates them.
 
 ---
 
@@ -294,21 +317,26 @@ Personalised RAG based on user preferences.
 
 ### GET /api/market/coins
 Full coin list with prices, market caps, 24h changes.
+Params: `limit` (1-250, default 100), `type` (top|list)
 
 ### GET /api/market/history/[coinId]
 Historical OHLCV for a coin. Params: `days`, `interval`
 
 ### GET /api/market/ohlc/[coinId]
 OHLC candle data for a coin.
+Params: `days`
 
 ### GET /api/market/snapshot/[coinId]
-Full market snapshot for a single coin.
+Market data for a coin on a past date.
+Params: `date` (required)
 
 ### GET /api/market/tickers/[coinId]
 Exchange tickers for a coin.
+Params: `page`
 
 ### GET /api/market/exchanges
 Exchange list with volume and trust score.
+Params: `page`, `per_page`
 
 ### GET /api/market/exchanges/[id]
 Single exchange details.
@@ -321,40 +349,45 @@ Derivatives market data.
 
 ### GET /api/market/orderbook
 Aggregated order book data.
+Params: `symbol`, `exchanges`, `depth`
 
 ### GET /api/market/categories
 Market categories (Layer 1, DeFi, NFT, etc.) with metrics.
 
 ### GET /api/market/categories/[id]
 Coins in a specific market category.
+Params: `page`, `per_page`
 
 ### GET /api/market/compare
 Side-by-side comparison of multiple coins.
+Params: `ids` or `coins` (comma-separated)
 
 ### GET /api/market/social/[coinId]
 Social stats for a coin (Twitter followers, Reddit subscribers, etc.)
 
 ### GET /api/market/search
 Search coins by name/symbol.
+Params: `q` (required)
 
 ### GET /api/sentiment
-AI-powered sentiment aggregated from news.
-Params: `asset` (BTC|ETH|SOL|...), `period` (1h|24h|7d|30d)
+Sentiment of recent news, per article and for the market. Params: `asset` (ticker such as BTC), `limit` (headlines to read). There is no time window parameter.
 
 Response:
 ```json
 {
-  "overall": "bullish",
-  "score": 0.72,
-  "breakdown": { "bullish": 65, "neutral": 20, "bearish": 15 },
-  "assets": {
-    "BTC": { "sentiment": "bullish", "score": 0.81, "articleCount": 142 }
-  }
+  "articles": [{ "title": "...", "link": "...", "source": "CoinDesk", "sentiment": "bullish",
+    "confidence": 60, "reasoning": "...", "impactLevel": "high", "affectedAssets": ["BTC"] }],
+  "market": { "overall": "neutral", "score": 4, "confidence": 40, "summary": "...", "keyDrivers": [] },
+  "distribution": { "very_bullish": 0, "bullish": 1, "neutral": 7, "bearish": 1, "very_bearish": 0 },
+  "highImpactNews": [],
+  "meta": { "articlesAnalyzed": 20, "asset": "BTC", "analyzedAt": "2026-12-28T06:00:00Z", "method": "keyword" }
 }
 ```
+`meta.method` is `keyword` when the reading comes from headline wording rather than an AI model.
 
 ### GET /api/fear-greed
-Crypto Fear & Greed index. Returns `value`, `classification`, `timestamp`.
+Crypto Fear & Greed index. Params: `days` of history (1-365, default 30).
+Returns `current` (`value`, `valueClassification`, `timestamp`), `historical[]`, `trend` (7 and 30 day change and average) and `breakdown`.
 
 ### GET /api/global
 Global market stats: total market cap, BTC dominance, active coins.
@@ -364,36 +397,45 @@ Cryptocurrency exchange rates.
 
 ### GET /api/ohlc
 OHLC data (generic endpoint).
+Params: `coin` (or `coinId`), `days`
 
 ### GET /api/prices
-Current prices for requested assets. Params: `coins`
+Current prices for requested assets.
+Params: `coins` (comma-separated ids, for example `bitcoin,ethereum`; without a key at most 3)
 
 ### GET /api/gas
 Current gas prices (Ethereum, other chains).
 
 ### GET /api/funding
 Futures funding rates.
+Params: `symbol`, `exchange`, `minSpread`, `limit`
 
 ### GET /api/yields
 DeFi yield rates.
+Params: `chain`, `limit`
 
 ### GET /api/derivatives
 Crypto derivatives overview.
 
 ### GET /api/flows
 On-chain fund flows.
+Params: `coin`
 
 ### GET /api/unlocks
 Token unlock schedule and upcoming unlocks.
+Params: `project`, `days`, `limit`
 
 ### GET /api/arbitrage
 Cross-exchange arbitrage opportunities.
+Params: `symbol`, `exchange`, `minSpread`, `minProfit`, `limit`
 
 ### GET /api/orderbook
 Aggregated order book.
+Params: `symbol`, `exchanges`, `depth`, `market`, `view`
 
 ### GET /api/backtest
 Fear & Greed strategy backtest on real price history. Strategies without historical signal data answer 422.
+`action=strategies` lists them; `action=performance` gives the results over the last year.
 
 ---
 
@@ -401,9 +443,11 @@ Fear & Greed strategy backtest on real price history. Strategies without histori
 
 ### GET /api/social
 Social mentions aggregation.
+Params: `platform`, `symbols`, `view`, `limit`
 
 ### GET /api/social/x/sentiment
 X (Twitter) sentiment for crypto assets.
+Params: `list`, `tweets`
 
 ### GET /api/social/x/lists
 Curated X lists for crypto topics.
@@ -413,30 +457,38 @@ Trending narratives across social platforms.
 
 ### GET /api/social/influencer-score
 Influencer credibility scoring.
+Params: `handle`, `platform`, `min_score`
 
 ### GET /api/social/monitor
 Real-time social monitoring.
+Params: `platform`, `channel`, `coin`, `since`, `limit`
 
 ### GET /api/social/discord
 Discord community sentiment.
+Params: `channel_id` or `guild_id` (required), `ticker`, `keyword`, `limit`
 
 ### GET /api/influencers
 Top news and social influencers for crypto.
+Params: `platform`, `ticker`, `sortBy`, `minCalls`, `limit`
 
 ### GET /api/onchain/events
 On-chain events correlated with news.
+Params: `chain`, `type`, `min_value`, `limit`
 
 ### GET /api/onchain/correlate
 Correlation between on-chain metrics and news sentiment.
 
 ### GET /api/whale-alerts
 On-chain large-transaction news and alerts.
+Params: `symbol`, `blockchain`, `minValue` (USD), `limit`
 
 ### GET /api/whale-alerts/context
 AI-generated context for whale transactions.
+Params: `coin`, `amount`, `amountUsd`, `type` (all required), `from`, `to`
 
 ### GET /api/whales
 Whale wallet activity aggregation.
+Params: `coin`, `min_usd`, `limit`
 
 ### GET /api/liquidations
 Liquidation data: long/short liquidations by exchange and asset.
@@ -450,12 +502,13 @@ Nostr protocol integration: crypto news as Nostr events.
 
 ### GET /api/signals
 Trading signals derived from news sentiment and on-chain data.
+Params: `ticker`, `min_confidence`, `limit` (headlines read)
 
 ### GET /api/signals/narrative
 Narrative-based trading signals.
 
-### GET /api/oracle
-News-backed on-chain oracle data.
+### POST /api/oracle
+Answers a question from news and market data. JSON body: `query` (required), `sessionId`, `options`. GET returns status.
 
 ### GET /api/oracle/chainlink
 Chainlink-compatible oracle news feed.
@@ -466,24 +519,29 @@ Chainlink-compatible oracle news feed.
 
 ### GET /api/analytics/anomalies
 Anomaly detection in news volume and sentiment.
+Params: `hours`, `severity`
 
 ### GET /api/analytics/causality
 Granger causality between news events and price.
 
 ### GET /api/analytics/credibility
 Source credibility scoring at scale.
+Params: `source`, `sortBy`
 
 ### GET /api/analytics/forensics
 News forensics: manipulation detection, astroturfing signals.
 
 ### GET /api/analytics/headlines
 Headline analysis and pattern detection.
+Params: `hours`, `changesOnly`
 
 ### GET /api/analytics/influencers
 Top news influencers by topic.
+Params: `platform`, `category`, `sort`, `min_credibility`, `limit`
 
 ### GET /api/analytics/news-onchain
 Cross-correlation of news events with on-chain activity.
+Params: `hours`
 
 ### GET /api/analytics/gaps
 Gap analysis in news coverage.
@@ -496,19 +554,20 @@ API usage analytics.
 ## Portfolio
 
 ### GET /api/portfolio
-Portfolio news feed. Params: `coins` (comma-separated tickers)
+Portfolio news feed.
+Params: `coins` (required, comma-separated), `limit`, `prices`
 
-### GET /api/portfolio/holding
-Holdings-weighted news feed.
+### POST, PATCH, DELETE /api/portfolio/holding
+Adds, changes or removes a holding. JSON body: `portfolioId`, `coinId`, `symbol`, `name`, `amount`, `averageBuyPrice`.
 
-### GET /api/portfolio/performance
-Portfolio performance vs. news sentiment.
+### POST /api/portfolio/performance
+Performance of a set of holdings. JSON body: `holdings` (required array), `timeframe` (default `30d`).
 
 ### GET /api/portfolio/tax
 Tax-relevant news and events for a portfolio.
 
-### GET /api/portfolio/tax-report
-Generate a tax report.
+### POST /api/portfolio/tax-report
+Gains and losses from your transactions. JSON body: `transactions` (required array), `year`, `method` (default `fifo`).
 
 ---
 
@@ -516,20 +575,27 @@ Generate a tax report.
 
 ### GET /api/trading/arbitrage
 Cross-exchange arbitrage opportunities.
+Params: `symbol`, `exchange`, `type`, `minSpread`, `minProfit`, `sortBy`, `limit`
 
 ### GET /api/trading/options
 Options market data.
+Params: `underlying`, `expiry`, `view`, `minPremium`, `limit`
 
 ### GET /api/trading/orderbook
 Order book data.
+Params: `symbol` (required), `exchanges`, `depth`, `market`, `view`
 
 ---
 
 ## Archive & Historical
 
+**Archived articles:** 662,047, from September 2017 onward. Every response states the dates it covers in `archiveRange`.
+
 ### GET /api/archive
-Historical news by date. Params: `date` (YYYY-MM-DD), `year`, `month`
-Archive covers 2010-present with full metadata and market context.
+Historical news. Params: `start_date` and `end_date` (YYYY-MM-DD), `ticker`, `q`, `source`, `sentiment` (positive|negative|neutral),
+`tags`, `lang`, `limit` (at most 200), `offset`. `stats=true` returns totals.
+A missing date defaults to a 30-day window: set both to search other dates.
+Example: `GET /api/archive?start_date=2024-01-01&end_date=2024-01-31&ticker=BTC`
 
 ### GET /api/archive/v2
 Enhanced archive API with richer filtering.
@@ -551,6 +617,7 @@ Flat file indexes (direct HTTP):
 
 ### GET /api/regulatory
 Regulatory news and enforcement actions.
+Params: `action`, `jurisdiction`, `agency`, `impact`, `days`, `limit`, `offset`
 
 ### GET /api/academic
 Academic / research articles about crypto.
@@ -567,34 +634,39 @@ Single alert details.
 
 ### GET /api/digest
 Daily/weekly news digest.
+Params: `period`, `format`
 
-### GET /api/newsletter/subscribe
-Subscribe to the email newsletter.
+### POST /api/newsletter/subscribe
+Subscribes an address to the newsletter. JSON body: `email` (required), `newsletters`.
 
 ### GET /api/watchlist
 Watchlist news feed.
 
 ### GET /api/origins
 Article origin tracking.
+Params: `q`, `source_type`, `limit`
 
 ---
 
 ## Feeds & Streaming
 
 ### GET /api/rss
-RSS 2.0 feed. Params: `limit`, `source`, `category`
+RSS 2.0 feed.
+Params: `feed` (a slug from `/api/feeds`, default `all`), `limit`
 
 ### GET /api/atom
 Atom 1.0 feed.
+Params: `feed` (a slug from `/api/feeds`, default `all`), `limit`
 
 ### GET /api/opml
 OPML export of all RSS sources.
 
 ### GET /api/sse
 Server-Sent Events real-time stream. Usage: `new EventSource("/api/sse")`
+Params: `sources`, `categories`, `breaking=true`
 
-### GET /api/alexa
-Alexa smart home skill integration.
+### POST /api/alexa
+Endpoint for an Alexa skill.
 
 ---
 
@@ -615,42 +687,51 @@ V1 versioned API entry point.
 
 ### GET /api/v1/coins
 V1 coin list.
+Params: `page`, `per_page`, `order`, `ids`, `sparkline`
 
 ### GET /api/v1/market-data
 V1 market data endpoint.
 
 ### GET /api/v1/search
 V1 search endpoint.
+Params: `q` (required)
 
 ### GET /api/v1/trending
 V1 trending endpoint.
 
 ### GET /api/v1/defi
 V1 DeFi endpoint.
+Params: `chain`, `category`, `limit`
 
 ### GET /api/v1/global
 V1 global market stats.
 
 ### GET /api/v1/gas
 V1 gas prices.
+Params: `network`
 
 ### GET /api/v1/exchanges
 V1 exchange list.
+Params: `page`, `per_page`
 
 ### GET /api/v1/export
 V1 data export.
+Params: `type`, `format`, `limit`
 
 ### GET /api/v1/assets
 V1 asset list.
+Params: `id`, `limit`
 
 ### GET /api/v1/assets/[assetId]/history
 V1 asset price history.
+Params: `interval`
 
 ### GET /api/v1/coin/[coinId]
 V1 single coin data.
 
 ### GET /api/v1/historical/[coinId]
 V1 historical coin data.
+Params: `days`, `interval`
 
 ### GET /api/v1/alerts
 V1 alerts.
@@ -664,20 +745,20 @@ V1 usage stats.
 
 Premium endpoints take an API key (header: `X-API-Key`) or an x402 USDC micropayment.
 
-- `GET /api/premium/ai/analyze` - deep AI analysis
+- `POST /api/premium/ai/analyze` - deep AI analysis
 - `GET /api/premium/ai/compare` - multi-asset AI comparison
 - `GET /api/premium/ai/sentiment` - premium sentiment with finer granularity
 - `GET /api/premium/ai/signals` - premium trading signals
 - `GET /api/premium/ai/summary` - premium AI summaries
-- `GET /api/premium/alerts/custom` - custom alert rules
+- `POST /api/premium/alerts/custom` - custom alert rules
 - `GET /api/premium/alerts/whales` - premium whale alerts
-- `GET /api/premium/analytics/screener` - news-based screener
+- `POST /api/premium/analytics/screener` - news-based screener
 - `GET /api/premium/api-keys` - API key management
 - `GET /api/premium/defi/protocols` - premium DeFi protocol data
 - `GET /api/premium/export/portfolio` - portfolio data export
 - `GET /api/premium/market/coins` - premium coin data
 - `GET /api/premium/market/history` - premium price history
-- `GET /api/premium/portfolio/analytics` - portfolio analytics
+- `POST /api/premium/portfolio/analytics` - portfolio analytics
 - `GET /api/premium/screener/advanced` - advanced screener
 - `GET /api/premium/smart-money` - smart money tracking
 - `GET /api/premium/streams/prices` - real-time price streams
@@ -691,13 +772,13 @@ Premium endpoints take an API key (header: `X-API-Key`) or an x402 USDC micropay
 1. **Current crypto news** → `GET /api/breaking` + `GET /api/sentiment`
 2. **Bitcoin news** → `GET /api/bitcoin?limit=10`
 3. **Search a topic** → `GET /api/search?q=defi+hack&limit=10`
-4. **Sentiment check** → `GET /api/sentiment?asset=BTC&period=24h`
+4. **Sentiment check** → `GET /api/sentiment?asset=BTC`
 5. **Market overview** → `GET /api/market/coins` + `GET /api/fear-greed`
 6. **Ask a question** → `GET /api/ask?q=What+happened+to+Bitcoin+this+week`
 7. **AI briefing** → `GET /api/ai/brief`
-8. **RAG answer** → `GET /api/rag/ask?q=Why+did+BTC+drop`
+8. **RAG answer** → `POST /api/rag/ask` with `{"query": "Why did BTC drop?"}`
 9. **Whale activity** → `GET /api/whale-alerts`
-10. **DeFi research** → `GET /api/ai/research?q=DeFi+TVL+trends`
+10. **DeFi research** → `GET /api/ai/research?topic=DeFi+TVL+trends`
 11. **Token narratives** → `GET /api/ai/narratives`
 12. **Liquidations** → `GET /api/liquidations`
 
@@ -705,17 +786,8 @@ Premium endpoints take an API key (header: `X-API-Key`) or an x402 USDC micropay
 
 ## Response Common Fields
 
-All news endpoints return articles with:
-- `id` - unique article identifier
-- `title` - article headline
-- `link` - canonical URL
-- `description` - article summary (≤ 500 chars)
-- `pubDate` - ISO 8601 publication timestamp
-- `source` / `sourceKey` - human/machine-readable source name
-- `category` - general|bitcoin|defi|ethereum|nft|regulation|altcoin
-- `timeAgo` - human-readable recency ("2h ago")
-- `sentiment` - bullish|bearish|neutral (optional)
-- `tags` - extracted topic tags array
+News articles carry the fields listed under NewsArticle below. Sentiment is not part of a news article:
+`/api/sentiment` and `/api/analyze` add it.
 
 ---
 
@@ -750,28 +822,31 @@ OpenAPI spec: https://cryptocurrency.cv/api/openapi.json
 ## SDKs
 
 ### TypeScript / JavaScript
+`npm install @nirholas/crypto-news`
 ```typescript
-import { CryptoNewsClient } from 'free-crypto-news';
-const client = new CryptoNewsClient();
-const news = await client.getLatestNews({ limit: 10 });
-const btcNews = await client.getBitcoinNews();
-const sentiment = await client.getSentiment('BTC');
+import { CryptoNews } from '@nirholas/crypto-news';
+const client = new CryptoNews();
+const news = await client.getLatest(10);
+const btcNews = await client.getBitcoin();
+const results = await client.search('ethereum etf');
 ```
 
 ### React Hook
+Source in `sdk/react` of the repository.
 ```tsx
-import { useCryptoNews } from 'free-crypto-news/react';
+import { useCryptoNews } from '@nirholas/react-crypto-news';
 function NewsWidget() {
   const { articles, loading } = useCryptoNews({ limit: 10 });
-  return <ul>{articles.map(a => <li key={a.id}>{a.title}</li>)}</ul>;
+  return <ul>{articles.map(a => <li key={a.link}>{a.title}</li>)}</ul>;
 }
 ```
 
 ### Python
+Install from a checkout of the repository: `pip install ./sdk/python`.
 ```python
-from free_crypto_news import CryptoNewsClient
+from crypto_news import CryptoNewsClient
 client = CryptoNewsClient()
-news = client.get_latest_news(limit=10)
+news = client.get_news(limit=10)
 ```
 
 ### cURL
@@ -780,83 +855,387 @@ curl https://cryptocurrency.cv/api/news
 curl "https://cryptocurrency.cv/api/search?q=bitcoin+ETF&limit=5"
 curl "https://cryptocurrency.cv/api/sentiment?asset=BTC"
 curl "https://cryptocurrency.cv/api/ai/brief"
-curl "https://cryptocurrency.cv/api/rag/ask?q=What+is+DeFi"
+curl -X POST https://cryptocurrency.cv/api/rag/ask -H "Content-Type: application/json" -d '{"query":"What is DeFi?"}'
 ```
 
 ---
 
 ## Valid Source Keys
 
-Use these values with the `?source=` query parameter on any news endpoint.
+`?source=` takes a `key` from `GET /api/sources`, for example `coindesk`, `theblock`, `decrypt`,
+`cointelegraph`, `bitcoinmagazine`, `blockworks`, `defiant`, `beincrypto`, `newsbtc`, `cryptoslate`.
 Example: `GET /api/news?source=coindesk&limit=10`
-
-beincrypto, binance, bitcoinist, bitfinex, blockworks, bravenewcoin,
-ccn, chainlink, coinspeaker, coindesk, cointelegraph, cryptobriefing, cryptoglobe,
-cryptoslate, cryptoninjas, dailyhodl, decrypt, forkast, finbold,
-forbes, medium, newsbtc, pancakeswap, reddit, theblock, trustnodes, twitter,
-utoday
 
 ---
 
 ## MCP Tool Signatures
 
-A selection of the 69 tools on the hosted endpoint, https://cryptocurrency.cv/api/mcp.
-Each tool maps to a REST endpoint.
+The 69 tools of the hosted endpoint, https://cryptocurrency.cv/api/mcp.
 
 ### get_crypto_news
-Fetch the latest crypto news. Args: category (bitcoin|ethereum|defi|solana|nft|
-altcoin|regulation|exchange|whale|general), limit (1-50, default 10),
-ticker (filter by asset e.g. BTC).
+Get the latest crypto news from 300+ sources including CoinDesk, The Block, Decrypt, Bloomberg and Reuters. Use for general crypto news or headlines. Free.
+- `limit` number, default 10: Maximum items to return (1-100)
+- `source` string: Filter by source id: coindesk, theblock, decrypt, cointelegraph, bitcoinmagazine, blockworks, defiant
+- `category` string: Filter by category
+- `quality` string (all|high|premium): Minimum source quality tier
+- `contentType` string (news|opinion|analysis|press-release): Only this kind of article
+- `sort` string (latest|impact): "impact" ranks by AI-scored market impact
+- `homepage_only` boolean: Only the curated tier-1 and tier-2 homepage sources
+- `lang` string: ISO-639-1 language code for translated headlines (default en)
 
 ### search_crypto_news
-Full-text search the archive. Args: query (required), limit (1-50), category.
+Full-text search of crypto news across all sources. Use when the user wants news about a specific topic, coin, or event. Paid endpoint when payments are switched on: anonymous callers then receive an x402 payment-required response with the price and payment instructions.
+- `keywords` string: Search keywords, comma-separated (e.g. "ethereum,ETF" or "SEC,regulation")
+- `limit` number, default 10: Maximum items to return (1-100)
+- `type` string (news|coins|all): What to search (default all)
+- `semantic` boolean: Match by meaning (embeddings) instead of keywords
 
 ### get_defi_news
-DeFi-specific news feed. Args: limit (1-50, default 10).
+DeFi-specific news: yield farming, DEXs, lending, protocols. Free.
+- `limit` number, default 10: Maximum items to return (1-30)
 
 ### get_bitcoin_news
-Bitcoin-only news. Args: limit (1-50, default 10).
+Bitcoin-specific news: BTC, Lightning Network, miners, ordinals. Paid endpoint when payments are switched on: anonymous callers then receive an x402 payment-required response with the price and payment instructions.
+- `limit` number, default 10: Maximum items to return (1-30)
+
+### get_ethereum_news
+Ethereum-specific news: ETH, L2s, EIPs, staking, dApps. Free.
+- `limit` number, default 10: Maximum items to return (1-30)
+
+### get_altcoin_news
+News about alternative Layer-1 chains and altcoins (non-BTC/ETH ecosystems). Free.
+- `limit` number, default 10: Maximum items to return (1-30)
 
 ### get_breaking_news
-Latest breaking articles (newest first). Args: limit (1-50, default 5).
+Breaking crypto news from the last few hours. Use for the most recent or urgent headlines. Paid endpoint when payments are switched on: anonymous callers then receive an x402 payment-required response with the price and payment instructions.
+- `limit` number, default 5: Maximum items to return (1-20)
+- `lang` string: ISO-639-1 language code for translated headlines (default en)
 
-### get_fear_greed_index
-Crypto Fear & Greed Index. Args: days (number of historical points, default 1).
+### get_crypto_prices
+Live cryptocurrency prices in USD with 24h change. Accepts CoinGecko coin ids. Use when the user asks about specific coin prices. Free.
+- `coins` string, default bitcoin,ethereum,solana: Comma-separated CoinGecko coin ids (e.g. "bitcoin,ethereum,solana")
 
-### get_gas_prices
-Ethereum gas prices (slow/standard/fast in gwei). No args.
+### get_market_coins
+Top coins ranked by market cap with price, volume, supply and 24h change. Use for a broad market snapshot. Free.
+- `limit` number, default 50: Maximum items to return (1-250)
 
-### get_regulatory_news
-Regulatory and legal crypto news. Args: limit (1-50, default 10).
-
-### get_whale_alerts
-Large on-chain transactions (whale movements). Args: limit (1-50, default 10),
-min_value_usd (minimum USD value, default 1000000).
-
-### get_funding_rates
-Perpetual futures funding rates. Args: symbols (comma-separated, default "BTC,ETH").
-
-### get_liquidations
-Recent liquidation events. Args: limit (1-50, default 20).
-
-### get_defi_yields
-DeFi protocol yield rates. Args: limit (1-50, default 10), min_apy (minimum APY filter).
-
-### get_ai_market_brief
-AI-generated market summary (sentiment, key themes, recent headlines). No args.
+### get_market_overview
+Global crypto market overview: total market cap, BTC dominance, volume and active coins. Free.
+No arguments.
 
 ### compare_coins
-Compare two or more coins. Args: coins (comma-separated, required),
-metric (price|volume|market_cap|change, default price).
+Compare two or more coins side by side: price, market cap, volume, 24h change. Free.
+- `coins` string: Comma-separated CoinGecko coin ids to compare (e.g. "bitcoin,ethereum,solana"), max 25
+
+### get_fear_greed_index
+Crypto Fear & Greed Index (0 = Extreme Fear, 100 = Extreme Greed) with history. Use when the user asks about market sentiment. Free.
+- `days` number, default 7: Days of history (1-30)
+
+### get_gas_prices
+Current Ethereum gas prices (slow, standard, fast) in Gwei and network congestion. Paid endpoint when payments are switched on: anonymous callers then receive an x402 payment-required response with the price and payment instructions.
+No arguments.
+
+### get_regulatory_news
+Regulatory and legal crypto news: SEC, CFTC, global regulation, lawsuits, compliance. Paid endpoint when payments are switched on: anonymous callers then receive an x402 payment-required response with the price and payment instructions.
+- `limit` number, default 10: Maximum items to return (1-30)
+- `view` string (events|jurisdictions|agencies|deadlines|summary): Which regulatory view to return
+- `jurisdiction` string: Jurisdiction code, e.g. us, eu, uk, hk, sg, jp
+- `agency` string: Agency code, e.g. sec, cftc, esma, fca
+- `sector` string: Sector filter, e.g. exchanges, stablecoins, defi
+- `impact` string: Impact filter, e.g. high
+- `days` number: Lookback window in days (1-30 for events)
+
+### get_whale_alerts
+Large BTC and ETH transfers from the newest blocks, labelled with the exchange when one is involved. Paid endpoint when payments are switched on: anonymous callers then receive an x402 payment-required response with the price and payment instructions.
+- `limit` number, default 10: Maximum items to return (1-50)
+- `min_usd` number, default 1000000: Minimum transaction value in USD
+- `coin` string (btc|eth): Only this coin
+
+### get_funding_rates
+Perpetual futures funding rates across exchanges. Positive = longs pay shorts. Paid endpoint when payments are switched on: anonymous callers then receive an x402 payment-required response with the price and payment instructions.
+- `symbol` string, default BTCUSDT: Trading pair (e.g. BTCUSDT, ETHUSDT)
+- `exchange` string (binance|bybit|okx|bitget|hyperliquid|dydx): Only this exchange
+- `min_spread` number: Only pairs whose cross-exchange spread exceeds this percent
+- `limit` number, default 50: Maximum items to return (1-200)
+
+### get_liquidations
+Recent forced liquidations across crypto exchanges. Paid endpoint when payments are switched on: anonymous callers then receive an x402 payment-required response with the price and payment instructions.
+No arguments.
+
+### get_defi_yields
+Top DeFi yield opportunities with APY, TVL and risk level. Paid endpoint when payments are switched on: anonymous callers then receive an x402 payment-required response with the price and payment instructions.
+- `limit` number, default 10: Maximum items to return (1-100)
+- `chain` string: Filter by chain: ethereum, bsc, polygon, arbitrum, solana, avalanche
+- `project` string: Filter by protocol, e.g. aave-v3, lido
+- `min_apy` number: Minimum APY percent
+- `max_apy` number: Maximum APY percent (screens out obvious traps)
+- `stable` boolean: Only stablecoin pools
+- `min_tvl` number, default 1000000: Minimum TVL in USD
+
+### get_ai_market_brief
+AI-generated market brief: price action, sentiment, key news and notable events. Paid endpoint when payments are switched on: anonymous callers then receive an x402 payment-required response with the price and payment instructions.
+- `date` string: Brief for a date, YYYY-MM-DD (default today)
 
 ### get_exchange_flows
-Exchange inflow/outflow data. Args: exchange (optional, e.g. "binance"), limit (default 10).
+Exchange inflow, outflow and net flow of a coin over the last complete day. Paid endpoint when payments are switched on: anonymous callers then receive an x402 payment-required response with the price and payment instructions.
+- `coin` string, default btc: Coin to track: btc or eth
 
 ### get_token_unlocks
-Upcoming token unlock schedules. Args: limit (1-50, default 10).
+Upcoming token unlock schedules with amounts, USD value and expected impact. Free.
+- `limit` number, default 10: Maximum items to return (1-50)
+- `days` number, default 30: Days to look ahead (1-90)
+- `project` string: Filter by project or token, e.g. arbitrum
+- `calendar` boolean: Group the unlocks by date
 
 ### get_social_sentiment
-Social-media sentiment for a coin. Args: coin (required, e.g. "bitcoin"), days (default 7).
+Social sentiment for a coin from StockTwits and Reddit posts, news wording and the Fear & Greed Index. The inputs field counts what each source contributed. Paid endpoint when payments are switched on: anonymous callers then receive an x402 payment-required response with the price and payment instructions.
+- `coin` string, default btc: Coin symbol (btc, eth, sol, ...)
+
+### get_api_health
+Health status of the cryptocurrency.cv API and its data sources. Free.
+No arguments.
+
+### get_trending_topics
+Trending crypto topics with bullish/bearish/neutral sentiment. Free.
+- `limit` number, default 10: Maximum items to return (1-20)
+- `hours` number, default 24: Time window in hours (1-72)
+
+### get_crypto_stats
+News analytics: articles per source, hourly distribution, category breakdown. Paid endpoint when payments are switched on: anonymous callers then receive an x402 payment-required response with the price and payment instructions.
+No arguments.
+
+### analyze_news
+News with topic classification and sentiment analysis, filterable by topic or sentiment. Paid endpoint when payments are switched on: anonymous callers then receive an x402 payment-required response with the price and payment instructions.
+- `limit` number, default 10: Maximum items to return (1-50)
+- `topic` string: Filter by topic: Bitcoin, Ethereum, DeFi, NFTs, Regulation, Exchange, ...
+- `sentiment` string (bullish|bearish|neutral): Filter by sentiment
+
+### get_archive
+Query the historical crypto news archive by date range, source, ticker or keyword. Coverage starts in September 2017; the response names the exact range. Many entries are Chinese-language newswire items. Free.
+- `start_date` string: Start date, YYYY-MM-DD
+- `end_date` string: End date, YYYY-MM-DD
+- `source` string: Filter by source name
+- `search` string: Search query for titles and descriptions
+- `ticker` string: Filter by coin ticker, e.g. BTC
+- `sentiment` string (bullish|bearish|neutral): Filter by sentiment
+- `limit` number, default 20: Maximum items to return (1-200)
+- `offset` number: Pagination offset
+
+### get_archive_stats
+Statistics about the historical news archive (coverage, counts, date range). Free.
+No arguments.
+
+### find_original_sources
+Trace where a story came from: the outlet that published it first, or the agency, company, research firm or social post the article credits. Paid endpoint when payments are switched on: anonymous callers then receive an x402 payment-required response with the price and payment instructions.
+- `limit` number, default 10: Maximum items to return (1-50)
+- `search` string: Search query to filter articles
+- `source_type` string (official|press-release|social|blog|government|media|research): Filter by origin type
+
+### get_portfolio_news
+News for a set of coins with optional price data. Use when the user names specific holdings. Paid endpoint when payments are switched on: anonymous callers then receive an x402 payment-required response with the price and payment instructions.
+- `coins` string: Comma-separated coin symbols or names (e.g. "btc,eth,sol")
+- `limit` number, default 10: Maximum items to return (1-50)
+- `prices` boolean, default true: Include price data (USD, 24h change, market cap)
+
+### get_arbitrage
+Cross-exchange arbitrage opportunities for a trading pair. Paid endpoint when payments are switched on: anonymous callers then receive an x402 payment-required response with the price and payment instructions.
+- `symbol` string, default BTC: Asset symbol (e.g. BTC, ETH)
+- `min_spread` number: Minimum spread percent
+- `limit` number, default 10: Maximum items to return (1-100)
+
+### get_orderbook
+Order book depth (bid/ask levels and liquidity) for a trading pair on one or more exchanges. Paid endpoint when payments are switched on: anonymous callers then receive an x402 payment-required response with the price and payment instructions.
+- `symbol` string, default BTCUSDT: Trading pair (e.g. BTCUSDT)
+- `exchanges` string: Comma-separated exchanges, e.g. "coinbase,kraken" (default all)
+- `depth` number, default 20: Number of price levels (1-100)
+
+### get_nft_news
+NFT news articles: collections, marketplaces, drops, digital art. Paid endpoint when payments are switched on: anonymous callers then receive an x402 payment-required response with the price and payment instructions.
+- `limit` number, default 10: Maximum items to return (1-30)
+
+### get_stablecoin_data
+Stablecoin market data: market caps, volumes and peg status (USDT, USDC, DAI, ...). Paid endpoint when payments are switched on: anonymous callers then receive an x402 payment-required response with the price and payment instructions.
+- `limit` number, default 20: Maximum items to return (1-100)
+- `chains` boolean: Return the per-chain breakdown instead
+
+### get_options_data
+Bitcoin or Ethereum options market: dashboard, trade flow, volatility surface, max pain or gamma exposure. Paid endpoint when payments are switched on: anonymous callers then receive an x402 payment-required response with the price and payment instructions.
+- `coin` string, default btc: Coin symbol: btc or eth
+- `view` string (dashboard|flow|surface|maxpain|gamma), default dashboard: Which options view to return
+- `expiry` string: Expiry date for max pain, YYYY-MM-DD
+- `limit` number, default 25: Maximum trades to list (1-100)
+
+### get_events_calendar
+Upcoming crypto events: conferences, hard forks, token unlocks, launches. Paid endpoint when payments are switched on: anonymous callers then receive an x402 payment-required response with the price and payment instructions.
+- `days` number, default 30: Days to look ahead (1-90)
+- `category` string: Event category, e.g. conference, upgrade, macro, halving, unlock (default all)
+- `importance` string: Importance filter: critical, high, medium or low
+- `limit` number, default 20: Maximum items to return (1-100)
+
+### get_ai_sentiment
+AI sentiment analysis for one asset or the whole market: score, confidence and key drivers from recent news. Paid endpoint when payments are switched on: anonymous callers then receive an x402 payment-required response with the price and payment instructions.
+- `asset` string: Asset symbol (BTC, ETH, SOL, ...); omit for the whole market
+- `limit` number, default 20: Maximum items to return (1-50)
+
+### get_ai_summary
+AI-generated summary of the latest news, optionally for one source, in a chosen style. Paid endpoint when payments are switched on: anonymous callers then receive an x402 payment-required response with the price and payment instructions.
+- `limit` number, default 10: Number of articles to summarize (1-20)
+- `source` string: Restrict to one source id
+- `style` string, default brief: Summary style: brief, detailed or bullet
+
+### get_alerts
+Active price and news alerts with thresholds and recent triggers. Paid endpoint when payments are switched on: anonymous callers then receive an x402 payment-required response with the price and payment instructions.
+No arguments.
+
+### get_rss_feed
+RSS feed (XML) for a news category, for subscribing in a feed reader. Free.
+- `feed` string, default all: Feed slug: all, or a news category such as bitcoin, defi, layer2 or solana. An unknown slug returns the full list
+- `limit` number, default 20: Maximum items to return (1-50)
+
+### get_predictions
+AI price predictions and analyst forecasts for a coin over a timeframe. Paid endpoint when payments are switched on: anonymous callers then receive an x402 payment-required response with the price and payment instructions.
+- `coin` string, default btc: Coin symbol (btc, eth, sol, ...)
+- `timeframe` string (24h|7d|30d|90d), default 7d: Prediction horizon
+
+### get_l2_data
+Layer 2 data (TVL, transactions, fees) for Arbitrum, Optimism, Base, zkSync and more. Paid endpoint when payments are switched on: anonymous callers then receive an x402 payment-required response with the price and payment instructions.
+No arguments.
+
+### get_airdrops
+Upcoming, active and ended crypto airdrops with eligibility and estimated value. Paid endpoint when payments are switched on: anonymous callers then receive an x402 payment-required response with the price and payment instructions.
+- `status` string (upcoming|active|ended), default upcoming: Filter by status
+- `limit` number, default 10: Maximum items to return (1-30)
+
+### get_macro_data
+Macro backdrop for crypto: Federal Reserve rate, Treasury yields and other headline indicators, with a risk-appetite reading. Paid endpoint when payments are switched on: anonymous callers then receive an x402 payment-required response with the price and payment instructions.
+No arguments.
+
+### get_exchanges
+Exchange directory: volume, trust score, fees, KYC and regulation status. Free.
+- `sort` string (trust|volume): Ranking order (default trust)
+- `limit` number, default 20: Maximum items to return (1-100)
+
+### get_glossary
+Crypto glossary: look up a term or browse a category. Paid endpoint when payments are switched on: anonymous callers then receive an x402 payment-required response with the price and payment instructions.
+- `limit` number, default 20: Maximum items to return (1-100)
+- `term` string: Term to define (e.g. "DeFi", "staking", "halving")
+- `category` string (basics|blockchain|culture|defi|governance|mining|nfts|security|trading): Filter by category
+
+### ask_crypto_question
+Ask a natural-language question about crypto news and markets; returns an AI answer with sources. Paid endpoint when payments are switched on: anonymous callers then receive an x402 payment-required response with the price and payment instructions.
+- `question` string: The question (e.g. "What happened to Bitcoin this week?")
+- `context` string: Optional extra context to refine the answer
+
+### get_article
+Fetch one article. Give an archive id or slug to read it from the archive, or any article URL to extract its text and metadata from the publisher page. Pass exactly one of the three. Free.
+- `id` string: Archive article id
+- `slug` string: Archive article slug
+- `url` string: Public article URL to extract
+
+### get_coin_detail
+Market data for one coin: price, market cap, volume, supply, all-time high and 24h/7d/30d change. Free.
+- `coin` string: CoinGecko coin id, e.g. "bitcoin"
+
+### get_daily_digest
+Compiled digest of the most important stories over the last 6, 12 or 24 hours, in full, brief or newsletter form. Paid endpoint when payments are switched on: anonymous callers then receive an x402 payment-required response with the price and payment instructions.
+- `period` string (6h|12h|24h), default 24h: Period to cover
+- `format` string (full|brief|newsletter|ai-digest), default brief: Digest form
+
+### get_defi_overview
+DeFi total value locked: overall TVL, top protocols, chain distribution and 24h change. Paid endpoint when payments are switched on: anonymous callers then receive an x402 payment-required response with the price and payment instructions.
+No arguments.
+
+### get_derivatives
+Perpetual and futures tickers: open interest, volume, funding and basis across major venues. Free.
+No arguments.
+
+### get_dex_volumes
+Decentralised exchange trading volumes by protocol, optionally for one chain. Paid endpoint when payments are switched on: anonymous callers then receive an x402 payment-required response with the price and payment instructions.
+- `chain` string: Filter by chain, e.g. ethereum, solana, base
+- `top` number, default 20: Number of DEXes to return (1-100)
+
+### get_market_dominance
+Market-cap dominance split across BTC, ETH and other leading coins, with total market cap. Free.
+No arguments.
+
+### get_narratives
+Narratives currently driving coverage (e.g. RWA, restaking, ETF flows) with momentum, sentiment and related tickers. Paid endpoint when payments are switched on: anonymous callers then receive an x402 payment-required response with the price and payment instructions.
+- `limit` number, default 50: Headlines to analyse, not narratives returned (1-80)
+- `emerging` boolean: Only narratives that are just starting to pick up
+
+### get_ohlc
+Open/high/low/close candles for one coin over 1 to 365 days. Paid endpoint when payments are switched on: anonymous callers then receive an x402 payment-required response with the price and payment instructions.
+- `coin` string: CoinGecko coin id, e.g. "bitcoin"
+- `days` number (1|7|14|30|90|180|365), default 30: Window in days
+
+### get_price_chart
+Price, market cap and volume time series for one coin, from the last hour to all time. Paid endpoint when payments are switched on: anonymous callers then receive an x402 payment-required response with the price and payment instructions.
+- `coin` string: CoinGecko coin id, e.g. "ethereum"
+- `range` string (1h|24h|7d|30d|90d|1y|all), default 24h: Time range
+
+### get_source_feed_health
+Which news feeds are answering: success rate, latency, last error and last successful fetch per source. Use to tell thin coverage from a broken feed. Free.
+- `status` string (failing|ok): Only sources in this state
+- `category` string: Restrict to one source category
+- `summary_only` boolean: Counts only, without the per-source rows
+
+### get_source_health
+Health of the API and its upstream data providers: status, latency and failures. Free.
+No arguments.
+
+### get_source_leaderboard
+Ranks news outlets by how often they published a story first in the current window, with median lag when they followed. Read meta.caveats before quoting it: the window is days, timing comes from publisher feeds, and being first says nothing about accuracy. Free.
+- `limit` number, default 300: Maximum outlets to return (1-300)
+- `category` string: Restrict to one news category
+- `ranked_only` boolean: Only outlets with enough evidence for an origination rate
+
+### get_stories
+News grouped into events: one entry per story, with the outlet that published first and every outlet that followed. Use for "what happened" rather than "what was published", or to see who broke something. A story whose timing cannot be verified reports originator: null. Paid endpoint when payments are switched on: anonymous callers then receive an x402 payment-required response with the price and payment instructions.
+- `limit` number, default 150: Maximum stories to return (1-300)
+- `category` string: Restrict to one news category
+- `min_outlets` number, default 2: Fewest outlets per story (1-20); 1 includes exclusives
+- `confidence` string (high|medium|low|unattributed): Only stories whose attribution is at least this strong
+
+### get_story
+One clustered story in full: the originating outlet, every outlet that followed, the lag for each and the terms that grouped them. Ids come from get_stories and expire as the story leaves the analysis window. Paid endpoint when payments are switched on: anonymous callers then receive an x402 payment-required response with the price and payment instructions.
+- `id` string: Story id from get_stories
+
+### get_top_gainers
+Best-performing coins over 1h, 24h or 7d. Free.
+- `limit` number, default 10: Maximum items to return (1-50)
+- `timeframe` string (1h|24h|7d), default 24h: Performance window
+
+### get_top_losers
+Worst-performing coins over 1h, 24h or 7d. Free.
+- `limit` number, default 10: Maximum items to return (1-50)
+- `timeframe` string (1h|24h|7d), default 24h: Performance window
+
+### get_trading_signals
+News-derived trading signals with direction, confidence and the evidence behind each. Free.
+- `ticker` string: Filter by coin symbol, e.g. BTC
+- `min_confidence` number: Leave out signals below this confidence percentage (0-100). Signals read from headlines without AI rarely pass 50
+- `limit` number, default 30: Headlines to analyse, not signals returned (1-50)
+
+### list_categories
+Every news category with its source count. Use the ids as the category argument of get_crypto_news. Free.
+No arguments.
+
+### list_endpoints
+The REST API behind these tools: paths from the live OpenAPI spec, optionally filtered, plus the route each tool calls. Free.
+- `filter` string: Only paths containing this text, e.g. "defi"
+- `limit` number, default 100: Maximum items to return (1-400)
+
+### list_sources
+The news sources behind the aggregator: key (usable as the source argument elsewhere), name, category, tier and feed URL. When hasMore is true, call again with a higher offset. Free.
+- `category` string: Only this category, e.g. bitcoin, defi, institutional
+- `tier` string: Only this tier, e.g. tier1 or research
+- `search` string: Text to find in the source key, name or category
+- `limit` number, default 50: Maximum items to return (1-200)
+- `offset` number, default 0: Pagination offset
+
+### search_coins
+Resolve a coin name, ticker or partial string to CoinGecko coin ids. Use before price or chart tools when you only have a ticker. Free.
+- `query` string: Name or symbol, e.g. "sol" or "chainlink"
 
 ---
 
@@ -868,36 +1247,30 @@ Canonical response shapes for all news endpoints.
 ```
 title:       string   - Headline text
 link:        string   - Original article URL
-description: string   - Short summary / lede
+description: string   - Short summary (may be missing)
+imageUrl:    string   - Image URL (may be missing)
 pubDate:     string   - ISO 8601 publication date
 source:      string   - Human-readable source name (e.g. "CoinDesk")
-sourceKey:   string   - Machine key (e.g. "coindesk") for ?source= filter
-category:    string   - Enum: general | bitcoin | defi
-timeAgo:     string   - Human-readable relative time (e.g. "2 hours ago")
+sourceKey:   string   - Machine key (e.g. "coindesk") for ?source=
+category:    string   - Category of the source (values under /api/news)
+timeAgo:     string   - Human-readable age (e.g. "2h ago")
+author:      string   - Byline (may be missing)
+contentType: string   - news | opinion | analysis | press-release ...
+credibility: number   - 0 to 1, credibility of the source
 ```
 
 ### NewsResponse
 ```
-articles: NewsArticle[]  - Array of article objects
-total:    integer        - Total matches available
-page:     integer        - Current page (1-based)
-limit:    integer        - Page size used
-```
-
-### SourceInfo
-```
-name:        string   - Human-readable source name
-key:         string   - Machine identifier (use with ?source=)
-url:         string   - Source homepage
-category:    string   - Primary content category
-articleCount:integer  - Number of articles in archive
-lastSeen:    string   - ISO date of most recent article
+articles:    NewsArticle[]  - Array of article objects
+totalCount:  integer        - Total matches available
+sources:     string[]       - Names of the sources included
+fetchedAt:   string         - ISO 8601 time of the read
+free_tier, limited, maxResults, upgrade - present when the anonymous tier cut the answer
 ```
 
 ### SourcesResponse
 ```
-sources:    SourceInfo[]  - Array of source objects
-total:      integer       - Total number of sources
+sources:     [{ key, name, url, category, tier, contentType, enabled, status, lastCheckedAt }]
 ```
 
 ---
@@ -910,5 +1283,4 @@ total:      integer       - Total number of sources
 - **Language:** TypeScript (Next.js)
 - **License:** Source-available, all rights reserved; the hosted API is free to use (see LICENSE)
 - **Last updated:** December 2026
-- **Dynamic version:** https://cryptocurrency.cv/api/llms-full.txt
 - **Compact reference:** https://cryptocurrency.cv/llms.txt

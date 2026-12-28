@@ -28,10 +28,10 @@ Free Crypto News is a source-available project by [nirholas](https://github.com/
 - [Trending topics](https://cryptocurrency.cv/api/trending): `GET /api/trending` - trending keywords and topics
 - [Sources list](https://cryptocurrency.cv/api/sources): `GET /api/sources` - all sources with status
 - [Sentiment](https://cryptocurrency.cv/api/sentiment): `GET /api/sentiment` - AI-powered sentiment analysis
-- [Prices](https://cryptocurrency.cv/api/prices): `GET /api/prices?coin={id}` - spot prices with market cap and 24h volume/change
+- [Prices](https://cryptocurrency.cv/api/prices): `GET /api/prices?coins={ids}` - spot prices with market cap and 24h volume/change
 - [Market data](https://cryptocurrency.cv/api/market/coins): `GET /api/market/coins` - top coins by market cap (sub-routes: gainers, losers, history, ohlc, tickers, exchanges, defi, derivatives, categories, search)
 - [Fear & Greed](https://cryptocurrency.cv/api/fear-greed): `GET /api/fear-greed` - crypto fear & greed index
-- [Archive](https://cryptocurrency.cv/api/archive): `GET /api/archive?date=2024-01|ticker=BTC|q=...` - historical archive
+- [Archive](https://cryptocurrency.cv/api/archive): `GET /api/archive?start_date=2024-01-01&end_date=2024-01-31` - historical archive from September 2017 (also `ticker`, `q`, `sentiment`, `limit`)
 - [Source health](https://cryptocurrency.cv/api/sources/health): `GET /api/sources/health` - per-source success rate, latency and last error (`?status=failing`, `?category=`, `?summary=1`)
 - [Feed index](https://cryptocurrency.cv/api/feeds): `GET /api/feeds` - every RSS/Atom/JSON feed, one per topic
 - [RSS feed](https://cryptocurrency.cv/api/rss): `GET /api/rss?feed=<topic>` - RSS 2.0; `feed` accepts any slug from /api/feeds (default `all`)
@@ -39,12 +39,12 @@ Free Crypto News is a source-available project by [nirholas](https://github.com/
 
 ## AI & LLM Features
 
-- [AI analysis](https://cryptocurrency.cv/api/ai): `GET /api/ai` - summarize, sentiment, facts, fact-check, translate articles
+- [AI analysis](https://cryptocurrency.cv/api/ai): `POST /api/ai` - summarize, sentiment, facts, fact-check, translate articles
 - [Ask](https://cryptocurrency.cv/api/ask): `GET /api/ask?q={question}` - ask natural language questions about crypto news
 - [Narratives](https://cryptocurrency.cv/api/ai/narratives): emerging market narratives detection
 - [Predictions](https://cryptocurrency.cv/api/predictions): AI-generated price and event predictions
-- [Research](https://cryptocurrency.cv/api/ai/research): deep research mode on topics
-- [RAG](https://cryptocurrency.cv/api/rag): retrieval-augmented generation over news archive
+- [Research](https://cryptocurrency.cv/api/ai/research): `GET /api/ai/research?topic={topic}` - deep research on a topic
+- [RAG](https://cryptocurrency.cv/api/rag): `POST /api/rag/ask` with `{"query": "..."}` - answers from the news archive, with sources
 - [MCP server (hosted)](https://cryptocurrency.cv/api/mcp): Streamable-HTTP MCP endpoint with the full v4 tool suite (69 tools), nothing to install. Claude Code: `claude mcp add --transport http crypto-news https://cryptocurrency.cv/api/mcp`
 - [MCP server (local)](https://www.npmjs.com/package/@nirholas/free-crypto-news-mcp): stdio server with the full v4 tool suite (59 tools; the hosted endpoint accepts the same names), `npx -y @nirholas/free-crypto-news-mcp` (source in `mcp/`; from a checkout: `cd mcp && npm install && npm run build && node dist/index.js`)
 - [ChatGPT plugin](https://cryptocurrency.cv/.well-known/ai-plugin.json): OpenAI plugin manifest
@@ -98,7 +98,7 @@ Network: Arbitrum (eip155:42161) | Asset: USDC | Default price: $0.001
 ### AI Analysis
 - `GET /api/v1/sentiment?asset=BTC` - AI sentiment ($0.005)
 - `GET /api/v1/ask?q={question}` - ask anything about crypto ($0.005)
-- `GET /api/v1/forecast?coinId=bitcoin` - AI price forecast ($0.005)
+- `GET /api/v1/forecast?asset=BTC` - AI price forecast ($0.005)
 - `GET /api/v1/digest` - daily market digest ($0.005)
 - `GET /api/v1/narratives` - emerging narratives ($0.005)
 
@@ -112,7 +112,7 @@ Network: Arbitrum (eip155:42161) | Asset: USDC | Default price: $0.001
 
 ### Premium ($0.005-$0.10)
 - `GET /api/premium/ai/signals` - AI trading signals ($0.05)
-- `GET /api/premium/ai/analyze` - deep market analysis ($0.05)
+- `POST /api/premium/ai/analyze` - deep market analysis ($0.05)
 - `GET /api/premium/whales/transactions` - whale tracking ($0.05)
 - `GET /api/premium/smart-money` - institutional flows ($0.05)
 

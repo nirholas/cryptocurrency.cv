@@ -24,22 +24,25 @@ Use when the user asks about:
 
 ## Data Sources
 
-All endpoints free, no authentication required.
+Every endpoint answers without a key, within limits per IP address and hour: 120 requests to the news, prices, market, archive, signals, trending, unlocks and Fear & Greed routes, 20 to the others. Without a key `/api/news` returns at most 3 articles per call; search, breaking news and the archive are not cut. On HTTP 429 wait instead of retrying, since repeated 429s block the address for an hour. A key from https://cryptocurrency.cv/keys, sent as `X-API-Key`, raises the limits.
+
+If the `free-crypto-news` MCP server is connected, prefer its tools: they call these same endpoints.
 
 | Endpoint | Purpose |
 |----------|---------|
-| `GET https://cryptocurrency.cv/api/archive` | Full historical news archive |
-| `GET https://cryptocurrency.cv/api/archive?year={YYYY}` | Archive filtered to a specific year |
-| `GET https://cryptocurrency.cv/api/archive?coin={SYMBOL}` | All historical coverage of a coin |
-| `GET https://cryptocurrency.cv/api/archive?q={topic}` | Full-text search across all historical articles |
-| `GET https://cryptocurrency.cv/api/market/history/{coinId}` | Historical price/market data |
+| `GET https://cryptocurrency.cv/api/archive?start_date=YYYY-MM-DD&end_date=YYYY-MM-DD` | Articles from a date range, newest first |
+| `GET https://cryptocurrency.cv/api/archive?ticker={TICKER}` | Coverage of one coin |
+| `GET https://cryptocurrency.cv/api/archive?q={words}` | Search in titles and descriptions |
+| `GET https://cryptocurrency.cv/api/archive?stats=true` | Article counts, sources and the covered range |
+| `GET https://cryptocurrency.cv/api/market/history/{id}?days=365` | Daily prices, by CoinGecko id |
+| `GET https://cryptocurrency.cv/api/fear-greed?days=365` | Past Fear & Greed readings |
 
-Archive structure covers 2021–present with articles, market snapshots, on-chain data, social metrics, and narrative indexes.
+The filters combine. The archive starts in September 2017 and ends some time before today: every response states the exact range in `archiveRange`, so check it before saying that nothing was written. Many entries are Chinese-language newswire items; search for Chinese terms as well when coverage looks thin, and translate the titles you quote.
 
 Additional parameters:
-- `from` / `to` — ISO date range filtering
-- `limit` — number of results (up to 100 per call)
-- `category` — filter by event category
+- `limit` — results per call (up to 200), with `offset` for the next page
+- `source` — one outlet
+- `sentiment` — `positive`, `negative` or `neutral`
 
 ## Analysis Framework
 
@@ -58,19 +61,19 @@ Match the query type to the right archive call:
 
 | Question Type | Best Endpoint |
 |---------------|---------------|
-| Past events on a specific coin | `/api/archive?coin={SYMBOL}&from={start}&to={end}` |
-| Regulatory history | `/api/archive?q=regulation+SEC+ban&from=2021-01-01` |
-| Hack/exploit history | `/api/archive?q=exploit+hack+rug+loss` |
-| Halving narrative | `/api/archive?q=halving&coin=BTC` |
-| DeFi summer patterns | `/api/archive?q=yield+farming&from=2020-05-01&to=2021-01-01` |
-| Narrative emergence timing | `/api/archive?q={narrative}` sorted by date ascending |
+| Past events on a specific coin | `/api/archive?ticker={TICKER}&start_date={start}&end_date={end}` |
+| Regulatory history | `/api/archive?q=SEC&start_date=2021-01-01&end_date=2021-12-31` |
+| Hack/exploit history | `/api/archive?q=exploit`, then `q=hack` |
+| Halving narrative | `/api/archive?q=halving&ticker=BTC` |
+| DeFi summer patterns | `/api/archive?q=yield&start_date=2020-05-01&end_date=2021-01-01` |
+| Narrative emergence timing | `/api/archive?q={narrative}` one quarter at a time, from the oldest, until it first appears |
 
-For broad cycle analysis, batch calls by year:
-1. Call `/api/archive?year=2021` — bull peak and crash
-2. Call `/api/archive?year=2022` — bear market
-3. Call `/api/archive?year=2023` — recovery and consolidation
-4. Call `/api/archive?year=2024` — new cycle emergence
-5. Call `/api/archive?year=2025` — current cycle data
+For broad cycle analysis, read a sample of each year with `start_date` and `end_date`:
+1. 2018 — the bear market after the ICO boom
+2. 2020 and 2021 — DeFi summer, bull peak and first crash
+3. 2022 — bear market and exchange failures
+4. 2023 — recovery and consolidation
+5. 2024 and 2025 — ETF approvals and the cycle that followed
 
 ### 3. Pattern Recognition
 
@@ -90,7 +93,7 @@ When analyzing historical data, look for:
 - *Airdrop season* → usage spikes → mercenary capital departs → consolidation
 
 **Sentiment Extremes**:
-- Pull historical Fear & Greed data for comparable readings
+- Pull historical Fear & Greed data (`/api/fear-greed?days=365`) for comparable readings
 - What was happening in the news when the index last hit this level?
 - Did the market bottom/top within weeks of the extreme reading?
 
