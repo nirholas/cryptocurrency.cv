@@ -401,6 +401,21 @@ describe('market list routes', () => {
     expect(await losers.json()).toMatchObject({ count: 1 });
   });
 
+  it('ranks movers across the whole list, however small the limit', async () => {
+    const mover = (id: string, rank: number, change: number) => {
+      const ticker = paprikaTicker(id, id.slice(0, 3).toUpperCase(), id, rank, 1, 1e8 / rank);
+      ticker.quotes.USD.percent_change_24h = change;
+      return ticker;
+    };
+    providers.paprika = () => ({
+      body: [...PAPRIKA_TICKERS, mover('up-riser', 60, 52), mover('dwn-faller', 61, -40)],
+    });
+    const gainers = await (await import('@/app/api/market/gainers/route')).GET(request('/api/market/gainers?limit=1'));
+    expect((await gainers.json()).gainers[0].price_change_percentage_24h).toBe(52);
+    const losers = await (await import('@/app/api/market/losers/route')).GET(request('/api/market/losers?limit=1'));
+    expect((await losers.json()).losers[0].price_change_percentage_24h).toBe(-40);
+  });
+
   it('accepts `coins` as well as `ids` on compare', async () => {
     const { GET } = await import('@/app/api/market/compare/route');
     for (const name of ['ids', 'coins']) {

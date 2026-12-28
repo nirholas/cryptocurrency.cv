@@ -18,6 +18,9 @@ import { intParam } from '@/lib/query-params';
 // multiplies upstream calls and lets routes disagree with each other.
 export const runtime = 'nodejs';
 
+/** Largest list getTopCoins returns; it is loaded and cached whole anyway */
+const MOVER_POOL = 250;
+
 /**
  * GET /api/market/gainers
  * Returns top gaining coins by price change percentage
@@ -38,7 +41,8 @@ export async function GET(request: NextRequest): Promise<NextResponse> {
     : 'price_change_percentage_24h';
 
   try {
-    const coins = await getTopCoins(limit * 4);
+    // Rank every loaded coin: a pool sized from `limit` misses the real movers
+    const coins = await getTopCoins(MOVER_POOL);
     if (coins.length === 0) {
       return ApiError.serviceUnavailable('Market data is temporarily unavailable');
     }
