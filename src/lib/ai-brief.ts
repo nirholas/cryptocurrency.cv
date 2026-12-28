@@ -14,8 +14,17 @@
  */
 
 import { aiCache, withCache } from './cache';
-import { aiComplete, isAnyAIProviderConfigured } from './ai-provider';
-import { getLatestNews, type NewsArticle } from './crypto-news';
+import {
+  aiComplete,
+  isAnyAIProviderConfigured,
+  mean,
+  newsWithinBudget,
+  promptLines,
+  readingOf,
+  settleWithin,
+  toneLabel,
+} from './ai-provider';
+import { getLatestNews, isSyntheticArticle, type NewsArticle } from './crypto-news';
 import { getFearGreedIndex, getGlobalMarketData, getSimplePrices } from './market-data';
 
 // Types
@@ -26,9 +35,10 @@ export interface DailyBrief {
     sentiment: 'bullish' | 'bearish' | 'neutral';
     btcTrend: string;
     keyMetrics: {
-      fearGreedIndex: number;
-      btcDominance: number;
-      totalMarketCap: string;
+      /** Null when the source could not be read, or the brief is for an earlier day. */
+      fearGreedIndex: number | null;
+      btcDominance: number | null;
+      totalMarketCap: string | null;
     };
   };
   topStories: {
@@ -77,8 +87,96 @@ function determineSentiment(btcChange24h: number, fearGreedValue: number): 'bull
   return 'neutral';
 }
 
+interface BriefMarket {
+  btcPrice: number | null;
+  btcChange24h: number | null;
+  fearGreedIndex: number | null;
+  btcDominance: number | null;
+  totalMarketCap: string | null;
+}
+
+/** A market source, or null when it fails or takes longer than `waitMs`. */
+function soon<T>(source: Promise<T>, waitMs: number): Promise<T | null> {
+  return settleWithin(source, waitMs).catch(() => null);
+}
+
+/** Current market figures; null for each one that could not be read in time. */
+async function readMarket(waitMs: number): Promise<BriefMarket> {
+  const [fearGreed, globalData, prices] = await Promise.all([
+    soon(getFearGreedIndex(), waitMs),
+    soon(getGlobalMarketData(), waitMs),
+    soon(getSimplePrices(), waitMs),
+  ]);
+  const dominance = globalData?.market_cap_percentage?.btc;
+  const marketCap = globalData?.total_market_cap?.usd;
+  const btc = prices?.bitcoin;
+  return {
+    btcPrice: btc?.usd || null,
+    btcChange24h: btc?.usd ? (btc.usd_24h_change ?? null) : null,
+    // The upstream API sends the value as a string.
+    fearGreedIndex: fearGreed ? Number(fearGreed.value) : null,
+    btcDominance: dominance ? Math.round(dominance * 10) / 10 : null,
+    totalMarketCap: marketCap ? formatMarketCap(marketCap) : null,
+  };
+}
+
 /**
- * Generate the daily brief
+ * The news and market figures a brief for `date` is written from. Today's brief
+ * covers the last 24 hours, because just after midnight UTC the calendar day
+ * holds almost nothing. For an earlier day `market` is null: the sources only
+ * give current figures.
+ */
+export async function briefMaterial(
+  date: string,
+  marketWaitMs = 3_000,
+): Promise<{ articles: NewsArticle[]; market: BriefMarket | null; isToday: boolean }> {
+  const isToday = date === new Date().toISOString().split('T')[0];
+  const range = isToday
+    ? { from: new Date(Date.now() - 24 * 60 * 60 * 1000), perPage: 100 }
+    : { from: `${date}T00:00:00.000Z`, to: `${date}T23:59:59.999Z`, perPage: 100 };
+  const [news, market] = await Promise.all([
+    newsWithinBudget(
+      () => getLatestNews(50, undefined, range),
+      () => getLatestNews(50, undefined, { ...range, homepageOnly: true }),
+      500,
+    ),
+    isToday ? readMarket(marketWaitMs) : null,
+  ]);
+  return { articles: news.articles.filter((a) => !isSyntheticArticle(a)), market, isToday };
+}
+
+/** Market figures as published in a brief; null where a source could not be read. */
+export function marketOverview(articles: NewsArticle[], market: BriefMarket | null): DailyBrief['marketOverview'] {
+  const change = market?.btcChange24h ?? null;
+  const fearGreed = market?.fearGreedIndex ?? null;
+  return {
+    sentiment:
+      change === null && fearGreed === null
+        ? toneLabel(mean(articles.map((a) => readingOf(a).tone)))
+        : determineSentiment(change ?? 0, fearGreed ?? 50),
+    btcTrend: describeTrend(change),
+    keyMetrics: {
+      fearGreedIndex: fearGreed,
+      btcDominance: market?.btcDominance ?? null,
+      totalMarketCap: market?.totalMarketCap ?? null,
+    },
+  };
+}
+
+function describeTrend(change: number | null): string {
+  if (change === null) return 'unknown';
+  if (change > 5) return 'strong rally';
+  if (change > 2) return 'upward';
+  if (change > 0) return 'slightly bullish';
+  if (change > -2) return 'slightly bearish';
+  return change > -5 ? 'downward' : 'sharp decline';
+}
+
+/**
+ * Generate the daily brief.
+ *
+ * Throws when no provider answers, the answer cannot be read or the day has no
+ * news; /api/ai/brief then writes the brief from the headlines.
  */
 export async function generateDailyBrief(
   date?: string,
@@ -89,37 +187,17 @@ export async function generateDailyBrief(
   
   // Cache briefs for 1 hour
   return withCache(aiCache, cacheKey, 3600, async () => {
-    // Fetch news from last 24 hours
-    const twentyFourHoursAgo = new Date(Date.now() - 24 * 60 * 60 * 1000);
-    const newsData = await getLatestNews(50, undefined, { from: twentyFourHoursAgo });
-    const articles = newsData.articles;
+    const { articles, market } = await briefMaterial(targetDate);
+    if (articles.length === 0) throw new Error(`no news published on ${targetDate}`);
 
-    // Fetch market data
-    const [fearGreed, globalData, prices] = await Promise.all([
-      getFearGreedIndex(),
-      getGlobalMarketData(),
-      getSimplePrices(),
-    ]);
-
-    const fearGreedValue = fearGreed?.value ?? 50;
-    const btcDominance = globalData?.market_cap_percentage?.btc || 0;
-    const totalMarketCap = globalData?.total_market_cap?.usd || 0;
-    const btcPrice = prices?.bitcoin?.usd || 0;
-    const btcChange24h = prices?.bitcoin?.usd_24h_change || 0;
-
-    // Prepare news context for AI
-    const newsContext = articles.slice(0, 30).map((a: NewsArticle) => 
-      `- ${a.title} (${a.source}): ${a.description || ''}`
-    ).join('\n');
-
-    const marketContext = `
-Market Data:
-- BTC Price: $${btcPrice.toLocaleString()}
-- BTC 24h Change: ${btcChange24h.toFixed(2)}%
-- Fear & Greed Index: ${fearGreedValue}
-- BTC Dominance: ${btcDominance.toFixed(1)}%
-- Total Market Cap: ${formatMarketCap(totalMarketCap)}
-`;
+    const marketContext = market
+      ? `Market Data:
+- BTC Price: ${market.btcPrice === null ? 'unknown' : `$${market.btcPrice.toLocaleString('en-US')}`}
+- BTC 24h Change: ${market.btcChange24h === null ? 'unknown' : `${market.btcChange24h.toFixed(2)}%`}
+- Fear & Greed Index: ${market.fearGreedIndex ?? 'unknown'}
+- BTC Dominance: ${market.btcDominance === null ? 'unknown' : `${market.btcDominance}%`}
+- Total Market Cap: ${market.totalMarketCap ?? 'unknown'}`
+      : 'Market data for that day is not available; do not state prices or index values unless a headline does.';
 
     const systemPrompt = `You are a professional crypto market analyst creating a daily brief. 
 Be objective, data-driven, and concise. Focus on actionable insights.
@@ -130,7 +208,7 @@ Always respond with valid JSON matching the exact schema provided.`;
 ${marketContext}
 
 Recent News Headlines:
-${newsContext}
+${promptLines(articles)}
 
 Return a JSON object with this exact structure:
 {
@@ -168,52 +246,15 @@ ${format === 'summary' ? 'Keep responses brief and focus on executive summary.' 
       temperature: 0.3 
     });
 
-    // Parse AI response
-    let aiData;
-    try {
-      const jsonMatch = response.match(/\{[\s\S]*\}/);
-      if (jsonMatch) {
-        aiData = JSON.parse(jsonMatch[0]);
-      } else {
-        throw new Error('No JSON found in response');
-      }
-    } catch {
-      // Fallback data
-      aiData = {
-        executiveSummary: 'Crypto markets continue with mixed signals. Check individual stories for details.',
-        topStories: articles.slice(0, 3).map((a: NewsArticle) => ({
-          headline: a.title,
-          summary: a.description || 'No summary available',
-          impact: 'medium' as const,
-          relatedTickers: ['BTC'],
-        })),
-        sectorsInFocus: [{ sector: 'General', trend: 'stable' as const, reason: 'Consolidation phase' }],
-        upcomingEvents: [],
-        riskAlerts: [],
-      };
-    }
-
-    // Determine BTC trend
-    let btcTrend: string;
-    if (btcChange24h > 5) btcTrend = 'strong rally';
-    else if (btcChange24h > 2) btcTrend = 'upward';
-    else if (btcChange24h > 0) btcTrend = 'slightly bullish';
-    else if (btcChange24h > -2) btcTrend = 'slightly bearish';
-    else if (btcChange24h > -5) btcTrend = 'downward';
-    else btcTrend = 'sharp decline';
+    const json = response.match(/\{[\s\S]*\}/);
+    if (!json) throw new Error('AI brief contains no JSON');
+    const aiData = JSON.parse(json[0]);
+    if (typeof aiData.executiveSummary !== 'string') throw new Error('AI brief has no summary');
 
     return {
       date: targetDate,
       executiveSummary: aiData.executiveSummary,
-      marketOverview: {
-        sentiment: determineSentiment(btcChange24h, fearGreedValue),
-        btcTrend,
-        keyMetrics: {
-          fearGreedIndex: fearGreedValue,
-          btcDominance: Math.round(btcDominance * 10) / 10,
-          totalMarketCap: formatMarketCap(totalMarketCap),
-        },
-      },
+      marketOverview: marketOverview(articles, market),
       topStories: aiData.topStories || [],
       sectorsInFocus: aiData.sectorsInFocus || [],
       upcomingEvents: aiData.upcomingEvents || [],

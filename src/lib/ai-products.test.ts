@@ -26,6 +26,28 @@ const originalEnv = process.env;
 // Mock fetch for AI API calls
 const mockFetch = vi.fn();
 
+/** Make the news feed return one article; a brief is only written for a day with news. */
+async function mockNews() {
+  const news = await import('./crypto-news');
+  return vi.spyOn(news, 'getLatestNews').mockResolvedValue({
+    articles: [
+      {
+        title: 'Bitcoin ETF sees record inflows as institutions return',
+        description: 'Spot funds took in $900 million.',
+        link: 'https://example.com/etf',
+        source: 'CoinDesk',
+        sourceKey: 'coindesk',
+        category: 'general',
+        pubDate: new Date().toISOString(),
+        timeAgo: '1h ago',
+      },
+    ],
+    totalCount: 1,
+    sources: ['CoinDesk'],
+    fetchedAt: new Date().toISOString(),
+  } as Awaited<ReturnType<typeof news.getLatestNews>>);
+}
+
 describe('AI Products Tests', () => {
   beforeEach(() => {
     vi.clearAllMocks();
@@ -124,6 +146,7 @@ describe('AI Products Tests', () => {
       // Import after mocking
       const { generateDailyBrief } = await import('./ai-brief');
       
+      const getLatestNews = await mockNews();
       const brief = await generateDailyBrief('2026-01-22', 'full');
 
       expect(brief).toBeDefined();
@@ -131,7 +154,19 @@ describe('AI Products Tests', () => {
       expect(brief.executiveSummary).toBeDefined();
       expect(brief.marketOverview).toBeDefined();
       expect(brief.marketOverview.sentiment).toMatch(/bullish|bearish|neutral/);
-      expect(brief.marketOverview.keyMetrics).toBeDefined();
+      // An earlier day is written from that day's news, without today's prices.
+      expect(getLatestNews.mock.calls[0][2]).toMatchObject({
+        from: '2026-01-22T00:00:00.000Z',
+        to: '2026-01-22T23:59:59.999Z',
+      });
+      expect(brief.marketOverview.keyMetrics).toEqual({
+        fearGreedIndex: null,
+        btcDominance: null,
+        totalMarketCap: null,
+      });
+      const prompt = mockFetch.mock.calls.map(([, init]) => String(init?.body ?? '')).find((b) => b.includes('daily crypto brief'));
+      expect(prompt).toContain('Bitcoin ETF sees record inflows as institutions return');
+      expect(prompt).toContain('Market data for that day is not available');
       expect(brief.topStories).toBeDefined();
       expect(Array.isArray(brief.topStories)).toBe(true);
       expect(brief.generatedAt).toBeDefined();
@@ -167,13 +202,14 @@ describe('AI Products Tests', () => {
       });
 
       const { generateDailyBrief } = await import('./ai-brief');
+      await mockNews();
       const brief = await generateDailyBrief(undefined, 'summary');
 
       expect(brief).toBeDefined();
       expect(brief.executiveSummary).toBeDefined();
     });
 
-    it('should handle AI errors gracefully with fallback data', async () => {
+    it('should not make up a brief when the AI answer cannot be read', async () => {
       mockFetch.mockImplementation((url: string) => {
         if (url.includes('chat/completions')) {
           return Promise.resolve({
@@ -202,11 +238,10 @@ describe('AI Products Tests', () => {
       });
 
       const { generateDailyBrief } = await import('./ai-brief');
-      const brief = await generateDailyBrief();
+      await mockNews();
 
-      // Should return fallback data instead of throwing
-      expect(brief).toBeDefined();
-      expect(brief.executiveSummary).toBeDefined();
+      // /api/ai/brief then writes the brief from the headlines.
+      await expect(generateDailyBrief()).rejects.toThrow('no JSON');
     });
   });
 
@@ -581,6 +616,7 @@ describe('AI Products Tests', () => {
       
       const { generateDailyBrief } = await import('./ai-brief');
       
+      await mockNews();
       // First call - should make fetch calls
       await generateDailyBrief('2026-01-22');
       const firstCallCount = localMockFetch.mock.calls.length;
