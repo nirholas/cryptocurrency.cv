@@ -23,7 +23,7 @@
  */
 
 import type { MiddlewareHandler } from './types';
-import { firstPartyCookieRemaining, isInternalRequest } from './first-party';
+import { firstPartyCookieRemaining, isInternalRequest, relayedIp } from './first-party';
 
 // The app's own public URL — browser client components fetch same-origin APIs
 const APP_URL = process.env.NEXT_PUBLIC_APP_URL ?? 'https://cryptocurrency.cv';
@@ -74,6 +74,9 @@ export function isTrustedOrigin(origin: string): boolean {
  */
 export const trustedOriginHandler: MiddlewareHandler = async (ctx) => {
   if (!ctx.isApiRoute) return ctx;
+
+  // Our own hosted MCP endpoint calling the API for one of its clients.
+  ctx.clientIp = (await relayedIp(ctx.request)) ?? ctx.clientIp;
 
   const reqOrigin = ctx.request.headers.get('origin') ?? '';
   const secFetchSite = ctx.request.headers.get('sec-fetch-site');

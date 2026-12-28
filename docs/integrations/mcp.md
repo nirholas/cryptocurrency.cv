@@ -35,7 +35,7 @@ claude mcp add --transport http crypto-news https://cryptocurrency.cv/api/mcp
 
 **ChatGPT Developer Mode**, or any other Streamable HTTP client: add `https://cryptocurrency.cv/api/mcp` as the server URL with no authentication.
 
-The hosted route exposes **47 tools**. It is served by the main Next.js app from `src/app/api/mcp/route.ts` and shares the tool registry in `src/lib/mcp/tools.ts`.
+The hosted route exposes **69 tools, 2 resources and 3 prompts**, and accepts every tool name of the local server. It is served by the main Next.js app from `src/app/api/mcp/route.ts` and shares the tool registry in `src/lib/mcp/tools.ts`.
 
 ---
 
@@ -54,7 +54,7 @@ Runs on your machine and talks to the same public API. Useful behind a proxy, or
 }
 ```
 
-The local server exposes **55 tools, 6 resources and 3 prompts** (the hosted route carries the tools only).
+The local server exposes **59 tools, 6 resources and 3 prompts**.
 
 ### From source
 
@@ -88,9 +88,9 @@ Every setting is optional.
 
 | Variable | Default | What it does |
 | --- | --- | --- |
-| `API_BASE` | `https://cryptocurrency.cv` | Point the server at another deployment, e.g. `http://localhost:3000` |
-| `API_KEY` | none | Sent as `x-api-key`. Raises rate limits and unlocks paid endpoints |
-| `API_TIMEOUT_MS` | `10000` | Per-request timeout in milliseconds |
+| `CRYPTO_NEWS_API_BASE` | `https://cryptocurrency.cv` | Point the server at another deployment, e.g. `http://localhost:3000` |
+| `CRYPTO_NEWS_API_KEY` | none | Sent as `x-api-key`. Raises rate limits and unlocks paid endpoints |
+| `CRYPTO_NEWS_TIMEOUT_MS` | `10000` | Per-request timeout in milliseconds |
 | `PORT` | `3333` | Streamable HTTP mode only (`npm run start:http`) |
 
 ```json
@@ -99,7 +99,7 @@ Every setting is optional.
     "crypto-news": {
       "command": "npx",
       "args": ["-y", "@nirholas/free-crypto-news-mcp"],
-      "env": { "API_KEY": "your-key" }
+      "env": { "CRYPTO_NEWS_API_KEY": "your-key" }
     }
   }
 }
@@ -122,6 +122,8 @@ Self-hosted HTTP mode serves the MCP endpoint at `POST /mcp` and a liveness prob
 
 Every tool is read-only and maps onto one real REST route of the API, so anything a tool returns can also be fetched with `curl`. Read-only tools never trigger a confirmation prompt in ChatGPT Developer Mode.
 
+The local server's tools by group:
+
 | Group | Tools | Covers |
 | --- | --- | --- |
 | News | 10 | latest headlines, search, breaking, per-asset feeds |
@@ -133,6 +135,7 @@ Every tool is read-only and maps onto one real REST route of the API, so anythin
 | Reference | 5 | source catalog, categories, health, version |
 | AI | 3 | summaries, question answering, digests |
 | Feeds & Discovery | 2 | `get_rss_feeds`, `list_endpoints` |
+| Provenance | 4 | who published a story first, source leaderboard, feed health |
 
 `list_endpoints` is the one to reach for when you want the live inventory: it returns the OpenAPI path list plus the REST route behind every MCP tool, so a model can discover the API without a docs round trip.
 
@@ -163,7 +166,7 @@ The full per-tool table, with the REST route each tool calls, lives in [`mcp/REA
 
 ## Paid tools
 
-Most tools are free and unauthenticated. A few sit behind the [x402](../X402.md) micropayment gate; those return a readable `Payment required` message naming the endpoint and its price rather than a raw HTTP error, so the model can explain the situation instead of retrying blindly. Set `API_KEY` to use them.
+Most tools are free and unauthenticated. A few sit behind the [x402](../X402.md) micropayment gate; those return a readable `Payment required` message naming the endpoint and its price rather than a raw HTTP error, so the model can explain the situation instead of retrying blindly. Set `CRYPTO_NEWS_API_KEY` to use them.
 
 ---
 
@@ -204,7 +207,7 @@ The `Accept` header matters: Streamable HTTP requires the client to accept both 
 curl https://cryptocurrency.cv/api/health
 ```
 
-**Rate limited.** Anonymous callers get 120 requests per hour per IP on the free-tier routes. Set `API_KEY` for a higher tier.
+**Rate limited.** Anonymous callers get 120 requests per hour per IP on the free-tier routes. Set `CRYPTO_NEWS_API_KEY` for a higher tier.
 
 ---
 

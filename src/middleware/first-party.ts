@@ -31,6 +31,10 @@ import type { NextRequest, NextResponse } from 'next/server';
 
 export const FIRST_PARTY_COOKIE = 'fcn_fp';
 export const INTERNAL_HEADER = 'x-fcn-internal';
+export const RELAYED_IP_HEADER = 'x-fcn-relayed-ip';
+
+/** A relayed address only has to survive one request to this same site. */
+const RELAY_TTL_SECONDS = 60;
 
 /** Cookie lifetime; reissued on page views once less than half remains. */
 const TTL_SECONDS = 2 * 60 * 60;
@@ -111,6 +115,27 @@ export async function issueFirstPartyCookie(request: NextRequest, response: Next
 /** The value server code sends in INTERNAL_HEADER. */
 export function internalRequestToken(): Promise<string> {
   return sign('internal-v1');
+}
+
+/**
+ * RELAYED_IP_HEADER value for a request this server makes to its own public API
+ * on behalf of the caller at `ip`. Unlike the internal token it grants no
+ * trust: the request keeps the anonymous limits and the payment gate, but they
+ * count against that caller instead of against this server's own address.
+ */
+export async function signRelayedIp(ip: string): Promise<string> {
+  const exp = nowSeconds() + RELAY_TTL_SECONDS;
+  return `${exp}.${await sign(`relay-v1.${exp}.${ip}`)}.${ip}`;
+}
+
+/** The caller address signed into the request, or null when absent, expired or forged. */
+export async function relayedIp(request: NextRequest): Promise<string | null> {
+  const [, expiry, signature, ip] =
+    request.headers.get(RELAYED_IP_HEADER)?.match(/^(\d+)\.([\w-]+)\.(.+)$/) ?? [];
+  if (!ip) return null;
+  const remaining = Number(expiry) - nowSeconds();
+  if (remaining <= 0 || remaining > RELAY_TTL_SECONDS) return null;
+  return safeEqual(signature, await sign(`relay-v1.${expiry}.${ip}`)) ? ip : null;
 }
 
 /** True when the request carries a valid server-to-server token. */

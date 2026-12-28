@@ -127,7 +127,7 @@ Restart Claude Desktop, then try: *"Get me the latest Bitcoin news with sentimen
 
 ### Available tools
 
-The local server exposes 55 tools, 6 resources and 3 prompts; the hosted endpoint exposes 47 tools. The full per-tool table is in [`mcp/README.md`](https://github.com/nirholas/cryptocurrency.cv/blob/main/mcp/README.md#tools), and [MCP Server](../integrations/mcp.md) has the group breakdown.
+The local server exposes 59 tools, 6 resources and 3 prompts; the hosted endpoint exposes 69 tools. The full per-tool table is in [`mcp/README.md`](https://github.com/nirholas/cryptocurrency.cv/blob/main/mcp/README.md#tools), and [MCP Server](../integrations/mcp.md) has the group breakdown.
 
 ---
 

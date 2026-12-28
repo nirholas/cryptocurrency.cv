@@ -16,6 +16,7 @@
 
 import { NextResponse } from 'next/server';
 import type { MiddlewareHandler } from './types';
+import { RELAYED_IP_HEADER } from './first-party';
 import { X402_SETTLED_HEADER } from '@/lib/x402/config';
 import { FREE_TIER_PATTERNS, FREE_TIER_MAX_RESULTS, matchesPattern } from './config';
 
@@ -36,6 +37,11 @@ export const apiResponse: MiddlewareHandler = (ctx) => {
   // Only this proxy may say a payment was taken, so a client's copy never survives.
   requestHeaders.delete(X402_SETTLED_HEADER);
   if (ctx.paymentSettled) requestHeaders.set(X402_SETTLED_HEADER, '1');
+  // Routes with their own per-address limit must see the relayed caller too.
+  if (requestHeaders.has(RELAYED_IP_HEADER)) {
+    requestHeaders.delete(RELAYED_IP_HEADER);
+    requestHeaders.set('x-forwarded-for', ctx.clientIp);
+  }
   if (isFreeTierRequest) requestHeaders.set('x-free-tier', '1');
   if (ctx.isApiClient) requestHeaders.set('x-api-client', '1');
   if (ctx.isSperaxOS || ctx.isTrustedOrigin) {

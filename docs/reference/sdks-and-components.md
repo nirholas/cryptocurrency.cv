@@ -424,7 +424,7 @@ Step-by-step tutorials with full working code for every API endpoint:
 
 - **stdio:** For Claude Desktop (local)
 - **HTTP/SSE:** For ChatGPT Developer Mode (remote)
-- **Tools:** 47 over the hosted endpoint, 55 in the local package (plus 6 resources and 3 prompts)
+- **Tools:** 69 over the hosted endpoint, 59 in the local package (3 prompts on both)
 
 ### 📚 Documentation
 

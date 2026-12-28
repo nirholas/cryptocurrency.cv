@@ -99,7 +99,7 @@ mcp/                             # MCP server (TypeScript, builds to dist/)
 ├── src/prompts.ts               # 3 MCP prompts
 ├── src/index.ts                 # stdio transport (Claude Desktop, Cursor)
 └── src/http.ts                  # Streamable HTTP transport (self-hosting)
-                                 # hosted route lives at src/app/api/mcp/route.ts (47 tools)
+                                 # hosted route lives at src/app/api/mcp/route.ts (69 tools)
 
 sdk/                             # Official SDKs (13 languages)
 ├── python/ , typescript/ , go/  # Tier 1 SDKs

@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Hosted MCP server (`/api/mcp` 4.1.0)
+- **69 tools (was 47) and 3 prompts** - the hosted endpoint has the tools and prompts of the local package, and accepts its tool names, its argument names and camelCase forms.
+- **Results are always valid JSON** - long ones were cut mid-document. They are now shortened by whole items and marked `_truncated`, `_originalItems` and `_returnedItems`.
+- **Each client has its own rate limit** - tool calls reached the API from the server's own address, so every client shared one anonymous allowance. They now count against the client that made them.
+- **Arguments reach the API** - options for ETH returned BTC, the order book ignored `exchange`, the events calendar was empty by default, and NFT news returned market stats.
+
 ### MCP server (`@nirholas/free-crypto-news-mcp` 4.0.1, published 2026-12-10)
 - **The package carries `mcpName`**, so the MCP Registry can verify `io.github.nirholas/free-crypto-news` against npm. `server.json` lists 4.0.1.
 - **`serverInfo.version` and the User-Agent report the installed release** - both said 4.0.0 from a hardcoded constant; they now read `package.json`. The smoke test checks both and the `server.json` versions.

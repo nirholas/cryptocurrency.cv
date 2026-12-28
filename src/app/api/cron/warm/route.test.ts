@@ -13,7 +13,7 @@ async function warmedUrls(appUrl: string | undefined): Promise<string[]> {
   vi.stubEnv('CRON_SECRET', 'warm-secret');
   vi.stubEnv('NEXT_PUBLIC_APP_URL', appUrl);
   vi.stubEnv('VERCEL_URL', undefined);
-  const fetchMock = vi.fn(async () => new Response('ok'));
+  const fetchMock = vi.fn(async (_url: string | URL | Request) => new Response('ok'));
   vi.stubGlobal('fetch', fetchMock);
 
   const { GET } = await import('./route');

@@ -15,7 +15,9 @@
  * install. Each POST carries one JSON-RPC message; a fresh server + transport
  * pair is built per request, so the route needs no session state and scales
  * horizontally. Tools proxy the public REST API on this origin with the same
- * auth and x402 rules as any other anonymous caller.
+ * auth, x402 and rate-limit rules as any other anonymous caller. Each request
+ * carries the MCP client's address, signed, so that the limits count against
+ * that client and not against this server, which every client would share.
  *
  * @module app/api/mcp
  */
@@ -45,6 +47,8 @@ import {
   getTool,
   toolDescriptor,
 } from '@/lib/mcp/tools';
+import { getClientIp } from '@/middleware/config';
+import { RELAYED_IP_HEADER, signRelayedIp } from '@/middleware/first-party';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -197,7 +201,7 @@ async function readOpenApi(): Promise<string> {
   return response.text();
 }
 
-function createServer(): Server {
+function createServer(clientIp: string): Server {
   const server = new Server(
     { name: MCP_SERVER_NAME, version: MCP_SERVER_VERSION },
     {
@@ -216,7 +220,11 @@ function createServer(): Server {
     if (!tool) {
       return { content: [{ type: 'text', text: `Unknown tool: ${request.params.name}` }], isError: true };
     }
-    const result = await executeTool(tool, request.params.arguments ?? {}, { apiBase: apiBase(), userAgent: USER_AGENT });
+    const result = await executeTool(tool, request.params.arguments ?? {}, {
+      apiBase: apiBase(),
+      userAgent: USER_AGENT,
+      headers: { [RELAYED_IP_HEADER]: await signRelayedIp(clientIp) },
+    });
     return { content: result.content, isError: result.isError };
   });
 
@@ -258,7 +266,7 @@ function withCors(response: Response): Response {
 }
 
 async function handle(request: Request): Promise<Response> {
-  const server = createServer();
+  const server = createServer(getClientIp(request));
   const transport = new WebStandardStreamableHTTPServerTransport({
     sessionIdGenerator: undefined,
     enableJsonResponse: true,

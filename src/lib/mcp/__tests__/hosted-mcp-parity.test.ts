@@ -7,6 +7,7 @@
 
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
+import { NextRequest, type NextResponse } from 'next/server';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { OPTIONS, POST } from '@/app/api/mcp/route';
 import {
@@ -22,6 +23,12 @@ import {
   truncateJsonSafely,
   type ToolArgs,
 } from '@/lib/mcp/tools';
+import { apiResponse } from '@/middleware/api-response';
+import { compose } from '@/middleware/compose';
+import { observability } from '@/middleware/observability';
+import { rateLimitHandler } from '@/middleware/rate-limit';
+import { trustedOriginHandler } from '@/middleware/trusted-origins';
+import type { MiddlewareContext } from '@/middleware/types';
 
 const STDIO_NAMES = [
   ...readFileSync(resolve(process.cwd(), 'mcp/src/tools.ts'), 'utf8').matchAll(/^ {4}name: '([a-z0-9_]+)',$/gm),
@@ -198,17 +205,16 @@ describe('executeTool results', () => {
     expect(rows).toEqual(trades.slice(0, rows.length));
   });
 
-  it('keeps every tool parseable on a 100 KB payload', async () => {
-    const args = Object.fromEntries(ADDED.map(([name, value]) => [name, value]));
-    const required = { keywords: 'x', coins: 'bitcoin', question: 'why?' };
-    for (const { name, responseType } of MCP_TOOLS) {
-      if (responseType === 'text') continue;
-      const { text, isError } = await run(name, args[name] ?? required, { data: { rows: trades }, sources: trades, paths: { '/api/defi': {} } });
-      expect(isError, name).toBeUndefined();
-      expect(text.length, name).toBeLessThanOrEqual(MAX_RESULT_CHARS);
-      expect(JSON.parse(text), name).toBeTypeOf('object');
-    }
-  });
+  it.each(MCP_TOOLS.filter((t) => t.responseType !== 'text').map((t) => t.name))(
+    'keeps %s parseable on a 100 KB payload',
+    async (name) => {
+      const args = ADDED.find(([added]) => added === name)?.[1] ?? { keywords: 'x', coins: 'bitcoin', question: 'why?' };
+      const { text, isError } = await run(name, args, { data: { rows: trades }, sources: trades, paths: { '/api/defi': {} } });
+      expect(isError).toBeUndefined();
+      expect(text.length).toBeLessThanOrEqual(MAX_RESULT_CHARS);
+      expect(JSON.parse(text)).toBeTypeOf('object');
+    },
+  );
 
   it.each([
     ['one long string', { text: '😀"\\'.repeat(40_000) }],
@@ -246,11 +252,11 @@ describe('executeTool results', () => {
 });
 
 describe('POST /api/mcp', () => {
-  async function rpc(method: string, params: Record<string, unknown> = {}) {
+  async function rpc(method: string, params: Record<string, unknown> = {}, ip = '203.0.113.1') {
     const response = await POST(
       new Request('https://cryptocurrency.cv/api/mcp', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json', Accept: 'application/json, text/event-stream' },
+        headers: { 'Content-Type': 'application/json', Accept: 'application/json, text/event-stream', 'X-Forwarded-For': ip },
         body: JSON.stringify({ jsonrpc: '2.0', id: 1, method, params }),
       }),
     );
@@ -278,6 +284,29 @@ describe('POST /api/mcp', () => {
     const { result } = await rpc('tools/call', { name: 'getNftNews', arguments: { limit: 3 } });
     expect(String(fetchMock.mock.calls[0][0])).toMatch(/\/api\/search\?q=NFT&type=news&limit=3$/);
     expect(JSON.parse(result.content[0].text)).toEqual({ articles: [{ title: 'NFT' }] });
+  });
+
+  it('counts tool calls against each client, not against the server they come from', async () => {
+    const limits = compose(observability, trustedOriginHandler, rateLimitHandler, apiResponse);
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (url, init) => {
+      const headers = new Headers(init?.headers);
+      // The proxy in front of the app writes the address it sees: this server's own.
+      headers.set('X-Forwarded-For', '198.51.100.1');
+      const request = new NextRequest(String(url), { headers });
+      const ctx = { request, pathname: request.nextUrl.pathname, isApiRoute: true, headers: {}, startTime: 0 };
+      const response = (await limits(ctx as unknown as MiddlewareContext)) as NextResponse;
+      if (response.status !== 200) return new Response(response.body, { status: response.status });
+      expect(response.headers.get('x-middleware-request-x-forwarded-for')).toMatch(/^203\.0\.113\.5[01]$/);
+      return Response.json({ ok: true });
+    });
+    const call = async (ip: string) =>
+      (await rpc('tools/call', { name: 'get_dex_volumes', arguments: {} }, ip)).result.isError === true;
+
+    const first: boolean[] = [];
+    for (let i = 0; i < 21; i += 1) first.push(await call('203.0.113.50'));
+    expect(first.slice(0, 20)).not.toContain(true);
+    expect(first[20]).toBe(true);
+    expect(await call('203.0.113.51')).toBe(false);
   });
 
   it('lists the three prompts', async () => {

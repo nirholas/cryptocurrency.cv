@@ -18,7 +18,9 @@ import {
   FIRST_PARTY_COOKIE,
   INTERNAL_HEADER,
   firstPartyCookieRemaining,
+  RELAYED_IP_HEADER,
   internalRequestToken,
+  signRelayedIp,
   issueFirstPartyCookie,
 } from '@/middleware/first-party';
 import type { MiddlewareContext } from '@/middleware/types';
@@ -218,5 +220,33 @@ describe('first-party trust', () => {
     const ctx = createContext({ origin: 'https://chat.sperax.io' });
     const result = (await trustedOriginHandler(ctx)) as MiddlewareContext;
     expect(result.trustedBucket).toBe('partner:chat.sperax.io');
+  });
+});
+
+// =============================================================================
+// Relayed client address
+// =============================================================================
+
+describe('relayed client address', () => {
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  const run = async (value: string) =>
+    (await trustedOriginHandler(createContext({ [RELAYED_IP_HEADER]: value }))) as MiddlewareContext;
+
+  it.each(['203.0.113.7', '2001:db8::7'])('meters the request against %s without trusting it', async (ip) => {
+    const ctx = await run(await signRelayedIp(ip));
+    expect(ctx.clientIp).toBe(ip);
+    expect(ctx.isTrustedOrigin).toBe(false);
+  });
+
+  it('ignores a forged, altered or expired address', async () => {
+    const signed = await signRelayedIp('203.0.113.7');
+    for (const value of ['203.0.113.7', 'x.y.203.0.113.7', signed.replace('113.7', '113.8')]) {
+      expect((await run(value)).clientIp).toBe('127.0.0.1');
+    }
+    vi.useFakeTimers({ now: Date.now() + 61_000 });
+    expect((await run(signed)).clientIp).toBe('127.0.0.1');
   });
 });

@@ -116,7 +116,7 @@ Python, Go, PHP, Rust, Ruby, Swift, Kotlin, Java, C#, and R clients live in [`sd
 | **Endpoints** | 450+ routes: news, search, categories, market data, DeFi, whales, regulatory, portfolio, trading signals, feeds. [Catalog](docs/reference/endpoints.md) |
 | **Historical archive** | 662,047 articles from September 2017 onward, searchable by date, ticker, sentiment and full text. [Archive](docs/reference/archive.md) |
 | **AI endpoints** | Summaries, sentiment, fact-checks, narratives, research mode, RAG over the archive, daily briefs. Run on a configurable provider (OpenAI, Anthropic, Groq, OpenRouter or Gemini); anonymous callers share the 20 requests/hour limit. [AI docs](docs/AI-FEATURES.md) |
-| **MCP server** | Hosted Streamable-HTTP endpoint (47 tools) plus a local stdio server (59 tools). [Below](#-mcp-server) |
+| **MCP server** | Hosted Streamable-HTTP endpoint (69 tools) plus a local stdio server (59 tools). [Below](#-mcp-server) |
 | **Feeds and streaming** | RSS 2.0, Atom, OPML, Server-Sent Events, WebSocket. [Realtime](docs/REALTIME.md) |
 | **Widgets** | Drop-in HTML/JS news ticker and carousel. [`widget/`](widget/) |
 | **Web app** | 100+ pages: dashboards, portfolio, watchlists, alerts, charts, installable PWA. [Pages](docs/reference/pages.md) |
@@ -208,7 +208,7 @@ Schema, directory layout and every query parameter: [docs/reference/archive.md](
 
 ## 🔮 MCP Server
 
-Use the whole API from Claude Desktop, Claude Code, Cursor, or any Model Context Protocol client. The hosted endpoint lists 47 tools and the local stdio server 59 (news, search, archive, sentiment, market data, portfolio); the full local tool list is in [mcp/README.md](mcp/README.md).
+Use the whole API from Claude Desktop, Claude Code, Cursor, or any Model Context Protocol client. The hosted endpoint lists 69 tools and the local stdio server 59 (news, search, archive, sentiment, market data, portfolio); the full local tool list is in [mcp/README.md](mcp/README.md).
 
 **Hosted endpoint, zero install.** A Streamable-HTTP server runs at `https://cryptocurrency.cv/api/mcp`:
 

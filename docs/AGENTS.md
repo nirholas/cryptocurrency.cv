@@ -10,7 +10,7 @@ Free Crypto News provides multiple integration points for AI agents:
 
 | Integration | Protocol | Tools/Actions | Use Case |
 |-------------|----------|---------------|----------|
-| **MCP Server** | Model Context Protocol (Streamable HTTP or stdio) | 47 hosted tools at `https://cryptocurrency.cv/api/mcp`; 55 tools, 6 resources and 3 prompts locally | Claude Code, Claude Desktop, Cursor, ChatGPT Dev Mode, any MCP client |
+| **MCP Server** | Model Context Protocol (Streamable HTTP or stdio) | 69 hosted tools at `https://cryptocurrency.cv/api/mcp`; 59 tools, 6 resources and 3 prompts locally | Claude Code, Claude Desktop, Cursor, ChatGPT Dev Mode, any MCP client |
 | **ChatGPT Plugin** | OpenAI Actions | 6 endpoints | ChatGPT Plus/Enterprise |
 | **LangChain Tools** | LangChain | 5 tools | Custom AI agents |
 | **x402 Discovery** | x402 Protocol | 10 paid endpoints | Autonomous payments |

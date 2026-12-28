@@ -41,7 +41,7 @@ curl "https://cryptocurrency.cv/api/sentiment?asset=BTC"
 
 ## MCP Server (Model Context Protocol)
 
-Two ways to use the MCP server (47 tools on the hosted endpoint, 59 in the local stdio server; the local list is in [mcp/README.md](mcp/README.md)):
+Two ways to use the MCP server (69 tools on the hosted endpoint, 59 in the local stdio server; the local list is in [mcp/README.md](mcp/README.md)):
 
 **Hosted, zero install.** A Streamable-HTTP endpoint runs at `https://cryptocurrency.cv/api/mcp`. Any client that speaks Streamable HTTP (Claude Desktop, Claude Code, Cursor, and others) can use it:
 

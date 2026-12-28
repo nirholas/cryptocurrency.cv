@@ -77,9 +77,9 @@ Every setting is optional.
 
 | Variable | Default | What it does |
 | --- | --- | --- |
-| `API_BASE` | `https://cryptocurrency.cv` | Point the server at another deployment, for example `http://localhost:3000` |
-| `API_KEY` | none | Sent as `x-api-key`. Raises rate limits and unlocks paid endpoints |
-| `API_TIMEOUT_MS` | `10000` | Per-request timeout in milliseconds |
+| `CRYPTO_NEWS_API_BASE` | `https://cryptocurrency.cv` | Point the server at another deployment, for example `http://localhost:3000` |
+| `CRYPTO_NEWS_API_KEY` | none | Sent as `x-api-key`. Raises rate limits and unlocks paid endpoints |
+| `CRYPTO_NEWS_TIMEOUT_MS` | `10000` | Per-request timeout in milliseconds |
 
 ```json
 {
@@ -87,7 +87,7 @@ Every setting is optional.
     "crypto-news": {
       "command": "npx",
       "args": ["-y", "@nirholas/free-crypto-news-mcp"],
-      "env": { "API_KEY": "your-key" }
+      "env": { "CRYPTO_NEWS_API_KEY": "your-key" }
     }
   }
 }
@@ -108,7 +108,7 @@ The hosted endpoint at `https://cryptocurrency.cv/api/mcp` serves this same tool
 
 ## Paid endpoints
 
-Most tools are free and unauthenticated. A few sit behind the [x402](https://cryptocurrency.cv/x402) micropayment gate; those tools return a readable `Payment required` message naming the endpoint and its price rather than a raw HTTP error, so the model can explain the situation instead of retrying blindly. Set `API_KEY` to use them.
+Most tools are free and unauthenticated. A few sit behind the [x402](https://cryptocurrency.cv/x402) micropayment gate; those tools return a readable `Payment required` message naming the endpoint and its price rather than a raw HTTP error, so the model can explain the situation instead of retrying blindly. Set `CRYPTO_NEWS_API_KEY` to use them.
 
 ---
 

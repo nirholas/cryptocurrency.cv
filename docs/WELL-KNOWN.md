@@ -269,9 +269,9 @@ The MCP (Model Context Protocol) server can be discovered via:
 
 | Method | URL or command | Tools |
 |--------|----------------|-------|
-| **Streamable HTTP (hosted)** | `https://cryptocurrency.cv/api/mcp` | 47 |
-| **Local stdio** | `npx -y @nirholas/free-crypto-news-mcp` | 55 (+6 resources, 3 prompts) |
-| **Local stdio, from source** | `node mcp/dist/index.js` (after `npm run build`) | 55 |
+| **Streamable HTTP (hosted)** | `https://cryptocurrency.cv/api/mcp` | 69 (+2 resources, 3 prompts) |
+| **Local stdio** | `npx -y @nirholas/free-crypto-news-mcp` | 59 (+6 resources, 3 prompts) |
+| **Local stdio, from source** | `node mcp/dist/index.js` (after `npm run build`) | 59 |
 
 See [MCP Server Integration](integrations/mcp.md) for details.
 

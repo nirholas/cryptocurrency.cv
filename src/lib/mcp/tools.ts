@@ -1092,6 +1092,8 @@ export interface ToolResult {
 export interface ExecuteOptions {
   apiBase?: string;
   userAgent: string;
+  /** Extra request headers, sent with every call. */
+  headers?: Record<string, string>;
   fetchImpl?: typeof fetch;
   timeoutMs?: number;
 }
@@ -1338,6 +1340,7 @@ export async function executeTool(tool: ToolDefinition, args: ToolArgs, options:
   }
 
   const headers: Record<string, string> = {
+    ...options.headers,
     'User-Agent': options.userAgent,
     Accept: tool.responseType === 'text' ? 'application/rss+xml, application/xml, text/xml, application/json' : 'application/json',
   };

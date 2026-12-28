@@ -164,7 +164,7 @@ Full schema: [`chatgpt/openapi.yaml`](https://github.com/nirholas/cryptocurrency
 
 ## 🔮 MCP Server (Claude Desktop & ChatGPT Developer Mode)
 
-The MCP server gives AI assistants live crypto news. The hosted endpoint exposes **47 tools**; the local package exposes **55 tools, 6 resources and 3 prompts** (full list in [`mcp/README.md`](https://github.com/nirholas/cryptocurrency.cv/blob/main/mcp/README.md)).
+The MCP server gives AI assistants live crypto news. The hosted endpoint exposes **69 tools and 3 prompts**; the local package exposes **59 tools, 6 resources and 3 prompts** (full list in [`mcp/README.md`](https://github.com/nirholas/cryptocurrency.cv/blob/main/mcp/README.md)).
 
 ### Option 0: Hosted endpoint, zero install
 
@@ -193,7 +193,7 @@ claude mcp add --transport http crypto-news https://cryptocurrency.cv/api/mcp
 | `get_defi_news`         | DeFi-specific news             |
 | `get_bitcoin_news`      | Bitcoin-specific news          |
 | `get_breaking_news`     | Breaking news (last 2 hours)   |
-| `get_news_sources`      | List all sources               |
+| `list_sources`          | List all sources               |
 | `get_api_health`        | API health check               |
 | `get_trending_topics`   | Trending topics with sentiment |
 | `get_crypto_stats`      | Analytics & statistics         |
@@ -206,7 +206,7 @@ claude mcp add --transport http crypto-news https://cryptocurrency.cv/api/mcp
 ### Option 1: hosted endpoint (nothing to install)
 
 `https://cryptocurrency.cv/api/mcp` speaks Streamable HTTP, is stateless, and
-needs no key. 47 tools.
+needs no key. 69 tools.
 
 ```bash
 claude mcp add --transport http crypto-news https://cryptocurrency.cv/api/mcp
@@ -226,7 +226,7 @@ Claude Desktop, Cursor and Windsurf take the same URL:
 
 ### Option 2: local stdio server
 
-The published package is `@nirholas/free-crypto-news-mcp` (55 tools, 6
+The published package is `@nirholas/free-crypto-news-mcp` (59 tools, 6
 resources, 3 prompts).
 
 **Mac:** `~/Library/Application Support/Claude/claude_desktop_config.json`
