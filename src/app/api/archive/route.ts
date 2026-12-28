@@ -35,7 +35,8 @@ import {
 } from '@/lib/db/queries';
 import { logSafe } from '@/lib/log-safe';
 
-export const runtime = 'edge';
+// The articles saved on this server are read from disk (lib/article-store)
+export const runtime = 'nodejs';
 
 /** Parse an integer query value, falling back on garbage and clamping to [min, max]. */
 function clampInt(raw: string | null, fallback: number, min: number, max: number): number {
@@ -69,7 +70,7 @@ async function loadRangeStats(): Promise<ArchiveV2Stats | null> {
 /**
  * GET /api/archive - Query historical news archive
  * 
- * Access 662,000+ crypto news articles from 2017-2025.
+ * Access 662,000+ crypto news articles from 2017 on, plus those saved since.
  * 
  * Query Parameters:
  * - start_date: Start date (YYYY-MM-DD)

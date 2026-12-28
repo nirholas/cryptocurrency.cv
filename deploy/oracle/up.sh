@@ -171,6 +171,10 @@ else
   log "WARNING: ccv-cache did not start; each replica keeps its own cache"
 fi
 
+# Saved articles live outside the containers, so a deploy never touches them.
+# 1001 is the user the app runs as in the image.
+install -d -o 1001 -g 1001 "${ROOT}/archive" || die "could not create ${ROOT}/archive"
+
 remove_color() {
   docker ps -aq --filter "label=ccv.color=$1" | xargs -r docker rm -f >/dev/null 2>&1
 }
@@ -183,6 +187,7 @@ start_replica() { # number
     --restart unless-stopped --init --memory "$((HEAP_MB + 3072))m" \
     --add-host "${DOMAIN}:host-gateway" \
     --env-file "${ROOT}/app.env" \
+    -v "${ROOT}/archive:/data/archive" -e ARTICLE_STORE_DIR=/data/archive \
     -e NODE_OPTIONS="--max-old-space-size=${HEAP_MB}" -e WARM_LOOPBACK=1 "${cache[@]}" \
     --health-cmd 'wget -q -T 8 -O /dev/null http://127.0.0.1:3000/api/version' \
     --health-interval 20s --health-timeout 10s --health-retries 4 --health-start-period 60s \
@@ -534,7 +539,8 @@ timer() { # name description OnCalendar
 unit 'ccv-cron@' 'cryptocurrency.cv cron /api/cron/%i' "${ROOT}/cron.sh %i"
 unit ccv-watch 'cryptocurrency.cv watchdog' "${ROOT}/watch.sh"
 timer ccv-cron@warm 'cryptocurrency.cv warm' '*-*-* *:*:00'
-timer ccv-cron@archive 'cryptocurrency.cv archive' '*-*-* *:00:00'
+# Busy feeds list an article for less than an hour, so this runs more often than vercel.json
+timer ccv-cron@archive 'cryptocurrency.cv archive' '*-*-* *:05/10:00'
 timer ccv-cron@expire-subscriptions 'cryptocurrency.cv expire-subscriptions' '*-*-* 03:15:00'
 timer ccv-watch 'cryptocurrency.cv watchdog' '*-*-* *:*:30'
 systemctl daemon-reload

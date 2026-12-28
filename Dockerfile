@@ -62,6 +62,9 @@ COPY --from=builder --chown=nextjs:nodejs /app/messages ./messages
 COPY --from=builder --chown=nextjs:nodejs /app/docs ./docs
 COPY --from=builder --chown=nextjs:nodejs /app/mkdocs.yml ./mkdocs.yml
 
+# Mount point for ARTICLE_STORE_DIR; a new volume takes over this ownership
+RUN mkdir -p /data/archive && chown nextjs:nodejs /data/archive
+
 USER nextjs
 
 EXPOSE 3000

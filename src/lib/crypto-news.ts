@@ -4469,6 +4469,99 @@ async function fetchAllInParallel(
 }
 
 /**
+ * Fetch the given sources now. Returns whatever has arrived after
+ * AGGREGATION_TIMEOUT_MS; the remaining feeds keep filling their own caches in
+ * the background for the next call.
+ */
+async function fetchLiveArticles(
+  sourceKeys: SourceKey[],
+  includeApiSources: boolean,
+): Promise<NewsArticle[]> {
+  const AGGREGATION_TIMEOUT_MS = 20_000;
+
+  const partial: NewsArticle[] = [];
+  const aggregationPromise = (async () => {
+    const [rssArticles, apiArticles] = await Promise.all([
+      fetchAllInParallel(sourceKeys, fetchFeed, partial),
+      // Only fetch API sources if not filtering by specific RSS source
+      includeApiSources ? fetchAllApiSources() : Promise.resolve([]),
+    ]);
+    return [...rssArticles, ...apiArticles];
+  })();
+
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const timeoutPromise = new Promise<NewsArticle[]>((resolve) => {
+    timer = setTimeout(() => {
+      console.warn(
+        `[fetchLiveArticles] Aggregation exceeded ${AGGREGATION_TIMEOUT_MS}ms — returning ${partial.length} partial results`,
+      );
+      resolve([...partial]);
+    }, AGGREGATION_TIMEOUT_MS);
+  });
+
+  const articles = await Promise.race([aggregationPromise, timeoutPromise]);
+  if (timer) clearTimeout(timer);
+  return articles;
+}
+
+/** How long a saved article stays in the news lists; the archive keeps it for good. */
+const SAVED_ARTICLE_DAYS = 30;
+
+/**
+ * Recent articles saved by the archive job (lib/article-store), so a story stays
+ * in the lists after its feed drops it. `sourceKeys` null means every source.
+ */
+async function getSavedArticles(sourceKeys: Set<string> | null): Promise<NewsArticle[]> {
+  // A constant in every bundle: keeps the file system code out of edge and browser builds
+  if (process.env.NEXT_RUNTIME === 'nodejs') {
+    try {
+      const { readRecentStored } = await import('./article-store');
+      return (await readRecentStored(SAVED_ARTICLE_DAYS))
+        .filter((a) => !sourceKeys || sourceKeys.has(a.source_key))
+        .map((a) => {
+          const pubDate = a.pub_date ?? a.first_seen;
+          const meta = a.feed_meta ?? {};
+          return {
+            title: a.title,
+            link: a.link,
+            description: a.description || undefined,
+            imageUrl: meta.image_url,
+            pubDate,
+            dateEstimated: meta.date_estimated,
+            source: a.source,
+            sourceKey: a.source_key,
+            category: a.category,
+            timeAgo: meta.date_estimated ? 'Recently' : getTimeAgo(new Date(pubDate)),
+            author: meta.author,
+            authorSlug: meta.author_slug,
+            contentType: meta.content_type,
+            tier: meta.tier,
+            credibility: meta.credibility,
+            reputation: meta.reputation,
+          };
+        });
+    } catch (error) {
+      console.error('[getSavedArticles] Could not read saved articles:', error);
+    }
+  }
+  return [];
+}
+
+/**
+ * Everything the feeds list right now that belongs in the archive. Unlike the
+ * news lists this keeps headlines in every script, because the title comparison
+ * those use to drop duplicates only looks at Latin letters and digits.
+ */
+export async function getArticlesToArchive(): Promise<NewsArticle[]> {
+  const now = Date.now();
+  const live = await fetchLiveArticles(Object.keys(RSS_SOURCES) as SourceKey[], true);
+  return live.filter((a) => {
+    const published = new Date(a.pubDate).getTime();
+    return Boolean(a.title && a.link) && published <= now && isEditorialArticle(a, a.category);
+  });
+}
+
+/**
  * Fetch from multiple sources in parallel with concurrency limit.
  * Now includes both RSS feeds and API sources for better reliability.
  *
@@ -4490,35 +4583,19 @@ async function fetchMultipleSources(
     aggregateKey,
     90,
     async () => {
-      // Overall timeout guard: return whatever results are available within
-      // AGGREGATION_TIMEOUT_MS and let the remaining feeds keep filling the
-      // partial sink in the background for the next cache fill.
-      const AGGREGATION_TIMEOUT_MS = 20_000;
+      const [live, saved] = await Promise.all([
+        fetchLiveArticles(sourceKeys, includeApiSources),
+        getSavedArticles(isAllSources && includeApiSources ? null : new Set(sourceKeys)),
+      ]);
+      // The live copy of an article wins, except for undated ones: those get a
+      // new date on every fetch, and with it a new URL.
+      const allArticles = [
+        ...live.filter((a) => !a.dateEstimated),
+        ...saved,
+        ...live.filter((a) => a.dateEstimated),
+      ];
 
-      const partial: NewsArticle[] = [];
-      const aggregationPromise = (async () => {
-        const [rssArticles, apiArticles] = await Promise.all([
-          fetchAllInParallel(sourceKeys, fetchFeed, partial),
-          // Only fetch API sources if not filtering by specific RSS source
-          includeApiSources ? fetchAllApiSources() : Promise.resolve([]),
-        ]);
-        return [...rssArticles, ...apiArticles];
-      })();
-
-      let timer: ReturnType<typeof setTimeout> | undefined;
-      const timeoutPromise = new Promise<NewsArticle[]>((resolve) => {
-        timer = setTimeout(() => {
-          console.warn(
-            `[fetchMultipleSources] Aggregation exceeded ${AGGREGATION_TIMEOUT_MS}ms — returning ${partial.length} partial results`,
-          );
-          resolve([...partial]);
-        }, AGGREGATION_TIMEOUT_MS);
-      });
-
-      const allArticles = await Promise.race([aggregationPromise, timeoutPromise]);
-      if (timer) clearTimeout(timer);
-
-      // Deduplicate by title similarity
+      // Deduplicate by link and by title similarity
       const seen = new Set<string>();
       const deduped = allArticles.filter((article) => {
         // Normalize title for dedup
@@ -4526,8 +4603,9 @@ async function fetchMultipleSources(
           .toLowerCase()
           .replace(/[^a-z0-9]/g, '')
           .slice(0, 50);
-        if (seen.has(normalized)) return false;
+        if (seen.has(normalized) || seen.has(article.link)) return false;
         seen.add(normalized);
+        seen.add(article.link);
         return true;
       });
 

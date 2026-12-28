@@ -93,7 +93,7 @@ bash deploy/oracle/verify.sh
 
 **Outage alarm.** The watchdog runs on the server, so it cannot report that the server is gone. Create a check at an outside monitor that expects a regular ping (for example healthchecks.io, period 1 minute, grace 5) and put `WATCHDOG_PING_URL=<its URL>` in `/opt/cryptocurrency-cv/watch.env`.
 
-**Replacing the server** (for example a billed AMD one with a free A1): launch the new one with a different `NAME`, deploy and verify it, then run `a1-retry.sh` again with that `NAME` and `MOVE_IP=1`. Visitors move with the address and DNS stays as it is.
+**Replacing the server** (for example a billed AMD one with a free A1): launch the new one with a different `NAME`, deploy and verify it, then run `a1-retry.sh` again with that `NAME` and `MOVE_IP=1`. Visitors move with the address and DNS stays as it is. Before moving the address, copy `/opt/cryptocurrency-cv/archive` to the new server (`rsync -a`, owner 1001): it holds every article saved since launch and exists nowhere else.
 
 ## Notes
 

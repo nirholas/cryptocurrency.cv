@@ -11,41 +11,35 @@
 /**
  * Cron Job: Archive News
  *
- * GET /api/cron/archive - Fetch and archive current news articles
+ * GET /api/cron/archive - Save every article the feeds list that is not saved yet
  *
- * ═══════════════════════════════════════════════════════════════
- * ZERO DEPENDENCIES - Works without any API keys or external services!
- * ═══════════════════════════════════════════════════════════════
+ * Feeds only list their newest items, so whatever is not saved while it is listed
+ * is lost. Articles go to the first storage that is configured:
  *
- * Trigger Options (no GitHub Actions required):
- * 1. External cron services (cron-job.org, Uptime Robot - both FREE)
- * 2. Manual API call or browser visit
- * 3. Vercel Cron (add to vercel.json if you enable it later)
+ * 1. ARTICLE_STORE_DIR: a directory on the server (lib/article-store). The
+ *    archive, the article pages and the news lists read from it.
+ * 2. KV_REST_API_URL and KV_REST_API_TOKEN: Vercel KV, kept for 90 days.
  *
- * Storage: Returns archived articles in JSON response for external storage
+ * With neither, nothing can be saved and the job answers 503, so that the
+ * scheduler reports it instead of counting it as a success.
  *
- * Security: 
- * - If CRON_SECRET is set → requires authentication
- * - If CRON_SECRET is NOT set → endpoint is public (for easy testing)
+ * Security:
+ * - CRON_SECRET is required in production, as `Authorization: Bearer <secret>`
  *
  * @example
- * // No auth needed if CRON_SECRET not set
- * curl "https://cryptocurrency.cv/api/cron/archive"
- *
- * // With auth (if CRON_SECRET is set)
  * curl -H "Authorization: Bearer YOUR_SECRET" "https://cryptocurrency.cv/api/cron/archive"
  */
 
 import { type NextRequest, NextResponse } from 'next/server';
-import { getLatestNews, type NewsArticle } from '@/lib/crypto-news';
+import { toStoredArticle } from '@/lib/archive-v2';
+import { getArticleStoreDir, storeArticles } from '@/lib/article-store';
+import { getArticlesToArchive, type NewsArticle } from '@/lib/crypto-news';
 import { logger } from '@/lib/logger';
 import { parseDate } from '@/lib/query-params';
 
 export const runtime = 'nodejs';
 export const maxDuration = 60;
 
-// In-memory storage for serverless (will reset between cold starts)
-// For production, use KV store or database
 interface ArchiveEntry {
   id: string;
   slug: string;
@@ -127,12 +121,11 @@ function generateArticleId(article: NewsArticle): string {
 }
 
 /**
- * Archive articles to KV store (if configured) or return for external storage
+ * Save articles to Vercel KV
  */
-async function archiveArticles(articles: NewsArticle[]): Promise<{
+async function archiveToKv(articles: NewsArticle[]): Promise<{
   archived: number;
   duplicates: number;
-  entries: ArchiveEntry[];
 }> {
   const now = new Date().toISOString();
   const entries: ArchiveEntry[] = [];
@@ -162,50 +155,36 @@ async function archiveArticles(articles: NewsArticle[]): Promise<{
     });
   }
 
-  // Try to persist to Vercel KV if available
-  if (process.env.KV_REST_API_URL && process.env.KV_REST_API_TOKEN) {
-    try {
-      // Dynamic import to avoid build errors if not installed
-      const { kv } = await import('@vercel/kv');
+  // Dynamic import to avoid build errors if not installed
+  const { kv } = await import('@vercel/kv');
 
-      // Get existing archive for today
-      const today = now.split('T')[0];
-      const key = `archive:${today}`;
+  // Get existing archive for today
+  const today = now.split('T')[0];
+  const key = `archive:${today}`;
 
-      const existing = await kv.get<ArchiveEntry[]>(key) || [];
-      const existingIds = new Set(existing.map(e => e.id));
+  const existing = (await kv.get<ArchiveEntry[]>(key)) || [];
+  const existingIds = new Set(existing.map((e) => e.id));
 
-      // Filter out duplicates
-      const newEntries = entries.filter(e => !existingIds.has(e.id));
+  // Filter out duplicates
+  const newEntries = entries.filter((e) => !existingIds.has(e.id));
 
-      if (newEntries.length > 0) {
-        // Append to today's archive
-        await kv.set(key, [...existing, ...newEntries], {
-          ex: 60 * 60 * 24 * 90, // Expire after 90 days
-        });
+  if (newEntries.length > 0) {
+    // Append to today's archive
+    await kv.set(key, [...existing, ...newEntries], {
+      ex: 60 * 60 * 24 * 90, // Expire after 90 days
+    });
 
-        // Update index
-        const indexKey = 'archive:index';
-        const index = await kv.get<string[]>(indexKey) || [];
-        if (!index.includes(today)) {
-          await kv.set(indexKey, [...index, today].sort());
-        }
-      }
-
-      return {
-        archived: newEntries.length,
-        duplicates: duplicates + (entries.length - newEntries.length),
-        entries: newEntries,
-      };
-    } catch (error) {
-      console.error('KV storage failed, falling back to response-only:', error);
+    // Update index
+    const indexKey = 'archive:index';
+    const index = (await kv.get<string[]>(indexKey)) || [];
+    if (!index.includes(today)) {
+      await kv.set(indexKey, [...index, today].sort());
     }
   }
 
   return {
-    archived: entries.length,
-    duplicates,
-    entries,
+    archived: newEntries.length,
+    duplicates: duplicates + (entries.length - newEntries.length),
   };
 }
 
@@ -223,43 +202,47 @@ export async function GET(request: NextRequest) {
 
   const startTime = Date.now();
 
-  try {
-    // Fetch current news
-    logger.info('Fetching news for archive...');
-    const newsResponse = await getLatestNews(50);
-    const articles = newsResponse.articles;
-
-    if (articles.length === 0) {
-      return NextResponse.json({
-        success: true,
-        message: 'No articles fetched',
+  const storage = getArticleStoreDir()
+    ? 'disk'
+    : process.env.KV_REST_API_URL && process.env.KV_REST_API_TOKEN
+      ? 'vercel-kv'
+      : null;
+  if (!storage) {
+    logger.error('Archive cron: no storage is configured, so no articles are being saved');
+    return NextResponse.json(
+      {
+        success: false,
+        storage: 'none',
+        error: 'No storage configured. Set ARTICLE_STORE_DIR to a directory that is kept.',
         timestamp: new Date().toISOString(),
-        duration: Date.now() - startTime,
-      });
+      },
+      { status: 503 },
+    );
+  }
+
+  try {
+    const articles = await getArticlesToArchive();
+
+    let archived = 0;
+    let updated = 0;
+    if (storage === 'disk') {
+      const result = await storeArticles(articles.map(toStoredArticle));
+      archived = result.saved.length;
+      updated = result.updated;
+    } else {
+      archived = (await archiveToKv(articles)).archived;
     }
 
-    // Archive articles
-    const result = await archiveArticles(articles);
+    const duration = Date.now() - startTime;
+    logger.info(`Archived ${archived} new articles of ${articles.length} in ${duration}ms`);
 
-    // Prepare response
-    const archiveResponse = {
+    return NextResponse.json({
       success: true,
       timestamp: new Date().toISOString(),
-      stats: {
-        fetched: articles.length,
-        archived: result.archived,
-        duplicates: result.duplicates,
-        sources: [...new Set(articles.map(a => a.source))],
-      },
-      duration: Date.now() - startTime,
-      storage: process.env.KV_REST_API_URL ? 'vercel-kv' : 'memory-only',
-      // Include articles for external archiving (e.g., save to GitHub, S3, etc.)
-      articles: result.entries.slice(0, 100),
-    };
-
-    logger.info(`Archived ${result.archived} articles in ${archiveResponse.duration}ms`);
-
-    return NextResponse.json(archiveResponse);
+      storage,
+      stats: { fetched: articles.length, archived, updated },
+      duration,
+    });
   } catch (error) {
     logger.error({ err: error instanceof Error ? error : undefined }, 'Archive cron failed');
 

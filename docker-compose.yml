@@ -44,6 +44,7 @@ services:
       - PORT=3000
       - REDIS_URL=redis://redis:6379
       - NODE_OPTIONS=--max-old-space-size=1536
+      - ARTICLE_STORE_DIR=/data/archive
     # CRON_SECRET and any optional key of .env.example. Both replicas need the same
     # CRON_SECRET, or each one rejects the cookies the other signed.
     env_file:
@@ -60,6 +61,9 @@ services:
           memory: 512M
     restart: unless-stopped
     read_only: true
+    # Articles saved by the archive job; back this volume up
+    volumes:
+      - news_archive:/data/archive
     tmpfs:
       - /tmp
       - /app/.next/cache
@@ -162,6 +166,7 @@ services:
 
 volumes:
   redis_data:
+  news_archive:
 
 networks:
   default:

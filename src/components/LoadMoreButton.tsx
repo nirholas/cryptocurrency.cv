@@ -11,12 +11,19 @@ import { NewsCardDefault } from "@/components/NewsCard";
 import { Button } from "@/components/ui/Button";
 import type { NewsArticle } from "@/lib/crypto-news";
 
+const PAGE_SIZE = 20;
+/** Pages read per click while they hold nothing but articles already shown */
+const MAX_PAGES_PER_CLICK = 5;
+
 interface LoadMoreButtonProps {
-  slug: string;
+  /** Category to page through; the homepage selection when left out */
+  slug?: string;
   initialPage?: number;
+  /** Links the page already shows */
+  shown?: string[];
 }
 
-export function LoadMoreButton({ slug, initialPage = 2 }: LoadMoreButtonProps) {
+export function LoadMoreButton({ slug, initialPage = 2, shown }: LoadMoreButtonProps) {
   const [articles, setArticles] = useState<NewsArticle[]>([]);
   const [page, setPage] = useState(initialPage);
   const [loading, setLoading] = useState(false);
@@ -24,36 +31,38 @@ export function LoadMoreButton({ slug, initialPage = 2 }: LoadMoreButtonProps) {
 
   const loadMore = useCallback(async () => {
     setLoading(true);
+    const filter = slug ? `category=${encodeURIComponent(slug)}` : "sources=homepage";
+    const seen = new Set([...(shown ?? []), ...articles.map((a) => a.link)]);
+    const found: NewsArticle[] = [];
+    let next = page;
+    let more = true;
     try {
-      const res = await fetch(
-        `/api/news?category=${encodeURIComponent(slug)}&page=${page}&limit=20`
-      );
-      if (!res.ok) {
-        setHasMore(false);
-        return;
-      }
-
-      const data = await res.json();
-      const newArticles: NewsArticle[] = data.articles ?? [];
-
-      if (newArticles.length === 0) {
-        setHasMore(false);
-        return;
-      }
-
-      setArticles((prev) => [...prev, ...newArticles]);
-      setPage((prev) => prev + 1);
-
-      // Disable if fewer than requested
-      if (newArticles.length < 20) {
-        setHasMore(false);
+      // New articles push older ones down, so a page can repeat what is shown
+      for (let i = 0; i < MAX_PAGES_PER_CLICK && more && found.length === 0; i++) {
+        const res = await fetch(`/api/news?${filter}&page=${next}&limit=${PAGE_SIZE}`);
+        if (!res.ok) {
+          more = false;
+          break;
+        }
+        const data = await res.json();
+        const received: NewsArticle[] = data.articles ?? [];
+        for (const article of received) {
+          if (seen.has(article.link)) continue;
+          seen.add(article.link);
+          found.push(article);
+        }
+        next++;
+        more = received.length >= PAGE_SIZE;
       }
     } catch {
-      setHasMore(false);
+      more = false;
     } finally {
+      setArticles((prev) => [...prev, ...found]);
+      setPage(next);
+      setHasMore(more);
       setLoading(false);
     }
-  }, [slug, page]);
+  }, [slug, page, shown, articles]);
 
   return (
     <div className="w-full">

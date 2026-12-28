@@ -15,6 +15,7 @@ import MarketsSnapshot from '@/components/MarketsSnapshot';
 import TopMovers from '@/components/TopMovers';
 import TrendingCoins from '@/components/TrendingCoins';
 import MarketMovers from '@/components/MarketMovers';
+import { LoadMoreButton } from '@/components/LoadMoreButton';
 import NewsletterCTA from '@/components/NewsletterCTA';
 import ExploreMore from '@/components/ExploreMore';
 import NewsCard, { FeaturedCard } from '@/components/NewsCard';
@@ -385,6 +386,12 @@ export default async function HomePage({ params }: Props) {
             <div>
               <SectionHeader title={t('latestNews')} />
               <SmartFeed initialArticles={latestFeed} />
+              <div className="mt-8">
+                <LoadMoreButton
+                  initialPage={1}
+                  shown={[...heroAndGridLinks, ...latestFeed.map((a) => a.link)]}
+                />
+              </div>
             </div>
 
             {/* Sidebar */}

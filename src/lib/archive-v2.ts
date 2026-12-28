@@ -17,6 +17,7 @@
 
 import { type NewsArticle, getHomepageNews } from './crypto-news';
 import { ARCHIVE_BASE_URL } from '@/lib/archive-source';
+import type { StoredArticle } from '@/lib/article-store';
 
 // ============================================================================
 // SLUG UTILITIES
@@ -190,15 +191,67 @@ export interface ArchiveV2QueryOptions {
 // ARCHIVE SOURCE (see lib/archive-source)
 // ============================================================================
 
+/**
+ * The articles this server saved itself (lib/article-store), or null where there
+ * is no disk to read. Bundlers replace NEXT_RUNTIME with a constant, which keeps
+ * the file system code out of the edge and browser bundles.
+ */
+async function articleStore(): Promise<typeof import('@/lib/article-store') | null> {
+  if (process.env.NEXT_RUNTIME === 'nodejs') {
+    const store = await import('@/lib/article-store');
+    return store.getArticleStoreDir() ? store : null;
+  }
+  return null;
+}
+
+function addCounts(
+  a: Record<string, number> | undefined,
+  b: Record<string, number> | undefined,
+): Record<string, number> {
+  const sum = { ...a };
+  for (const [key, count] of Object.entries(b ?? {})) sum[key] = (sum[key] ?? 0) + count;
+  return sum;
+}
+
+/** Totals of the published archive plus the articles saved since. */
+export function mergeArchiveStats(
+  published: ArchiveV2Stats | null,
+  saved: ArchiveV2Stats | null,
+): ArchiveV2Stats | null {
+  if (!published || !saved) return published ?? saved;
+  const dates = (key: 'first_article_date' | 'last_article_date') =>
+    [published[key], saved[key]].filter((d): d is string => Boolean(d)).sort();
+  return {
+    ...published,
+    total_articles: published.total_articles + saved.total_articles,
+    last_fetch: saved.last_fetch ?? published.last_fetch,
+    first_article_date: dates('first_article_date')[0] ?? null,
+    last_article_date: dates('last_article_date').at(-1) ?? null,
+    sources: addCounts(published.sources, saved.sources),
+    tickers: addCounts(published.tickers, saved.tickers),
+    categories: addCounts(published.categories, saved.categories),
+    monthly_counts: addCounts(published.monthly_counts, saved.monthly_counts),
+  };
+}
 
 // ============================================================================
 // V2 ARCHIVE FUNCTIONS
 // ============================================================================
 
 /**
- * Fetch V2 archive stats
+ * Archive stats: the published archive plus what this server has saved
  */
 export async function getArchiveV2Stats(): Promise<ArchiveV2Stats | null> {
+  const [published, saved] = await Promise.all([
+    getPublishedStats(),
+    articleStore()
+      .then((store) => store?.readStoredStats() ?? null)
+      .catch(() => null),
+  ]);
+  return mergeArchiveStats(published, saved);
+}
+
+async function getPublishedStats(): Promise<ArchiveV2Stats | null> {
   try {
     const response = await fetch(`${ARCHIVE_BASE_URL}/meta/stats.json`, {
       next: { revalidate: 300 }, // Cache for 5 minutes
@@ -447,14 +500,34 @@ async function loadArchiveV2Month(
 }
 
 /**
- * Fetch articles for a specific month.
+ * Articles for a specific month: those of the published archive plus those this
+ * server saved. The returned array is shared: do not mutate it.
+ */
+export async function getArchiveV2Month(yearMonth: string): Promise<EnrichedArticle[]> {
+  if (!isArchiveYearMonth(yearMonth)) return [];
+  const [published, saved] = await Promise.all([
+    getPublishedMonth(yearMonth),
+    articleStore()
+      .then((store) => store?.readStoredMonth(yearMonth) ?? [])
+      .catch((error): EnrichedArticle[] => {
+        console.error('[archive] could not read saved articles:', error);
+        return [];
+      }),
+  ]);
+  if (saved.length === 0) return published;
+  if (published.length === 0) return saved;
+  const links = new Set(published.map((a) => a.link));
+  return [...published, ...saved.filter((a) => !links.has(a.link))];
+}
+
+/**
+ * Fetch a month of the published archive.
  *
  * Concurrent callers share one download, and the parsed result is reused until
  * it expires, so an article page view or archive query no longer downloads and
  * parses the whole month each time. The returned array is shared: do not mutate it.
  */
-export async function getArchiveV2Month(yearMonth: string): Promise<EnrichedArticle[]> {
-  if (!isArchiveYearMonth(yearMonth)) return [];
+async function getPublishedMonth(yearMonth: string): Promise<EnrichedArticle[]> {
   const now = Date.now();
   const cached = monthCache.get(yearMonth);
   if (cached && cached.expiresAt > now) return cached.articles;
@@ -751,8 +824,8 @@ export function isLegacyId(identifier: string): boolean {
 }
 
 /**
- * Get a single article by ID or slug
- * Uses KV archive as primary source, live RSS as fallback for new articles
+ * Get a single article by ID or slug: from the articles saved on this server,
+ * then the KV archive, then the live feeds for articles too new to be saved.
  */
 export async function getArticleById(idOrSlug: string): Promise<EnrichedArticle | null> {
   // Helper: search articles array for matching slug or ID
@@ -770,7 +843,18 @@ export async function getArticleById(idOrSlug: string): Promise<EnrichedArticle 
     return null;
   };
 
-  // 1. Primary: KV-based archive service
+  // 1. Articles saved on this server
+  try {
+    const store = await articleStore();
+    const stored = isLegacyId(idOrSlug)
+      ? await store?.findStoredById(idOrSlug)
+      : await store?.findStoredBySlug(idOrSlug);
+    if (stored) return stored;
+  } catch (err) {
+    console.error('[getArticleById] Could not read saved articles:', err);
+  }
+
+  // 2. KV-based archive service
   try {
     const { getArticleById: kvGetById, getArticleBySlug: kvGetBySlug } =
       await import('./archive-service');
@@ -818,7 +902,7 @@ export async function getArticleById(idOrSlug: string): Promise<EnrichedArticle 
     console.warn('[getArticleById] KV lookup failed:', err instanceof Error ? err.message : err);
   }
 
-  // 2. Fallback: search homepage RSS feeds (same articles the user sees)
+  // 3. Fallback: search homepage RSS feeds (same articles the user sees)
   try {
     const homepageData = await getHomepageNews();
     const allArticles = [
@@ -835,7 +919,7 @@ export async function getArticleById(idOrSlug: string): Promise<EnrichedArticle 
     );
   }
 
-  // 3. Last resort: the article is either in KV or in the homepage feeds.
+  // 4. Last resort: the article is either saved, in KV or in the homepage feeds.
   //    Avoid calling getLatestNews(50) with no source filter here — that
   //    would trigger 200+ parallel RSS fetches and cause 429 storms from
   //    medium.com, mirror.xyz, etc.  If it wasn't found above, it's an
@@ -885,6 +969,26 @@ function newsArticleToEnriched(article: NewsArticle): EnrichedArticle {
   };
 }
 
+/** A feed article in the form lib/article-store saves. */
+export function toStoredArticle(article: NewsArticle): StoredArticle {
+  return {
+    ...newsArticleToEnriched(article),
+    feed_meta: {
+      image_url: article.imageUrl,
+      author: article.author,
+      author_slug: article.authorSlug,
+      content_type: article.contentType,
+      date_estimated: article.dateEstimated,
+      tier: article.tier,
+      credibility: article.credibility,
+      reputation: article.reputation,
+    },
+  };
+}
+
+/** Tickers that are also English words, so only the capitalised form counts. */
+const WORD_TICKERS = new Set(['LINK', 'NEAR', 'DOT', 'OP', 'UNI', 'SEI', 'ATOM', 'APT']);
+
 /**
  * Extract cryptocurrency tickers from text
  */
@@ -917,7 +1021,7 @@ function extractTickers(text: string): string[] {
   for (const ticker of commonTickers) {
     // Match ticker as a word boundary
     const regex = new RegExp(`\\b${ticker}\\b`);
-    if (regex.test(upperText)) {
+    if (regex.test(WORD_TICKERS.has(ticker) ? text : upperText)) {
       found.push(ticker);
     }
   }

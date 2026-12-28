@@ -18,12 +18,15 @@
 
 import { NextResponse } from 'next/server';
 import { ARCHIVE_BASE_URL } from '@/lib/archive-source';
+import { readStoredStats } from '@/lib/article-store';
 
-export const runtime = 'edge';
+export const runtime = 'nodejs';
+// The answer is whether articles are being saved right now
+export const dynamic = 'force-dynamic';
 
 interface ArchiveStats {
   healthy: boolean;
-  storage: 'vercel-kv' | 'bucket' | 'none';
+  storage: 'disk' | 'vercel-kv' | 'bucket' | 'none';
   lastArchived?: string;
   totalDays?: number;
   totalArticles?: number;
@@ -32,6 +35,26 @@ interface ArchiveStats {
     latest: string;
   };
   recentDays?: string[];
+}
+
+/**
+ * Check the articles saved on this server. `lastArchived` is the time of the last
+ * run, so it goes stale when the archive job stops working.
+ */
+async function checkArticleStore(): Promise<Partial<ArchiveStats> | null> {
+  const stats = await readStoredStats().catch((error) => {
+    console.error('Article store check failed:', error);
+    return null;
+  });
+  if (!stats) return null;
+  return {
+    storage: 'disk',
+    lastArchived: stats.last_fetch ?? undefined,
+    totalArticles: stats.total_articles,
+    ...(stats.first_article_date && stats.last_article_date
+      ? { dateRange: { earliest: stats.first_article_date, latest: stats.last_article_date } }
+      : {}),
+  };
 }
 
 /**
@@ -115,10 +138,10 @@ export async function GET() {
     storage: 'none',
   };
 
-  // Check KV first (preferred)
-  const kvStats = await checkKvArchive();
-  if (kvStats) {
-    Object.assign(stats, kvStats);
+  // Storage that is written to comes first; the bucket is read-only
+  const liveStats = (await checkArticleStore()) ?? (await checkKvArchive());
+  if (liveStats) {
+    Object.assign(stats, liveStats);
     stats.healthy = true;
   } else {
     // Fall back to the archive bucket
@@ -149,34 +172,7 @@ export async function GET() {
       query: '/api/archive',
       status: '/api/archive/status',
     },
-    zeroConfigMode: !process.env.CRON_SECRET,
-    setupInstructions: {
-      zeroConfig: {
-        description: 'No configuration needed! Endpoints work without any API keys.',
-        testNow: 'Visit /api/cron/archive in your browser to trigger archiving',
-      },
-      cronJobOrg: {
-        url: 'https://cron-job.org (FREE)',
-        steps: [
-          '1. Create free account at cron-job.org',
-          '2. Click "CREATE CRONJOB"',
-          '3. URL: https://cryptocurrency.cv/api/cron/archive',
-          '4. Schedule: Every hour (0 * * * *)',
-          '5. Save - done!',
-        ],
-      },
-      uptimeRobot: {
-        url: 'https://uptimerobot.com (FREE)',
-        steps: [
-          '1. Create free account',
-          '2. Add New Monitor → HTTP(s)',
-          '3. URL: https://cryptocurrency.cv/api/cron/archive',
-          '4. Monitoring Interval: 1 hour',
-          '5. Save',
-        ],
-      },
-      manual: 'curl https://cryptocurrency.cv/api/cron/archive',
-      withAuth: 'Set CRON_SECRET env var, then use ?secret=YOUR_SECRET',
-    },
+    setup:
+      'Set ARTICLE_STORE_DIR to a directory that is kept, then call /api/cron/archive every ten minutes with "Authorization: Bearer <CRON_SECRET>".',
   });
 }

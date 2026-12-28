@@ -24,7 +24,7 @@ while :; do
     last="${now}"
     call warm
     case "${now}" in
-      *00) call archive ;;
+      *0) call archive ;;
       0315) call expire-subscriptions ;;
     esac
   fi

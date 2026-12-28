@@ -26,7 +26,7 @@ Use the button in [Deploy your own copy](DEPLOY-BUTTONS.md). `vercel.json` sched
 | Path | Schedule | Purpose |
 |------|----------|---------|
 | `/api/cron/warm` | Every minute | Keeps the caches warm |
-| `/api/cron/archive` | Every hour | Saves the latest articles |
+| `/api/cron/archive` | Every hour | Saves new articles. On Vercel this needs KV; elsewhere set `ARTICLE_STORE_DIR` |
 | `/api/cron/expire-subscriptions` | Daily at 03:15 UTC | Ends expired subscriptions |
 
 ### Environment variables
