@@ -10,15 +10,20 @@
 
 import { type NextRequest, NextResponse } from 'next/server';
 import {
+  ARCHIVE_DEFAULT_WINDOW_DAYS,
   ARCHIVE_INDEX_TYPES,
   queryArchiveV2,
+  getArchiveRange,
   getArchiveV2Stats,
   getArchiveV2Index,
   getTrendingTickers,
   getMarketHistory,
   isArchiveIndexType,
   isArchiveYearMonth,
+  resolveArchiveWindow,
   toNewsArticle,
+  withInferredSource,
+  type ArchiveV2Stats,
 } from '@/lib/archive-v2';
 import { translateArticles, isLanguageSupported, SUPPORTED_LANGUAGES } from '@/lib/translate';
 import {
@@ -39,6 +44,28 @@ function clampInt(raw: string | null, fallback: number, min: number, max: number
   return Math.min(Math.max(value, min), max);
 }
 
+/** Stats for the active backend: Postgres when configured, else the JSON archive. */
+async function loadStats(): Promise<ArchiveV2Stats | null> {
+  if (isDbAvailable()) {
+    const stats = await pgGetArchiveStats();
+    if (stats) return stats;
+  }
+  return getArchiveV2Stats();
+}
+
+/** The Postgres summary scans the whole table, so queries reuse it for 5 minutes. */
+const RANGE_STATS_TTL_MS = 5 * 60_000;
+let rangeStats: { stats: ArchiveV2Stats; expiresAt: number } | null = null;
+
+async function loadRangeStats(): Promise<ArchiveV2Stats | null> {
+  // The JSON stats file already goes through the fetch cache
+  if (!isDbAvailable()) return getArchiveV2Stats();
+  if (rangeStats && rangeStats.expiresAt > Date.now()) return rangeStats.stats;
+  const stats = await loadStats();
+  if (stats) rangeStats = { stats, expiresAt: Date.now() + RANGE_STATS_TTL_MS };
+  return stats;
+}
+
 /**
  * GET /api/archive - Query historical news archive
  * 
@@ -47,6 +74,9 @@ function clampInt(raw: string | null, fallback: number, min: number, max: number
  * Query Parameters:
  * - start_date: Start date (YYYY-MM-DD)
  * - end_date: End date (YYYY-MM-DD)
+ *   With neither date, the latest 30 days the archive holds are searched. With
+ *   one date, the window runs 30 days from it. The response's `archiveRange`
+ *   and `window` say what is indexed and what was searched.
  * - source: Filter by source name
  * - ticker: Filter by cryptocurrency ticker (BTC, ETH, etc.)
  * - q: Search query
@@ -69,9 +99,7 @@ export async function GET(request: NextRequest) {
     // Check for stats-only request
     if (searchParams.get('stats') === 'true') {
       // Prefer Postgres stats, fall back to JSON archive
-      const stats = isDbAvailable()
-        ? await pgGetArchiveStats() ?? await getArchiveV2Stats()
-        : await getArchiveV2Stats();
+      const stats = await loadStats();
       
       if (!stats) {
         // 200, not 404: the endpoint exists and answered, the archive simply
@@ -87,7 +115,16 @@ export async function GET(request: NextRequest) {
       
       return NextResponse.json({
         success: true,
-        stats
+        stats,
+        archiveRange: getArchiveRange(stats),
+        ...(stats.sources?.unknown
+          ? {
+              note:
+                `${stats.sources.unknown} articles are counted under "unknown" because the imported ` +
+                'dataset recorded no source for them. Articles that carry a URL are attributed ' +
+                'to its site when they are read.',
+            }
+          : {}),
       });
     }
     
@@ -207,8 +244,16 @@ export async function GET(request: NextRequest) {
       }, { status: 400 });
     }
     
+    const usePostgres = isDbAvailable();
+    const archiveRange = getArchiveRange(await loadRangeStats());
+    // Postgres searches its full history when dates are left out. The JSON
+    // archive is read a month at a time, so it needs a bounded window.
+    const window = usePostgres
+      ? { startDate, endDate, defaulted: false }
+      : resolveArchiveWindow({ startDate, endDate }, archiveRange);
+
     // Query archive — prefer Postgres, fall back to JSON/GitHub
-    const result = isDbAvailable()
+    const result = usePostgres
       ? await pgQueryArchive({
           startDate,
           endDate,
@@ -221,8 +266,8 @@ export async function GET(request: NextRequest) {
           offset
         })
       : await queryArchiveV2({
-          startDate,
-          endDate,
+          startDate: window.startDate,
+          endDate: window.endDate,
           source,
           ticker,
           search,
@@ -232,13 +277,26 @@ export async function GET(request: NextRequest) {
           offset
         });
     
+    const found = result.articles.map(withInferredSource);
+
+    const notes: string[] = [];
+    if (archiveRange.earliest && archiveRange.latest) {
+      notes.push(`The archive covers ${archiveRange.earliest} to ${archiveRange.latest}.`);
+    }
+    if (window.defaulted) {
+      notes.push(
+        `Searched ${window.startDate} to ${window.endDate}: a missing start_date or end_date ` +
+          `defaults to a ${ARCHIVE_DEFAULT_WINDOW_DAYS}-day window. Set both to search other dates.`,
+      );
+    }
+
     // Format response based on requested format
     let articles: unknown[];
     
     switch (format) {
       case 'minimal':
         // Just IDs and titles
-        articles = result.articles.map(a => ({
+        articles = found.map(a => ({
           id: a.id,
           title: a.title,
           source: a.source,
@@ -250,13 +308,13 @@ export async function GET(request: NextRequest) {
         
       case 'simple':
         // Backwards-compatible format
-        articles = result.articles.map(a => toNewsArticle(a));
+        articles = found.map(a => toNewsArticle(a));
         break;
         
       case 'full':
       default:
         // Full enriched articles
-        articles = result.articles;
+        articles = found;
         break;
     }
     
@@ -278,6 +336,9 @@ export async function GET(request: NextRequest) {
       count: articles.length,
       total: result.total,
       pagination: result.pagination,
+      archiveRange,
+      window: { start_date: window.startDate ?? null, end_date: window.endDate ?? null },
+      note: notes.join(' ') || null,
       lang: translatedLang,
       availableLanguages: Object.keys(SUPPORTED_LANGUAGES),
       filters: {

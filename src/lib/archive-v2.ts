@@ -243,6 +243,147 @@ export async function getArchiveV2Index(type: ArchiveIndexType): Promise<Record<
   }
 }
 
+// ============================================================================
+// SOURCE ATTRIBUTION
+// ============================================================================
+
+/** Display names for hosts whose name is not just the capitalised domain. */
+const HOST_SOURCES: Record<string, { name: string; key: string }> = {
+  'coindesk.com': { name: 'CoinDesk', key: 'coindesk' },
+  'cointelegraph.com': { name: 'Cointelegraph', key: 'cointelegraph' },
+  'theblock.co': { name: 'The Block', key: 'theblock' },
+  'decrypt.co': { name: 'Decrypt', key: 'decrypt' },
+  'bitcoinmagazine.com': { name: 'Bitcoin Magazine', key: 'bitcoinmagazine' },
+  'blockworks.co': { name: 'Blockworks', key: 'blockworks' },
+  'thedefiant.io': { name: 'The Defiant', key: 'defiant' },
+  'beincrypto.com': { name: 'BeInCrypto', key: 'beincrypto' },
+  'newsbtc.com': { name: 'NewsBTC', key: 'newsbtc' },
+  'ambcrypto.com': { name: 'AMBCrypto', key: 'ambcrypto' },
+  'u.today': { name: 'U.Today', key: 'utoday' },
+  'cryptodaily.co.uk': { name: 'Crypto Daily', key: 'cryptodaily' },
+  'coingape.com': { name: 'CoinGape', key: 'coingape' },
+  'dailyhodl.com': { name: 'The Daily Hodl', key: 'dailyhodl' },
+  'cryptopotato.com': { name: 'CryptoPotato', key: 'cryptopotato' },
+  'cryptonews.com': { name: 'CryptoNews', key: 'cryptonews' },
+  'cryptoslate.com': { name: 'CryptoSlate', key: 'cryptoslate' },
+  'cryptobriefing.com': { name: 'Crypto Briefing', key: 'cryptobriefing' },
+  'odaily.news': { name: 'Odaily', key: 'odaily' },
+  'twitter.com': { name: 'Twitter', key: 'twitter' },
+  'x.com': { name: 'Twitter', key: 'twitter' },
+  'reddit.com': { name: 'Reddit', key: 'reddit' },
+};
+
+/** Second-level labels that belong to the public suffix ("co" in example.co.uk). */
+const SUFFIX_LABELS = new Set(['co', 'com', 'net', 'org', 'gov', 'ac']);
+
+function isUnknownSource(value: string | null | undefined): boolean {
+  return !value || value.trim().toLowerCase() === 'unknown';
+}
+
+/**
+ * Publisher name and key for an article URL, or null when the value is not an
+ * http(s) URL with a real domain.
+ */
+export function inferSourceFromUrl(
+  url: string | null | undefined,
+): { name: string; key: string } | null {
+  if (!url) return null;
+  let host: string;
+  try {
+    const parsed = new URL(url);
+    if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') return null;
+    host = parsed.hostname.toLowerCase().replace(/^www\./, '');
+  } catch {
+    return null;
+  }
+
+  // Match the host itself, then its parents (markets.coindesk.com -> coindesk.com)
+  const labels = host.split('.');
+  if (labels.length < 2 || /^\d+$/.test(labels[labels.length - 1])) return null;
+  for (let i = 0; i < labels.length - 1; i++) {
+    const known = HOST_SOURCES[labels.slice(i).join('.')];
+    if (known) return known;
+  }
+
+  const hasTwoPartSuffix = labels.length > 2 && SUFFIX_LABELS.has(labels[labels.length - 2]);
+  const label = labels[labels.length - (hasTwoPartSuffix ? 3 : 2)];
+  return { name: label.charAt(0).toUpperCase() + label.slice(1), key: label.replace(/-/g, '') };
+}
+
+/**
+ * Attribute an article stored as `source: 'unknown'` to the site its URL points
+ * at. Articles with a source, or with no URL to read one from, are returned as is.
+ */
+export function withInferredSource(article: EnrichedArticle): EnrichedArticle {
+  if (!isUnknownSource(article.source) && !isUnknownSource(article.source_key)) return article;
+  const inferred = inferSourceFromUrl(article.link || article.canonical_link);
+  if (!inferred) return article;
+  return {
+    ...article,
+    source: isUnknownSource(article.source) ? inferred.name : article.source,
+    source_key: isUnknownSource(article.source_key) ? inferred.key : article.source_key,
+  };
+}
+
+// ============================================================================
+// DEFAULT DATE WINDOW
+// ============================================================================
+
+/** Days covered by a query that leaves out one or both dates. */
+export const ARCHIVE_DEFAULT_WINDOW_DAYS = 30;
+
+export interface ArchiveRange {
+  earliest: string | null;
+  latest: string | null;
+}
+
+function toArchiveDay(value: string | null | undefined): string | null {
+  if (!value) return null;
+  const date = new Date(value);
+  return Number.isNaN(date.getTime()) ? null : date.toISOString().slice(0, 10);
+}
+
+function shiftDay(day: string, days: number): string {
+  const date = new Date(`${day}T00:00:00.000Z`);
+  if (Number.isNaN(date.getTime())) return day;
+  date.setUTCDate(date.getUTCDate() + days);
+  return date.toISOString().slice(0, 10);
+}
+
+/** First and last day the archive has articles for, as `YYYY-MM-DD`. */
+export function getArchiveRange(stats: ArchiveV2Stats | null): ArchiveRange {
+  return {
+    earliest: toArchiveDay(stats?.first_article_date ?? stats?.first_fetch),
+    latest: toArchiveDay(stats?.last_article_date ?? stats?.last_fetch),
+  };
+}
+
+/**
+ * Fill in the dates a caller left out. With neither date the window is the last
+ * 30 days the archive holds, not the last 30 calendar days: the archive ends in
+ * the past, so a window anchored to today matches nothing.
+ */
+export function resolveArchiveWindow(
+  options: { startDate?: string; endDate?: string },
+  range: ArchiveRange,
+): { startDate: string; endDate: string; defaulted: boolean } {
+  const { startDate, endDate } = options;
+  if (startDate && endDate) return { startDate, endDate, defaulted: false };
+  if (startDate) {
+    return {
+      startDate,
+      endDate: shiftDay(startDate, ARCHIVE_DEFAULT_WINDOW_DAYS),
+      defaulted: true,
+    };
+  }
+  const end = endDate ?? range.latest ?? new Date().toISOString().slice(0, 10);
+  return {
+    startDate: shiftDay(end, -ARCHIVE_DEFAULT_WINDOW_DAYS),
+    endDate: end,
+    defaulted: true,
+  };
+}
+
 /**
  * Parse JSONL content into articles
  */
@@ -259,7 +400,7 @@ function parseJsonl(content: string): EnrichedArticle[] {
     start = end + 1;
     if (!line) continue;
     try {
-      articles.push(JSON.parse(line));
+      articles.push(withInferredSource(JSON.parse(line)));
     } catch {
       // Skip malformed lines
     }
@@ -373,8 +514,6 @@ export async function queryArchiveV2(options: ArchiveV2QueryOptions): Promise<{
   };
 }> {
   const {
-    startDate,
-    endDate,
     source,
     ticker,
     search,
@@ -384,12 +523,16 @@ export async function queryArchiveV2(options: ArchiveV2QueryOptions): Promise<{
     offset = 0,
   } = options;
 
+  // Only a query without any date needs to know where the archive ends
+  const needsRange = !options.startDate && !options.endDate;
+  const { startDate, endDate } = resolveArchiveWindow(
+    options,
+    needsRange ? getArchiveRange(await getArchiveV2Stats()) : { earliest: null, latest: null },
+  );
+
   // Determine which months to fetch
-  const now = new Date();
-  const startMonth = startDate
-    ? startDate.substring(0, 7)
-    : `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
-  const endMonth = endDate ? endDate.substring(0, 7) : startMonth;
+  const startMonth = startDate.substring(0, 7);
+  const endMonth = endDate.substring(0, 7);
 
   // Generate list of months to fetch
   const months: string[] = [];
@@ -415,18 +558,12 @@ export async function queryArchiveV2(options: ArchiveV2QueryOptions): Promise<{
   let allArticles = articleArrays.flat();
 
   // Apply filters
-  if (startDate) {
-    allArticles = allArticles.filter(
-      (a) => a.first_seen >= startDate || (a.pub_date && a.pub_date >= startDate),
-    );
-  }
-
-  if (endDate) {
-    const endDatePlusOne = endDate + 'T23:59:59.999Z';
-    allArticles = allArticles.filter(
-      (a) => a.first_seen <= endDatePlusOne || (a.pub_date && a.pub_date <= endDatePlusOne),
-    );
-  }
+  const endOfEndDate = endDate + 'T23:59:59.999Z';
+  allArticles = allArticles.filter(
+    (a) =>
+      (a.first_seen >= startDate || (a.pub_date && a.pub_date >= startDate)) &&
+      (a.first_seen <= endOfEndDate || (a.pub_date && a.pub_date <= endOfEndDate)),
+  );
 
   if (source) {
     const sourceLower = source.toLowerCase();
@@ -439,7 +576,7 @@ export async function queryArchiveV2(options: ArchiveV2QueryOptions): Promise<{
 
   if (ticker) {
     const tickerUpper = ticker.toUpperCase();
-    allArticles = allArticles.filter((a) => a.tickers.includes(tickerUpper));
+    allArticles = allArticles.filter((a) => a.tickers?.includes(tickerUpper));
   }
 
   if (search) {
@@ -464,7 +601,7 @@ export async function queryArchiveV2(options: ArchiveV2QueryOptions): Promise<{
   }
 
   if (tags && tags.length > 0) {
-    allArticles = allArticles.filter((a) => tags.some((tag) => a.tags.includes(tag)));
+    allArticles = allArticles.filter((a) => tags.some((tag) => a.tags?.includes(tag)));
   }
 
   // Sort by first_seen descending

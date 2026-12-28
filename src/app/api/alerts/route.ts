@@ -41,13 +41,136 @@ import {
   resolveNotificationSettings,
 } from '@/lib/alerts/schema';
 import type { AlertCondition, AlertChannel } from '@/lib/alert-rules';
-import { getLatestNews } from '@/lib/crypto-news';
+import { getBreakingNews, getLatestNews } from '@/lib/crypto-news';
+import { isStale } from '@/lib/coingecko';
+import { getTopCoins } from '@/lib/market-data';
 import { aiComplete, isAIConfigured } from '@/lib/ai-provider';
 import { parseGroqJson } from '@/lib/groq';
 import { intParam } from '@/lib/query-params';
 
 // Use Node.js runtime since alerts.ts uses database.ts which requires fs/path modules
 export const runtime = 'nodejs';
+
+// ---------------------------------------------------------------------------
+// System alerts, shown when nobody has configured a rule
+// ---------------------------------------------------------------------------
+
+interface MarketAlert {
+  id: string;
+  type: 'market_auto';
+  kind: 'price_move' | 'breaking_news';
+  severity: 'critical' | 'high' | 'medium' | 'info';
+  title: string;
+  message: string;
+  triggeredAt: string;
+  data: Record<string, unknown>;
+}
+
+const MARKET_ALERTS_TTL_MS = 2 * 60_000;
+/** Kept this long when one source failed, so its alerts appear soon after it recovers. */
+const PARTIAL_ALERTS_TTL_MS = 15_000;
+/** Longest a request waits for either upstream; a slow one still fills its own cache. */
+const MARKET_ALERTS_WAIT_MS = 8_000;
+const MOVE_THRESHOLD_PERCENT = 5;
+const MAX_ALERTS_PER_KIND = 10;
+/** On a quiet day the biggest moves are still listed, marked `info`. */
+const QUIET_DAY_MOVERS = 3;
+
+let marketAlerts: { alerts: MarketAlert[]; expiresAt: number } | null = null;
+let marketAlertsInflight: Promise<MarketAlert[]> | null = null;
+
+function within<T>(promise: Promise<T>, ms: number): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const timeout = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => reject(new Error(`timed out after ${ms} ms`)), ms);
+  });
+  return Promise.race([promise, timeout]).finally(() => clearTimeout(timer));
+}
+
+async function loadPriceAlerts(): Promise<MarketAlert[]> {
+  const coins = await getTopCoins(100);
+  // Every price provider is down and these are the last known prices
+  const stale = isStale(coins);
+  const movers = coins
+    .filter((c) => Number.isFinite(c.price_change_percentage_24h))
+    .sort(
+      (a, b) => Math.abs(b.price_change_percentage_24h) - Math.abs(a.price_change_percentage_24h),
+    );
+  const large = movers.filter(
+    (c) => Math.abs(c.price_change_percentage_24h) > MOVE_THRESHOLD_PERCENT,
+  );
+  const selected =
+    large.length > 0 ? large.slice(0, MAX_ALERTS_PER_KIND) : movers.slice(0, QUIET_DAY_MOVERS);
+  const triggeredAt = new Date().toISOString();
+
+  return selected.map((coin) => {
+    const change = coin.price_change_percentage_24h;
+    const size = Math.abs(change);
+    const symbol = coin.symbol.toUpperCase();
+    const direction = change >= 0 ? 'up' : 'down';
+    return {
+      id: `market-price-${coin.id}-${direction}`,
+      type: 'market_auto',
+      kind: 'price_move',
+      severity:
+        size >= 20 ? 'critical' : size >= 10 ? 'high' : size > MOVE_THRESHOLD_PERCENT ? 'medium' : 'info',
+      title: `${symbol} ${direction} ${size.toFixed(1)}% in 24h`,
+      message: `${coin.name} (${symbol}) is ${direction} ${size.toFixed(2)}% over 24 hours at $${coin.current_price}${stale ? ' (last known price)' : ''}.`,
+      triggeredAt,
+      data: {
+        coinId: coin.id,
+        symbol,
+        price: coin.current_price,
+        changePercent24h: change,
+        marketCapRank: coin.market_cap_rank,
+        ...(stale && { _stale: true }),
+      },
+    };
+  });
+}
+
+async function loadNewsAlerts(): Promise<MarketAlert[]> {
+  const { articles } = await getBreakingNews(MAX_ALERTS_PER_KIND);
+  return articles.map((article) => ({
+    id: `market-news-${article.link}`,
+    type: 'market_auto',
+    kind: 'breaking_news',
+    severity: 'high',
+    title: article.title,
+    message: article.description || article.title,
+    triggeredAt: article.pubDate,
+    data: { link: article.link, source: article.source, category: article.category },
+  }));
+}
+
+/** Current price moves and breaking news, cached for two minutes. */
+async function getMarketAlerts(): Promise<MarketAlert[]> {
+  if (marketAlerts && marketAlerts.expiresAt > Date.now()) return marketAlerts.alerts;
+
+  marketAlertsInflight ??= (async () => {
+    try {
+      const results = await Promise.allSettled([
+        within(loadPriceAlerts(), MARKET_ALERTS_WAIT_MS),
+        within(loadNewsAlerts(), MARKET_ALERTS_WAIT_MS),
+      ]);
+      const alerts = results.flatMap((result) => {
+        if (result.status === 'fulfilled') return result.value;
+        console.warn('[Alerts] market alert source failed:', result.reason);
+        return [];
+      });
+      // Never cache "nothing": both upstreams failing is not a quiet market
+      if (alerts.length > 0) {
+        const complete = results.every((result) => result.status === 'fulfilled');
+        const ttl = complete ? MARKET_ALERTS_TTL_MS : PARTIAL_ALERTS_TTL_MS;
+        marketAlerts = { alerts, expiresAt: Date.now() + ttl };
+      }
+      return alerts;
+    } finally {
+      marketAlertsInflight = null;
+    }
+  })();
+  return marketAlertsInflight;
+}
 
 export async function GET(request: NextRequest) {
   const searchParams = request.nextUrl.searchParams;
@@ -161,11 +284,22 @@ export async function GET(request: NextRequest) {
     });
   }
 
-  // Default: return all alert rules
-  const alerts = await getAllAlertRules();
+  // Default: configured alert rules, or live market alerts when there are none
+  const rules = await getAllAlertRules();
+  if (rules.length > 0) {
+    return NextResponse.json({
+      alerts: rules,
+      total: rules.length,
+      source: 'custom',
+    });
+  }
+
+  const alerts = await getMarketAlerts();
   return NextResponse.json({
     alerts,
     total: alerts.length,
+    source: 'market_auto',
+    ...(alerts.length === 0 ? { note: 'Live market and news sources are unavailable right now.' } : {}),
   });
 }
 

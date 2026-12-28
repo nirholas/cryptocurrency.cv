@@ -9,49 +9,94 @@
  */
 
 import { type NextRequest, NextResponse } from 'next/server';
-import { resilientFetchResponse } from '@/lib/resilient-fetch';
 import {
-  getUpcomingUnlocks,
   getTokenUnlockSchedule,
-  getUnlockCalendar,
+  getUnlockFeed,
+  unlockImpact,
+  type UnlockProject,
+  type UnlockSource,
 } from '@/lib/apis/tokenunlocks';
-import { intParam } from '@/lib/query-params';
+import { intParam, optionalIntParam } from '@/lib/query-params';
 
 export const runtime = 'edge';
 export const revalidate = 3600; // 1 hour
 
+const NOTES: Partial<Record<UnlockSource, string>> = {
+  defillama:
+    'Cliff unlocks from DefiLlama. Monthly schedules are modelled there with an average ' +
+    'month length, so a date can differ from the official one by a day or two.',
+  schedule_fallback:
+    'Live unlock data is unavailable. These are recurring calendar schedules, so amounts ' +
+    'and values are not included.',
+};
+
+/** Matches "arbitrum", "ARB" or DefiLlama's own slug ("arbitrum-foundation"). */
+function findProject(projects: UnlockProject[], query: string): UnlockProject | undefined {
+  const q = query.trim().toLowerCase();
+  return (
+    projects.find((p) => p.id.toLowerCase() === q || p.geckoId?.toLowerCase() === q) ??
+    projects.find((p) => p.name.toLowerCase() === q || p.symbol.toLowerCase() === q)
+  );
+}
+
 /**
  * GET /api/unlocks
  *
- * Get upcoming token unlock schedules.
- * Uses Token Unlocks API when TOKEN_UNLOCKS_API_KEY is set,
- * otherwise falls back to DefiLlama unlocks data.
+ * Get upcoming token unlock schedules. Dates are calendar days at midnight UTC.
+ * Data comes from DefiLlama, then Token Unlocks when TOKEN_UNLOCKS_API_KEY is
+ * set, then fixed monthly schedules (`source: 'schedule_fallback'`).
  *
  * Query params:
- *   ?project=arbitrum  — get full unlock schedule for a project
+ *   ?project=arbitrum  — get the unlock schedule for a project (id, name or symbol)
  *   ?calendar=true     — return calendar view of upcoming unlocks
+ *   ?days=30           — only unlocks within this many days (1-365)
  *   ?limit=10          — number of results (default 10, max 50)
  */
 export async function GET(request: NextRequest) {
   const { searchParams } = new URL(request.url);
   const limit = intParam(searchParams, 'limit', { fallback: 10, min: 1, max: 50 });
+  const days = optionalIntParam(searchParams, 'days', { min: 1, max: 365 });
   const project = searchParams.get('project');
   const calendar = searchParams.get('calendar') === 'true';
 
-  const headers = {
-    'Cache-Control': 'public, s-maxage=3600, stale-while-revalidate=7200',
-    'Access-Control-Allow-Origin': '*',
-  };
-
   try {
+    const { source, projects } = await getUnlockFeed();
+    const timestamp = new Date().toISOString();
+    const note = NOTES[source];
+
+    const headers = {
+      // Keep the fallback briefly so live data shows up as soon as it is back
+      'Cache-Control':
+        source === 'schedule_fallback'
+          ? 'public, s-maxage=60, stale-while-revalidate=60'
+          : 'public, s-maxage=3600, stale-while-revalidate=7200',
+      'Access-Control-Allow-Origin': '*',
+    };
+
     // Project-specific schedule
     if (project) {
-      const schedule = await getTokenUnlockSchedule(project);
-      if (schedule) {
+      const match = findProject(projects, project);
+      if (match) {
         return NextResponse.json(
-          { ...schedule, source: 'tokenunlocks', timestamp: new Date().toISOString() },
+          {
+            projectId: match.id,
+            name: match.name,
+            symbol: match.symbol,
+            price: match.price,
+            marketCap: match.marketCap,
+            totalLocked: match.totalLocked,
+            maxSupply: match.maxSupply,
+            schedule: match.events,
+            source,
+            note,
+            timestamp,
+          },
           { headers },
         );
+      }
+      const schedule = await getTokenUnlockSchedule(project);
+      if (schedule) {
+        return NextResponse.json({ ...schedule, source: 'tokenunlocks', timestamp }, { headers });
       }
       return NextResponse.json(
         { error: `No unlock schedule found for project: ${project}` },
@@ -59,154 +104,61 @@ export async function GET(request: NextRequest) {
       );
     }
 
+    const lastDay = new Date();
+    lastDay.setUTCHours(0, 0, 0, 0);
+    lastDay.setUTCDate(lastDay.getUTCDate() + (days ?? 365));
+    const inWindow = (date: string) => Date.parse(date) <= lastDay.getTime();
+
     // Calendar view
     if (calendar) {
-      const cal = await getUnlockCalendar();
-      if (cal.length) {
-        return NextResponse.json(
-          {
-            count: cal.length,
-            calendar: cal,
-            source: 'tokenunlocks',
-            timestamp: new Date().toISOString(),
-          },
-          { headers },
-        );
+      const byDate = new Map<string, Array<Record<string, unknown> & { valueUsd: number | null }>>();
+      for (const p of projects) {
+        for (const event of p.events) {
+          if (!inWindow(event.date)) continue;
+          const entries = byDate.get(event.date) ?? [];
+          entries.push({
+            name: p.name,
+            symbol: p.symbol,
+            amount: event.amount,
+            valueUsd: event.valueUsd,
+            percentCirculating: event.percentOfCirculating,
+          });
+          byDate.set(event.date, entries);
+        }
       }
-    }
-
-    // Try Token Unlocks API first
-    const tokenUnlocks = await getUpcomingUnlocks();
-    if (tokenUnlocks.length) {
+      const entries = [...byDate]
+        .sort(([a], [b]) => a.localeCompare(b))
+        .slice(0, limit)
+        .map(([date, list]) => ({
+          date,
+          projects: list,
+          totalValueUsd: list.some((p) => p.valueUsd !== null)
+            ? list.reduce((sum, p) => sum + (p.valueUsd ?? 0), 0)
+            : null,
+        }));
       return NextResponse.json(
-        {
-          count: Math.min(tokenUnlocks.length, limit),
-          unlocks: tokenUnlocks.slice(0, limit),
-          timestamp: new Date().toISOString(),
-          source: 'tokenunlocks',
-        },
+        { count: entries.length, calendar: entries, source, note, timestamp },
         { headers },
       );
     }
 
-    // Fallback: DefiLlama unlocks data
-
-    const response = await resilientFetchResponse('https://api.llama.fi/unlocks', {
-      service: 'defillama',
-      timeoutMs: 8000,
-      retries: 1,
-      next: { revalidate: 3600 },
-    });
-
-    if (response.ok) {
-      const data = await response.json();
-
-      // Filter for upcoming unlocks and sort by date
-      const now = Date.now();
-      const upcoming = (data.protocols || data || [])
-        .filter((p: { events?: Array<{ timestamp: number }> }) => {
-          // Find next unlock event
-          const nextEvent = p.events?.find((e) => e.timestamp * 1000 > now);
-          return nextEvent;
-        })
-        .map(
-          (p: {
-            name: string;
-            symbol: string;
-            events?: Array<{
-              timestamp: number;
-              unlockAmount: number;
-              unlockValue: number;
-              unlockPercent: number;
-            }>;
-            totalLocked: number;
-            mcap: number;
-          }) => {
-            const nextEvent = p.events?.find((e) => e.timestamp * 1000 > now);
-            return {
-              name: p.name,
-              symbol: p.symbol,
-              nextUnlock: {
-                date: nextEvent ? new Date(nextEvent.timestamp * 1000).toISOString() : null,
-                amount: nextEvent?.unlockAmount,
-                valueUsd: nextEvent?.unlockValue,
-                percentOfCirculating: nextEvent?.unlockPercent,
-              },
-              totalLocked: p.totalLocked,
-              marketCap: p.mcap,
-            };
-          },
-        )
-        .filter((p: { nextUnlock: { date: string | null } }) => p.nextUnlock.date)
-        .sort(
-          (a: { nextUnlock: { date: string } }, b: { nextUnlock: { date: string } }) =>
-            new Date(a.nextUnlock.date).getTime() - new Date(b.nextUnlock.date).getTime(),
-        )
-        .slice(0, limit);
-
-      return NextResponse.json({
-        count: upcoming.length,
-        unlocks: upcoming,
-        timestamp: new Date().toISOString(),
-        source: 'defillama',
+    const unlocks = projects
+      .filter((p) => inWindow(p.events[0].date))
+      .slice(0, limit)
+      .map((p) => {
+        const { date, amount, valueUsd, percentOfCirculating } = p.events[0];
+        return {
+          id: p.id,
+          name: p.name,
+          symbol: p.symbol,
+          nextUnlock: { date, amount, valueUsd, percentOfCirculating },
+          totalLocked: p.totalLocked,
+          marketCap: p.marketCap,
+          impact: unlockImpact(percentOfCirculating),
+        };
       });
-    }
 
-    // Fallback: curated list of major upcoming unlocks
-    const curatedUnlocks = [
-      {
-        name: 'Arbitrum',
-        symbol: 'ARB',
-        nextUnlock: {
-          date: new Date(Date.now() + 7 * 24 * 60 * 60 * 1000).toISOString(),
-          amount: 92650000,
-          valueUsd: 111000000,
-          percentOfCirculating: 2.8,
-        },
-        impact: 'medium',
-      },
-      {
-        name: 'Optimism',
-        symbol: 'OP',
-        nextUnlock: {
-          date: new Date(Date.now() + 14 * 24 * 60 * 60 * 1000).toISOString(),
-          amount: 31340000,
-          valueUsd: 75000000,
-          percentOfCirculating: 2.5,
-        },
-        impact: 'medium',
-      },
-      {
-        name: 'Aptos',
-        symbol: 'APT',
-        nextUnlock: {
-          date: new Date(Date.now() + 21 * 24 * 60 * 60 * 1000).toISOString(),
-          amount: 11310000,
-          valueUsd: 102000000,
-          percentOfCirculating: 2.4,
-        },
-        impact: 'medium',
-      },
-      {
-        name: 'Sui',
-        symbol: 'SUI',
-        nextUnlock: {
-          date: new Date(Date.now() + 30 * 24 * 60 * 60 * 1000).toISOString(),
-          amount: 64190000,
-          valueUsd: 180000000,
-          percentOfCirculating: 3.1,
-        },
-        impact: 'high',
-      },
-    ].slice(0, limit);
-
-    return NextResponse.json({
-      count: curatedUnlocks.length,
-      unlocks: curatedUnlocks,
-      timestamp: new Date().toISOString(),
-      source: 'static',
-      note: 'Curated list of major upcoming token unlocks',
-    });
+    return NextResponse.json({ count: unlocks.length, unlocks, source, note, timestamp }, { headers });
   } catch (error) {
     console.error('Unlocks API error:', error);
     return NextResponse.json({ error: 'Failed to fetch token unlocks' }, { status: 500 });

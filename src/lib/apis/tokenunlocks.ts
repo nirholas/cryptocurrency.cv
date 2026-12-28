@@ -14,8 +14,11 @@
  * Track upcoming token unlock schedules, vesting cliffs,
  * and emission calendars for major crypto projects.
  *
- * Requires TOKEN_UNLOCKS_API_KEY environment variable.
+ * `getUnlockFeed` is the entry point for routes. It reads DefiLlama's free
+ * emissions index, then Token Unlocks when TOKEN_UNLOCKS_API_KEY is set, then
+ * the recurring calendar schedules at the end of this file.
  *
+ * @see https://defillama.com/unlocks
  * @see https://token.unlocks.app/api
  * @module lib/apis/tokenunlocks
  */
@@ -273,4 +276,306 @@ export async function getUnlockCalendar(): Promise<UnlockCalendarEntry[]> {
     })),
     totalValueUsd: entry.total_value_usd || 0,
   }));
+}
+
+// =============================================================================
+// DefiLlama emissions index (free, no key)
+// =============================================================================
+
+/**
+ * api.llama.fi/emissions answers 402 (Pro plan only) and /unlocks is gone. This
+ * is the dataset behind the public defillama.com/unlocks page. It is about 2 MB
+ * compressed and 24 MB parsed, so only the fields used here are kept.
+ */
+const EMISSIONS_INDEX_URL = 'https://defillama-datasets.llama.fi/emissionsIndex';
+/** How long a request waits. A slower download still finishes and fills the cache. */
+const INDEX_WAIT_MS = 3_500;
+const INDEX_TIMEOUT_MS = 20_000;
+const INDEX_TTL_MS = 60 * 60_000;
+/** After a failed download, wait this long before trying again. */
+const INDEX_RETRY_MS = 60_000;
+/** Vesting schedules run for years; responses only look one year ahead. */
+const INDEX_HORIZON_DAYS = 366;
+const DAY_MS = 86_400_000;
+
+export type UnlockSource = 'defillama' | 'tokenunlocks' | 'schedule_fallback';
+
+export interface UnlockEvent {
+  /** Midnight UTC of the unlock day, `YYYY-MM-DDT00:00:00.000Z` */
+  date: string;
+  amount: number | null;
+  valueUsd: number | null;
+  percentOfCirculating: number | null;
+  allocations?: Array<{ recipient: string; amount: number }>;
+}
+
+export interface UnlockProject {
+  id: string;
+  name: string;
+  symbol: string;
+  geckoId: string | null;
+  price: number | null;
+  marketCap: number | null;
+  totalLocked: number | null;
+  maxSupply: number | null;
+  /** Upcoming unlocks, soonest first. Never empty. */
+  events: UnlockEvent[];
+}
+
+export interface UnlockFeed {
+  source: UnlockSource;
+  projects: UnlockProject[];
+}
+
+interface EmissionsIndexEntry {
+  protocolSlug?: string;
+  name?: string;
+  gecko_id?: string | null;
+  circSupply?: number | null;
+  totalLocked?: number | null;
+  maxSupply?: number | null;
+  mcap?: number | null;
+  tokenPrice?: Array<{ price?: number; symbol?: string }>;
+  unlockEvents?: Array<{
+    timestamp?: number;
+    cliffAllocations?: Array<{ recipient?: string; amount?: number }>;
+  }>;
+}
+
+/** Midnight UTC of the day `value` falls on. */
+function utcDay(value: number | Date): Date {
+  const date = new Date(value);
+  date.setUTCHours(0, 0, 0, 0);
+  return date;
+}
+
+function positiveOrNull(value: unknown): number | null {
+  return typeof value === 'number' && Number.isFinite(value) && value > 0 ? value : null;
+}
+
+/** Market impact of an unlock from its share of circulating supply. */
+export function unlockImpact(percent: number | null): 'low' | 'medium' | 'high' | 'unknown' {
+  if (percent === null) return 'unknown';
+  return percent > 5 ? 'high' : percent > 2 ? 'medium' : 'low';
+}
+
+function parseEmissionsIndex(entries: EmissionsIndexEntry[], now: Date): UnlockProject[] {
+  const from = utcDay(now).getTime();
+  const until = from + INDEX_HORIZON_DAYS * DAY_MS;
+  const projects: UnlockProject[] = [];
+
+  for (const entry of entries) {
+    const symbol = entry.tokenPrice?.[0]?.symbol?.trim();
+    if (!entry.name || !symbol) continue;
+    const price = positiveOrNull(entry.tokenPrice?.[0]?.price);
+    const circulating = positiveOrNull(entry.circSupply);
+
+    // Several allocations can vest on one day at slightly different timestamps
+    const byDay = new Map<number, Map<string, number>>();
+    for (const event of entry.unlockEvents ?? []) {
+      if (typeof event.timestamp !== 'number') continue;
+      const day = utcDay(event.timestamp * 1000).getTime();
+      if (!(day >= from && day <= until)) continue;
+      for (const { recipient = 'Unspecified', amount } of event.cliffAllocations ?? []) {
+        if (!positiveOrNull(amount)) continue;
+        const allocations = byDay.get(day) ?? new Map<string, number>();
+        allocations.set(recipient, (allocations.get(recipient) ?? 0) + (amount as number));
+        byDay.set(day, allocations);
+      }
+    }
+    if (byDay.size === 0) continue;
+
+    projects.push({
+      id: entry.protocolSlug ?? entry.name.toLowerCase().replace(/\s+/g, '-'),
+      name: entry.name.replace(/ (Foundation|Bridge)$/, ''),
+      symbol: symbol.toUpperCase(),
+      geckoId: entry.gecko_id ?? null,
+      price,
+      marketCap: positiveOrNull(entry.mcap),
+      totalLocked: positiveOrNull(entry.totalLocked),
+      maxSupply: positiveOrNull(entry.maxSupply),
+      events: [...byDay.entries()]
+        .sort(([a], [b]) => a - b)
+        .map(([day, allocations]) => {
+          const amount = [...allocations.values()].reduce((sum, value) => sum + value, 0);
+          return {
+            date: new Date(day).toISOString(),
+            amount,
+            valueUsd: price === null ? null : amount * price,
+            percentOfCirculating: circulating === null ? null : (amount / circulating) * 100,
+            allocations: [...allocations].map(([recipient, value]) => ({
+              recipient,
+              amount: value,
+            })),
+          };
+        }),
+    });
+  }
+
+  return projects;
+}
+
+let indexCache: { projects: UnlockProject[]; expiresAt: number } | null = null;
+let indexInflight: Promise<UnlockProject[]> | null = null;
+let indexRetryAt = 0;
+
+/** Forget the downloaded index (tests) */
+export function clearUnlockFeedCache(): void {
+  indexCache = null;
+  indexInflight = null;
+  indexRetryAt = 0;
+}
+
+function refreshIndex(): Promise<UnlockProject[]> {
+  indexInflight ??= (async () => {
+    try {
+      const response = await fetch(EMISSIONS_INDEX_URL, {
+        headers: { Accept: 'application/json' },
+        // Far above the 2 MB fetch cache limit; indexCache does the caching
+        cache: 'no-store',
+        signal: AbortSignal.timeout(INDEX_TIMEOUT_MS),
+      });
+      if (!response.ok) throw new Error(`HTTP ${response.status}`);
+      const body = (await response.json()) as { data?: EmissionsIndexEntry[] };
+      const projects = parseEmissionsIndex(body.data ?? [], new Date());
+      if (projects.length === 0) throw new Error('no upcoming unlocks in the index');
+      indexCache = { projects, expiresAt: Date.now() + INDEX_TTL_MS };
+      return projects;
+    } catch (error) {
+      indexRetryAt = Date.now() + INDEX_RETRY_MS;
+      console.warn('DefiLlama emissions index unavailable:', logSafe(error));
+      // The last good copy still holds real dates; past ones are dropped on read
+      return indexCache?.projects ?? [];
+    } finally {
+      indexInflight = null;
+    }
+  })();
+  return indexInflight;
+}
+
+async function getDefiLlamaProjects(): Promise<UnlockProject[]> {
+  if (indexCache && indexCache.expiresAt > Date.now()) return indexCache.projects;
+  if (!indexInflight && Date.now() < indexRetryAt) return indexCache?.projects ?? [];
+
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const giveUp = new Promise<UnlockProject[]>((resolve) => {
+    timer = setTimeout(() => resolve(indexCache?.projects ?? []), INDEX_WAIT_MS);
+  });
+  try {
+    return await Promise.race([refreshIndex(), giveUp]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+// =============================================================================
+// Calendar fallback
+// =============================================================================
+
+/**
+ * Tokens whose monthly unlock falls on a fixed day of the month. Used only when
+ * no live source answers. Amounts are left out because they change over the life
+ * of a schedule. `until` is the last unlock of schedules that end soon. Optimism
+ * is not listed: its unlocks are no longer monthly.
+ */
+const RECURRING_UNLOCKS: Array<{
+  id: string;
+  name: string;
+  symbol: string;
+  day: number;
+  until?: string;
+}> = [
+  { id: 'arbitrum', name: 'Arbitrum', symbol: 'ARB', day: 16, until: '2027-03-16' },
+  { id: 'aptos', name: 'Aptos', symbol: 'APT', day: 12 },
+  { id: 'sui', name: 'Sui', symbol: 'SUI', day: 1 },
+  { id: 'starknet', name: 'Starknet', symbol: 'STRK', day: 15 },
+];
+
+/** The next `months` occurrences of each recurring schedule, from today on. */
+export function getScheduledUnlocks(now: Date = new Date(), months = 12): UnlockProject[] {
+  const today = utcDay(now).getTime();
+
+  return RECURRING_UNLOCKS.map(({ id, name, symbol, day, until }) => {
+    const events: UnlockEvent[] = [];
+    for (let offset = 0; events.length < months && offset <= months; offset++) {
+      const year = now.getUTCFullYear();
+      const month = now.getUTCMonth() + offset;
+      const date = new Date(Date.UTC(year, month, day));
+      if (date.getTime() < today) continue;
+      if (until && date.getTime() > Date.parse(until)) break;
+      events.push({
+        date: date.toISOString(),
+        amount: null,
+        valueUsd: null,
+        percentOfCirculating: null,
+      });
+    }
+    return {
+      id,
+      name,
+      symbol,
+      geckoId: id,
+      price: null,
+      marketCap: null,
+      totalLocked: null,
+      maxSupply: null,
+      events,
+    };
+  }).filter((project) => project.events.length > 0);
+}
+
+// =============================================================================
+// Unified feed
+// =============================================================================
+
+function dropPastEvents(projects: UnlockProject[], now: Date): UnlockProject[] {
+  const today = utcDay(now).getTime();
+  return projects
+    .map((p) => ({ ...p, events: p.events.filter((e) => Date.parse(e.date) >= today) }))
+    .filter((p) => p.events.length > 0)
+    .sort(
+      (a, b) =>
+        a.events[0].date.localeCompare(b.events[0].date) ||
+        (b.events[0].valueUsd ?? 0) - (a.events[0].valueUsd ?? 0),
+    );
+}
+
+/**
+ * Upcoming unlocks per project, soonest first and largest first within a day,
+ * from the best source available.
+ * Every date is a real calendar day at midnight UTC.
+ */
+export async function getUnlockFeed(): Promise<UnlockFeed> {
+  const now = new Date();
+
+  const llama = dropPastEvents(await getDefiLlamaProjects(), now);
+  if (llama.length > 0) return { source: 'defillama', projects: llama };
+
+  if (API_KEY) {
+    const upcoming = await getUpcomingUnlocks();
+    const projects = upcoming
+      .filter((u) => !Number.isNaN(Date.parse(u.nextUnlockDate)))
+      .map((u) => ({
+        id: u.id,
+        name: u.name,
+        symbol: u.symbol,
+        geckoId: null,
+        price: positiveOrNull(u.price),
+        marketCap: null,
+        totalLocked: positiveOrNull(u.totalLocked),
+        maxSupply: positiveOrNull(u.maxSupply),
+        events: [
+          {
+            date: utcDay(Date.parse(u.nextUnlockDate)).toISOString(),
+            amount: positiveOrNull(u.nextUnlockAmount),
+            valueUsd: positiveOrNull(u.nextUnlockValueUsd),
+            percentOfCirculating: positiveOrNull(u.nextUnlockPercentCirculating),
+          },
+        ],
+      }));
+    const current = dropPastEvents(projects, now);
+    if (current.length > 0) return { source: 'tokenunlocks', projects: current };
+  }
+
+  return { source: 'schedule_fallback', projects: dropPastEvents(getScheduledUnlocks(now), now) };
 }
