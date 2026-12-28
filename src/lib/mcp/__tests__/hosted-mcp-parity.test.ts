@@ -1,0 +1,326 @@
+// @vitest-environment node
+/**
+ * @copyright 2024-2026 nirholas. All rights reserved.
+ * @license SPDX-License-Identifier: SEE LICENSE IN LICENSE
+ * @see https://github.com/nirholas/cryptocurrency.cv
+ */
+
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { OPTIONS, POST } from '@/app/api/mcp/route';
+import {
+  AI_TIMEOUT_MS,
+  DEFAULT_TIMEOUT_MS,
+  MAX_RESULT_CHARS,
+  MCP_SERVER_VERSION,
+  MCP_TOOLS,
+  buildToolRequest,
+  executeTool,
+  getTool,
+  toolDescriptor,
+  truncateJsonSafely,
+  type ToolArgs,
+} from '@/lib/mcp/tools';
+
+const STDIO_NAMES = [
+  ...readFileSync(resolve(process.cwd(), 'mcp/src/tools.ts'), 'utf8').matchAll(/^ {4}name: '([a-z0-9_]+)',$/gm),
+].map((match) => match[1]);
+
+const ADDED: Array<[name: string, args: ToolArgs, request: string]> = [
+  ['get_article', { url: 'https://example.com/a' }, '/api/article?url=https%3A%2F%2Fexample.com%2Fa'],
+  ['get_coin_detail', { coin: 'bitcoin' }, '/api/market/compare?ids=bitcoin'],
+  ['get_daily_digest', {}, '/api/digest?period=24h&format=brief'],
+  ['get_defi_overview', {}, '/api/defi/summary'],
+  ['get_derivatives', {}, '/api/market/derivatives'],
+  ['get_dex_volumes', { chain: 'base' }, '/api/dex-volumes?chain=base&top=20'],
+  ['get_market_dominance', {}, '/api/market/dominance'],
+  ['get_narratives', { emerging: true }, '/api/narratives?limit=20&emerging=true'],
+  ['get_ohlc', { coin: 'bitcoin', days: 7 }, '/api/ohlc?coinId=bitcoin&days=7'],
+  ['get_price_chart', { coin: 'ethereum' }, '/api/charts?coin=ethereum&range=24h'],
+  ['get_source_feed_health', { summary_only: true }, '/api/sources/health?summary=1'],
+  ['get_source_health', {}, '/api/health'],
+  ['get_source_leaderboard', { ranked_only: true }, '/api/sources/leaderboard?limit=300&ranked=1'],
+  ['get_stories', {}, '/api/stories?limit=150&minOutlets=2'],
+  ['get_story', { id: 'kvg38rbchm4h' }, '/api/stories/kvg38rbchm4h'],
+  ['get_top_gainers', {}, '/api/market/gainers?limit=10&timeframe=24h'],
+  ['get_top_losers', { timeframe: '7d' }, '/api/market/losers?limit=10&timeframe=7d'],
+  ['get_trading_signals', { ticker: 'BTC' }, '/api/signals?ticker=BTC&min_confidence=50&limit=20'],
+  ['list_categories', {}, '/api/news/categories'],
+  ['list_endpoints', { filter: 'defi' }, '/api/openapi.json'],
+  ['list_sources', { category: 'defi', offset: 50 }, '/api/sources?category=defi'],
+  ['search_coins', { query: 'sol' }, '/api/market/search?q=sol'],
+];
+
+function tool(name: string) {
+  const found = getTool(name);
+  if (!found) throw new Error(`tool ${name} missing from registry`);
+  return found;
+}
+
+function requestPath(name: string, args: ToolArgs = {}): string {
+  return buildToolRequest(tool(name), args, 'https://example.test').url.replace('https://example.test', '');
+}
+
+async function run(name: string, args: ToolArgs, body: unknown) {
+  const result = await executeTool(tool(name), args, {
+    userAgent: 'test/1.0',
+    fetchImpl: async () => (typeof body === 'string' ? new Response(body) : Response.json(body)),
+  });
+  return { ...result, text: result.content[0].text };
+}
+
+afterEach(() => {
+  vi.restoreAllMocks();
+});
+
+describe('v4 parity', () => {
+  it('is version 4.1.0', () => {
+    expect(MCP_SERVER_VERSION).toBe('4.1.0');
+  });
+
+  it.each(ADDED)('lists %s and maps it to its route', (name, args, request) => {
+    expect(MCP_TOOLS.map((t) => t.name)).toContain(name);
+    expect(tool(name).name).toBe(name);
+    expect(requestPath(name, args)).toBe(request);
+  });
+
+  it('resolves every tool name of the stdio server', () => {
+    expect(STDIO_NAMES).toHaveLength(59);
+    expect(STDIO_NAMES.filter((name) => !getTool(name))).toEqual([]);
+  });
+
+  it('points every tool at a route that exists', () => {
+    for (const { name, path } of MCP_TOOLS) {
+      const file = `src/app${path.replace(/\{(\w+)\}/g, '[$1]')}/route.ts`;
+      expect(() => readFileSync(resolve(process.cwd(), file)), `${name} -> ${file}`).not.toThrow();
+    }
+  });
+
+  it('accepts the stdio argument names', () => {
+    expect(requestPath('search_news', { query: 'ETF' })).toBe('/api/search?q=ETF&limit=10');
+    expect(requestPath('get_archive', { query: 'ETF' })).toBe('/api/archive?q=ETF&limit=20');
+    expect(requestPath('get_exchange_flows', { asset: 'ETH' })).toContain('asset=ETH');
+    expect(requestPath('get_glossary', { query: 'halving' })).toContain('term=halving');
+    expect(requestPath('get_sentiment')).toBe('/api/sentiment?limit=20');
+  });
+});
+
+describe('name resolution', () => {
+  const camel = (name: string) => name.replace(/_([a-z0-9])/g, (_match, char: string) => char.toUpperCase());
+
+  it('resolves the listed name and its camelCase form to the same tool', () => {
+    for (const listed of MCP_TOOLS) {
+      expect(getTool(listed.name)).toBe(listed);
+      expect(getTool(camel(listed.name)), camel(listed.name)).toBe(listed);
+    }
+  });
+
+  it('keeps every name distinct, aliases included', () => {
+    const keys = MCP_TOOLS.flatMap((t) => [t.name, ...(t.aliases ?? [])]).map((name) => name.replace(/_/g, ''));
+    expect(new Set(keys).size).toBe(keys.length);
+  });
+
+  it('does not resolve unknown names', () => {
+    expect(getTool('get_nothing')).toBeUndefined();
+    expect(getTool('')).toBeUndefined();
+  });
+});
+
+describe('parameter forwarding', () => {
+  it('asks for NFT articles, not NFT market stats', () => {
+    expect(requestPath('getNftNews', { limit: 5 })).toBe('/api/search?q=NFT&type=news&limit=5');
+  });
+
+  it('forwards the glossary term', () => {
+    expect(requestPath('getGlossary', { term: 'staking' })).toContain('/api/glossary?limit=20&term=staking');
+  });
+
+  it('forwards days and limit to the calendar, and drops the match-nothing "all" category', () => {
+    expect(requestPath('getEventsCalendar', { days: 14, limit: 5, category: 'all' })).toBe('/api/events?days=14&limit=5');
+    expect(requestPath('getEventsCalendar', { category: 'conference' })).toContain('category=conference');
+  });
+
+  it('forwards the options coin under the name the route reads, with a limit of 25', () => {
+    expect(requestPath('getOptionsData')).toBe('/api/options?underlying=btc&view=dashboard&limit=25');
+    expect(requestPath('get_options_data', { underlying: 'ETH', limit: 5 })).toContain('underlying=ETH&view=dashboard&limit=5');
+  });
+
+  it('still accepts the old single-exchange argument of get_orderbook', () => {
+    expect(requestPath('get_orderbook', { exchange: 'kraken' })).toContain('exchanges=kraken');
+  });
+
+  it('leaves false flags out', () => {
+    expect(requestPath('get_top_coins')).toBe('/api/market/coins');
+    expect(requestPath('get_stablecoins', { chains: false })).toBe('/api/stablecoins?limit=20');
+  });
+
+  it('picks the article route from the argument given', async () => {
+    expect(requestPath('get_article', { id: 'abc' })).toBe('/api/articles?id=abc');
+    expect(requestPath('get_article', { slug: 'a-b' })).toBe('/api/articles?slug=a-b');
+    const result = await run('get_article', {}, {});
+    expect(result).toMatchObject({ isError: true, text: 'Provide one of id, slug or url.' });
+  });
+
+  it.each(['..', '../news', 'a/b', '', 'a?x=1'])('refuses story id %j', (id) => {
+    expect(() => requestPath('get_story', { id })).toThrow(/"id"/);
+  });
+});
+
+describe('executeTool results', () => {
+  const trades = Array.from({ length: 400 }, (_, i) => ({ id: String(i), note: 'x'.repeat(250), strike: i }));
+
+  it('returns an object, not a JSON string literal, even for a double-encoded body', async () => {
+    const payload = { data: { trades: [{ id: '1' }] } };
+    for (const body of [payload, JSON.stringify(payload), JSON.stringify(JSON.stringify(payload))]) {
+      expect(JSON.parse((await run('getOptionsData', {}, body)).text)).toEqual(payload);
+    }
+  });
+
+  it('cuts the options trade list to the limit and says so', async () => {
+    const parsed = JSON.parse((await run('getOptionsData', { limit: 10 }, { data: { flow: { trades } }, meta: { view: 'x' } })).text);
+    expect(parsed.data.flow.trades).toHaveLength(10);
+    expect(parsed.meta).toEqual({ view: 'x', trimmed: { 'data.flow.trades': { returned: 10, total: 400 } } });
+  });
+
+  it.each([
+    ['an object holding a list', { articles: trades, total: 400 }],
+    ['a bare list', trades],
+  ])('keeps a 100 KB payload parseable: %s', async (_label, payload) => {
+    expect(JSON.stringify(payload).length).toBeGreaterThan(100_000);
+    const { text, isError } = await run('get_crypto_news', {}, payload);
+    expect(isError).toBeUndefined();
+    expect(text.length).toBeLessThanOrEqual(MAX_RESULT_CHARS);
+    const parsed = JSON.parse(text);
+    const rows = parsed.articles ?? parsed.items;
+    expect(parsed).toMatchObject({ _truncated: true, _originalItems: 400, _returnedItems: rows.length });
+    expect(rows.length).toBeGreaterThan(100);
+    expect(rows).toEqual(trades.slice(0, rows.length));
+  });
+
+  it('keeps every tool parseable on a 100 KB payload', async () => {
+    const args = Object.fromEntries(ADDED.map(([name, value]) => [name, value]));
+    const required = { keywords: 'x', coins: 'bitcoin', question: 'why?' };
+    for (const { name, responseType } of MCP_TOOLS) {
+      if (responseType === 'text') continue;
+      const { text, isError } = await run(name, args[name] ?? required, { data: { rows: trades }, sources: trades, paths: { '/api/defi': {} } });
+      expect(isError, name).toBeUndefined();
+      expect(text.length, name).toBeLessThanOrEqual(MAX_RESULT_CHARS);
+      expect(JSON.parse(text), name).toBeTypeOf('object');
+    }
+  });
+
+  it.each([
+    ['one long string', { text: '😀"\\'.repeat(40_000) }],
+    ['many large branches', Object.fromEntries(Array.from({ length: 60 }, (_, i) => [`k${i}`, trades.slice(0, 40)]))],
+    ['a huge flat object', Object.fromEntries(Array.from({ length: 9_000 }, (_, i) => [`key${i}`, i]))],
+  ])('stays valid JSON when the bulk is %s', (_label, value) => {
+    const text = truncateJsonSafely(value);
+    expect(text.length).toBeLessThanOrEqual(MAX_RESULT_CHARS);
+    expect(JSON.parse(text)._truncated).toBe(true);
+  });
+
+  it('pages list_sources without cutting it', async () => {
+    const sources = Array.from({ length: 120 }, (_, i) => ({ key: `s${i}` }));
+    const page = JSON.parse((await run('list_sources', { limit: 50, offset: 100 }, { sources })).text);
+    expect(page).toMatchObject({ total: 120, limit: 50, offset: 100, hasMore: false });
+    expect(page.sources).toEqual(sources.slice(100));
+    expect(JSON.parse((await run('list_sources', {}, { sources })).text)).toMatchObject({ offset: 0, limit: 50, hasMore: true });
+  });
+
+  it('summarizes the OpenAPI spec', async () => {
+    const spec = { paths: { '/api/defi': { get: { summary: 'DeFi news' } }, '/api/news': { get: {} } } };
+    const parsed = JSON.parse((await run('list_endpoints', { filter: 'DEFI' }, spec)).text);
+    expect(parsed.paths).toEqual([{ path: '/api/defi', methods: ['GET'], summary: 'DeFi news' }]);
+    expect(parsed.total_paths).toBe(2);
+    expect(parsed.tools).toHaveLength(MCP_TOOLS.length);
+  });
+
+  it('waits 25 s for AI tools and 10 s for the rest', async () => {
+    const timeout = vi.spyOn(AbortSignal, 'timeout');
+    await run('get_narratives', {}, {});
+    await run('get_gas_prices', {}, {});
+    expect(timeout.mock.calls).toEqual([[AI_TIMEOUT_MS], [DEFAULT_TIMEOUT_MS]]);
+    expect([AI_TIMEOUT_MS, DEFAULT_TIMEOUT_MS]).toEqual([25_000, 10_000]);
+  });
+});
+
+describe('POST /api/mcp', () => {
+  async function rpc(method: string, params: Record<string, unknown> = {}) {
+    const response = await POST(
+      new Request('https://cryptocurrency.cv/api/mcp', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Accept: 'application/json, text/event-stream' },
+        body: JSON.stringify({ jsonrpc: '2.0', id: 1, method, params }),
+      }),
+    );
+    expect(response.status).toBe(200);
+    return response.json();
+  }
+
+  it('advertises prompts and the new version', async () => {
+    const { result } = await rpc('initialize', {
+      protocolVersion: '2025-06-18',
+      capabilities: {},
+      clientInfo: { name: 'test', version: '1.0' },
+    });
+    expect(result.serverInfo.version).toBe('4.1.0');
+    expect(result.capabilities).toMatchObject({ tools: {}, resources: {}, prompts: {} });
+  });
+
+  it('lists all tools', async () => {
+    const { result } = await rpc('tools/list');
+    expect(result.tools).toEqual(JSON.parse(JSON.stringify(MCP_TOOLS.map(toolDescriptor))));
+  });
+
+  it('calls a tool by its camelCase name', async () => {
+    const fetchMock = vi.spyOn(globalThis, 'fetch').mockResolvedValue(Response.json({ articles: [{ title: 'NFT' }] }));
+    const { result } = await rpc('tools/call', { name: 'getNftNews', arguments: { limit: 3 } });
+    expect(String(fetchMock.mock.calls[0][0])).toMatch(/\/api\/search\?q=NFT&type=news&limit=3$/);
+    expect(JSON.parse(result.content[0].text)).toEqual({ articles: [{ title: 'NFT' }] });
+  });
+
+  it('lists the three prompts', async () => {
+    const { result } = await rpc('prompts/list');
+    expect(result.prompts.map((p: { name: string }) => p.name)).toEqual(['daily_brief', 'coin_deep_dive', 'defi_yield_scan']);
+    expect(result.prompts[1].arguments).toEqual([expect.objectContaining({ name: 'coin', required: true })]);
+  });
+
+  it('builds daily_brief with and without a focus', async () => {
+    const plain = (await rpc('prompts/get', { name: 'daily_brief' })).result.messages[0];
+    expect(plain).toMatchObject({ role: 'user', content: { type: 'text' } });
+    expect(plain.content.text).not.toContain('Keep the lens on');
+    const focused = await rpc('prompts/get', { name: 'daily_brief', arguments: { focus: 'defi' } });
+    expect(focused.result.messages[0].content.text).toContain('Keep the lens on defi');
+  });
+
+  it('only names listed tools in its prompts', async () => {
+    const listed = new Set(MCP_TOOLS.map((t) => t.name));
+    for (const name of ['daily_brief', 'coin_deep_dive', 'defi_yield_scan']) {
+      const { result } = await rpc('prompts/get', { name, arguments: { coin: 'solana' } });
+      const text: string = result.messages[0].content.text;
+      const named = text.match(/\b(?:get|search|list)_[a-z0-9_]+/g) ?? [];
+      expect(named.length).toBeGreaterThan(3);
+      expect(named.filter((n) => !listed.has(n))).toEqual([]);
+    }
+  });
+
+  it('fills the defi_yield_scan defaults', async () => {
+    const { result } = await rpc('prompts/get', { name: 'defi_yield_scan' });
+    expect(result.messages[0].content.text).toContain('chain="ethereum", min_tvl=5000000');
+  });
+
+  it.each([
+    ['an unknown prompt', { name: 'nope' }, /Unknown prompt/],
+    ['a missing argument', { name: 'coin_deep_dive' }, /"coin"/],
+    ['an oversized argument', { name: 'daily_brief', arguments: { focus: 'x'.repeat(65) } }, /longer than 64/],
+  ])('rejects %s', async (_label, params, message) => {
+    const { error } = await rpc('prompts/get', params);
+    expect(error.code).toBe(-32602);
+    expect(error.message).toMatch(message);
+  });
+
+  it('answers preflight requests', () => {
+    expect(OPTIONS().status).toBe(204);
+  });
+});

@@ -27,12 +27,17 @@ import { WebStandardStreamableHTTPServerTransport } from '@modelcontextprotocol/
 import {
   type CallToolResult,
   CallToolRequestSchema,
+  ErrorCode,
+  GetPromptRequestSchema,
+  ListPromptsRequestSchema,
   ListResourcesRequestSchema,
   ListToolsRequestSchema,
+  McpError,
   ReadResourceRequestSchema,
 } from '@modelcontextprotocol/sdk/types.js';
 import {
   DEFAULT_API_BASE,
+  DEFAULT_TIMEOUT_MS,
   MCP_SERVER_NAME,
   MCP_SERVER_VERSION,
   MCP_TOOLS,
@@ -71,6 +76,101 @@ const RESOURCES = [
   },
 ] as const;
 
+/** Longest prompt argument accepted; each is a coin, chain, topic or number. */
+const MAX_PROMPT_ARG_CHARS = 64;
+
+interface PromptDefinition {
+  name: string;
+  title: string;
+  description: string;
+  arguments: Array<{ name: string; description: string; required: boolean }>;
+  build: (args: Record<string, string | undefined>) => string;
+}
+
+/**
+ * The stdio package's prompts (mcp/src/prompts.ts), written with the tool and
+ * argument names this endpoint lists, since a client can only call those.
+ */
+const PROMPTS: readonly PromptDefinition[] = [
+  {
+    name: 'daily_brief',
+    title: 'Daily crypto brief',
+    description: 'A morning briefing: market snapshot, sentiment, top stories, derivatives positioning and what to watch.',
+    arguments: [
+      { name: 'focus', description: 'Optional focus, e.g. "bitcoin", "defi", "regulation"', required: false },
+    ],
+    build: ({ focus }) =>
+      [
+        `Write a concise daily crypto brief for a professional reader.${focus ? ` Keep the lens on ${focus} where the data allows.` : ''}`,
+        '',
+        'Gather the data with these tools, in parallel where possible:',
+        '1. get_market_overview and get_fear_greed_index (days=2) for the macro snapshot.',
+        '2. get_top_gainers and get_top_losers (limit=5) for movers.',
+        '3. get_breaking_news, then get_crypto_news (limit=15, sort="impact") for stories.',
+        '4. get_trending_topics (limit=8) and get_narratives (limit=8) for themes.',
+        '5. get_funding_rates (symbol="BTCUSDT") and get_liquidations for positioning.',
+        '6. get_events_calendar (limit=8) and get_token_unlocks (limit=5) for the week ahead.',
+        '',
+        'Then produce, in this order: a two-sentence market read; a table of key numbers (total cap, 24h change, BTC dominance, Fear & Greed); the five stories that matter with one line each and the source; positioning and risk (funding, liquidations, unlocks); and three things to watch. Cite tool data for every number. Do not speculate beyond the data.',
+      ].join('\n'),
+  },
+  {
+    name: 'coin_deep_dive',
+    title: 'Coin deep dive',
+    description: 'Fundamental and news-driven analysis of one coin: price context, chart, news flow, sentiment, derivatives, unlocks.',
+    arguments: [{ name: 'coin', description: 'Coin name, symbol or CoinGecko id, e.g. "solana" or "SOL"', required: true }],
+    build: ({ coin }) =>
+      [
+        `Produce a deep dive on ${coin}.`,
+        '',
+        'Steps:',
+        `1. If "${coin}" is not already a CoinGecko id, call search_coins to resolve it. Use the id for market tools and the ticker for news tools.`,
+        '2. get_coin_detail for current market data and get_price_chart (range="30d") for the trend; summarise the 7d and 30d move.',
+        '3. search_crypto_news (keywords=coin name, limit=15) and get_ai_sentiment (asset=ticker) for the news picture.',
+        '4. get_funding_rates (symbol=<TICKER>USDT) and get_derivatives for positioning, if the coin has perps.',
+        "5. get_token_unlocks (project=coin) for supply overhangs and get_whale_alerts (limit=50), keeping only transfers on the coin's chain, for large flows.",
+        '',
+        'Deliver: what the coin is and why it is in the news; price and volume context with numbers; the three most important recent developments with sources; sentiment and positioning; supply and unlock risks; and a balanced bull/bear summary. Every claim must trace to a tool result.',
+      ].join('\n'),
+  },
+  {
+    name: 'defi_yield_scan',
+    title: 'DeFi yield scan',
+    description: 'Screen DeFi yields on a chain, filter for real TVL, and cross-check protocol risk against the news.',
+    arguments: [
+      { name: 'chain', description: 'Chain to scan, e.g. ethereum, arbitrum, solana, base (default ethereum)', required: false },
+      { name: 'min_tvl', description: 'Minimum pool TVL in USD (default 5000000)', required: false },
+    ],
+    build: ({ chain = 'ethereum', min_tvl = '5000000' }) =>
+      [
+        `Scan DeFi yield opportunities on ${chain} with at least $${min_tvl} TVL.`,
+        '',
+        'Steps:',
+        `1. get_defi_yields (chain="${chain}", min_tvl=${min_tvl}, max_apy=200, limit=25) and get_defi_yields with stable=true for a stablecoin subset.`,
+        '2. get_defi_overview for the TVL backdrop and get_stablecoin_data for peg health.',
+        '3. For the top five protocols by APY, search_crypto_news (keywords=protocol name, limit=5) to catch exploits, governance drama or incentive changes.',
+        '4. get_gas_prices if the chain is Ethereum mainnet, so the reader can judge entry cost.',
+        '',
+        'Deliver a ranked table (protocol, pool, APY, TVL, stable or volatile), a risk note per pool grounded in the news, and a short caveat on what the APY figure does and does not include.',
+      ].join('\n'),
+  },
+];
+
+function buildPrompt(prompt: PromptDefinition, given: Record<string, string> = {}): string {
+  const args: Record<string, string | undefined> = {};
+  for (const { name, required } of prompt.arguments) {
+    const value = given[name]?.trim();
+    if (value && value.length > MAX_PROMPT_ARG_CHARS) {
+      throw new McpError(ErrorCode.InvalidParams, `Argument "${name}" is longer than ${MAX_PROMPT_ARG_CHARS} characters`);
+    }
+    if (!value && required) {
+      throw new McpError(ErrorCode.InvalidParams, `Missing required argument "${name}" for prompt ${prompt.name}`);
+    }
+    args[name] = value || undefined;
+  }
+  return prompt.build(args);
+}
+
 function apiBase(): string {
   return process.env.NEXT_PUBLIC_APP_URL || DEFAULT_API_BASE;
 }
@@ -81,6 +181,7 @@ async function readLlmsTxt(): Promise<string> {
   } catch {
     const response = await fetch(new URL('/llms.txt', apiBase()), {
       headers: { 'User-Agent': USER_AGENT, Accept: 'text/plain' },
+      signal: AbortSignal.timeout(DEFAULT_TIMEOUT_MS),
     });
     if (!response.ok) throw new Error(`llms.txt unavailable (HTTP ${response.status})`);
     return response.text();
@@ -90,6 +191,7 @@ async function readLlmsTxt(): Promise<string> {
 async function readOpenApi(): Promise<string> {
   const response = await fetch(new URL('/api/openapi.json', apiBase()), {
     headers: { 'User-Agent': USER_AGENT, Accept: 'application/json' },
+    signal: AbortSignal.timeout(DEFAULT_TIMEOUT_MS),
   });
   if (!response.ok) throw new Error(`openapi.json unavailable (HTTP ${response.status})`);
   return response.text();
@@ -99,9 +201,9 @@ function createServer(): Server {
   const server = new Server(
     { name: MCP_SERVER_NAME, version: MCP_SERVER_VERSION },
     {
-      capabilities: { tools: {}, resources: {} },
+      capabilities: { tools: {}, resources: {}, prompts: {} },
       instructions:
-        'Crypto news and market data from cryptocurrency.cv. Free tools cover headlines, prices, fear & greed, trending topics, unlocks and exchanges. Tools marked x402 are paid per request; without payment they return a "Payment required" message with the price.',
+        'Crypto news and market data from cryptocurrency.cv. Free tools cover headlines, prices, fear & greed, trending topics, unlocks and exchanges. Coin ids are CoinGecko ids (bitcoin, ethereum); use search_coins to resolve a ticker. Tools marked x402 are paid per request; without payment they return a "Payment required" message with the price.',
     },
   );
 
@@ -131,6 +233,19 @@ function createServer(): Server {
       return { contents: [{ uri, mimeType: RESOURCES[1].mimeType, text: await readOpenApi() }] };
     }
     throw new Error(`Unknown resource: ${uri}`);
+  });
+
+  server.setRequestHandler(ListPromptsRequestSchema, async () => ({
+    prompts: PROMPTS.map(({ name, title, description, arguments: args }) => ({ name, title, description, arguments: args })),
+  }));
+
+  server.setRequestHandler(GetPromptRequestSchema, async (request) => {
+    const prompt = PROMPTS.find(({ name }) => name === request.params.name);
+    if (!prompt) throw new McpError(ErrorCode.InvalidParams, `Unknown prompt: ${request.params.name}`);
+    return {
+      description: prompt.description,
+      messages: [{ role: 'user', content: { type: 'text', text: buildPrompt(prompt, request.params.arguments) } }],
+    };
   });
 
   return server;

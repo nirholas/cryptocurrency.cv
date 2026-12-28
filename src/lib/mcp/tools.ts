@@ -9,9 +9,11 @@
  */
 
 /**
- * MCP tool registry shared by the hosted Streamable-HTTP endpoint
- * (`src/app/api/mcp/route.ts`) and the standalone stdio server in `mcp/`
- * (`mcp/tools.js` is a plain-JS mirror of this file; keep them in sync).
+ * MCP tool registry of the hosted Streamable-HTTP endpoint
+ * (`src/app/api/mcp/route.ts`). The stdio package in `mcp/` has its own
+ * registry (`mcp/src/tools.ts`). Every tool name and argument name of its v4
+ * release works here too: directly, or through `aliases` and `argAliases`
+ * where the hosted endpoint already used another name.
  *
  * Every tool is a thin, declarative mapping onto one public REST endpoint of
  * cryptocurrency.cv. Nothing here bypasses auth or the x402 paywall: paid
@@ -22,11 +24,15 @@
  */
 
 export const MCP_SERVER_NAME = 'free-crypto-news';
-export const MCP_SERVER_VERSION = '3.0.0';
+export const MCP_SERVER_VERSION = '4.1.0';
 export const DEFAULT_API_BASE = 'https://cryptocurrency.cv';
 
 /** Tool output is capped so one call cannot flood a model's context window. */
 export const MAX_RESULT_CHARS = 60_000;
+
+export const DEFAULT_TIMEOUT_MS = 10_000;
+/** For tools whose route waits on a language model. */
+export const AI_TIMEOUT_MS = 25_000;
 
 export type ToolParamType = 'string' | 'number' | 'boolean';
 
@@ -34,20 +40,34 @@ export interface ToolParam {
   type: ToolParamType;
   description: string;
   default?: string | number | boolean;
-  enum?: readonly string[];
+  enum?: ReadonlyArray<string | number>;
+  /** Regular expression a string value must match in full. Enforced before any request. */
+  pattern?: string;
+  /** Query value sent when a boolean is true. False is then left out of the request. */
+  flag?: string;
+  /** Value that means "no filter" and is left out of the request. */
+  omit?: string;
 }
 
 export interface ToolDefinition {
   /** Unique MCP tool name (snake_case). */
   name: string;
+  /** Other names that resolve to this tool. Accepted by getTool, not listed. */
+  aliases?: readonly string[];
   /** Model-facing description. Paid endpoints mention x402. */
   description: string;
-  /** REST path on the API origin. Always starts with `/api/`. */
+  /** REST path on the API origin. Always starts with `/api/`. `{name}` is filled from that argument. */
   path: string;
+  /** Picks another path when it depends on which arguments were given. */
+  resolvePath?: (args: ResolvedArgs) => string;
   method?: 'GET' | 'POST';
   /** Input parameters. Keys are the MCP argument names. */
   params: Record<string, ToolParam>;
+  /** Other accepted argument names, mapped to the name in `params`. */
+  argAliases?: Record<string, string>;
   required?: readonly string[];
+  /** Arguments used only by `transform`, never sent to the API. */
+  localParams?: readonly string[];
   /** Renames an argument when it becomes a query-string key. */
   query?: Record<string, string>;
   /** Query pairs always appended regardless of arguments. */
@@ -58,7 +78,14 @@ export interface ToolDefinition {
   x402?: boolean;
   /** Endpoints that answer with non-JSON bodies (RSS XML). */
   responseType?: 'json' | 'text';
+  /** Request timeout; DEFAULT_TIMEOUT_MS when absent. */
+  timeoutMs?: number;
+  /** Reshapes a successful JSON response before it is returned. */
+  transform?: (data: unknown, args: ResolvedArgs, apiBase: string) => unknown;
 }
+
+/** Arguments after aliases and defaults are applied, keyed by param name. */
+export type ResolvedArgs = Record<string, string | number | boolean>;
 
 const limit = (max: number, def = 10): ToolParam => ({
   type: 'number',
@@ -68,14 +95,97 @@ const limit = (max: number, def = 10): ToolParam => ({
 
 const X402 = ' Paid endpoint: anonymous callers receive an x402 payment-required response with the price and payment instructions.';
 
+const NEWS_CATEGORIES = [
+  'general', 'bitcoin', 'ethereum', 'defi', 'nft', 'research', 'institutional', 'etf', 'derivatives',
+  'onchain', 'macro', 'quant', 'journalism', 'asia', 'tradfi', 'mainstream', 'mining', 'gaming', 'altl1',
+  'stablecoin', 'geopolitical', 'security', 'developer', 'layer2', 'solana', 'trading',
+] as const;
+
+const coinId = (example: string): ToolParam => ({
+  type: 'string',
+  description: `CoinGecko coin id, e.g. "${example}"`,
+  pattern: '^[a-z0-9-]{1,64}$',
+});
+
+const LANG: ToolParam = { type: 'string', description: 'ISO-639-1 language code for translated headlines (default en)' };
+
+type JsonObject = Record<string, unknown>;
+
+function isObject(value: unknown): value is JsonObject {
+  return value !== null && typeof value === 'object' && !Array.isArray(value);
+}
+
+/** Reads an integer argument that no route clamps for us. */
+function clampInt(value: unknown, min: number, max: number, fallback: number): number {
+  const parsed = Number.parseInt(String(value), 10);
+  return Number.isFinite(parsed) ? Math.min(Math.max(parsed, min), max) : fallback;
+}
+
+/**
+ * Cuts the trade lists of an options response to `limit` rows (the dashboard
+ * view ignores the query parameter), and every other list of records too when
+ * the whole response is over the result cap. Reports the cuts in meta.trimmed.
+ */
+function trimOptions(data: unknown, args: ResolvedArgs): unknown {
+  if (!isObject(data)) return data;
+  const max = clampInt(args.limit, 1, 100, 25);
+  const oversized = JSON.stringify(data).length > MAX_RESULT_CHARS;
+  const trimmed: Record<string, { returned: number; total: number }> = {};
+  const walk = (value: unknown, path: string, key: string): unknown => {
+    if (Array.isArray(value)) {
+      const isTradeList = key === 'trades' || key === 'topTrades';
+      if (value.length <= max || !(isTradeList || (oversized && isObject(value[0])))) return value;
+      trimmed[path] = { returned: max, total: value.length };
+      return value.slice(0, max);
+    }
+    if (!isObject(value)) return value;
+    return Object.fromEntries(
+      Object.entries(value).map(([name, child]) => [name, walk(child, path ? `${path}.${name}` : name, name)]),
+    );
+  };
+  const result = walk(data, '', '') as JsonObject;
+  if (Object.keys(trimmed).length === 0) return result;
+  return { ...result, meta: { ...(isObject(result.meta) ? result.meta : {}), trimmed } };
+}
+
+/** Pages the source catalog, which the route returns whole and without an offset. */
+function pageSources(data: unknown, args: ResolvedArgs): unknown {
+  const rows = isObject(data) ? data.sources : data;
+  if (!Array.isArray(rows)) return data;
+  const max = clampInt(args.limit, 1, 200, 50);
+  const offset = clampInt(args.offset, 0, Number.MAX_SAFE_INTEGER, 0);
+  const sources = rows.slice(offset, offset + max);
+  return { sources, total: rows.length, limit: max, offset, hasMore: offset + sources.length < rows.length };
+}
+
+/** Reduces the 450 KB OpenAPI document to a filterable path list plus the tool-to-route map. */
+function summarizeOpenApi(data: unknown, args: ResolvedArgs, apiBase: string): unknown {
+  const spec = isObject(data) && isObject(data.paths) ? data.paths : {};
+  const needle = String(args.filter ?? '').toLowerCase();
+  const matching = Object.entries(spec).filter(([path]) => path.toLowerCase().includes(needle));
+  return {
+    base: apiBase,
+    openapi: new URL('/api/openapi.json', apiBase).toString(),
+    total_paths: Object.keys(spec).length,
+    matching_paths: matching.length,
+    paths: matching.slice(0, clampInt(args.limit, 1, 400, 100)).map(([path, operations]) => {
+      const methods = Object.entries(isObject(operations) ? operations : {});
+      const summary = methods.map(([, operation]) => isObject(operation) && operation.summary).find(Boolean);
+      return { path, methods: methods.map(([method]) => method.toUpperCase()), ...(summary ? { summary } : {}) };
+    }),
+    tools: MCP_TOOLS.map((tool) => ({ tool: tool.name, endpoint: `${tool.method ?? 'GET'} ${tool.path}` })),
+  };
+}
+
 export const MCP_TOOLS: readonly ToolDefinition[] = [
   {
     name: 'get_crypto_news',
+    aliases: ['get_latest_news'],
     description:
       'Get the latest crypto news from 300+ sources including CoinDesk, The Block, Decrypt, Bloomberg and Reuters. Use for general crypto news or headlines. Free.',
     path: '/api/news',
     params: {
-      limit: limit(50),
+      limit: limit(100),
       source: {
         type: 'string',
         description: 'Filter by source id: coindesk, theblock, decrypt, cointelegraph, bitcoinmagazine, blockworks, defiant',
@@ -83,24 +193,33 @@ export const MCP_TOOLS: readonly ToolDefinition[] = [
       category: {
         type: 'string',
         description: 'Filter by category',
-        enum: [
-          'general', 'bitcoin', 'ethereum', 'defi', 'nft', 'research', 'institutional', 'etf',
-          'derivatives', 'onchain', 'macro', 'quant', 'journalism', 'asia', 'tradfi', 'mainstream',
-          'mining', 'gaming', 'altl1', 'stablecoin', 'geopolitical', 'security', 'developer',
-          'layer2', 'solana', 'trading',
-        ],
+        enum: NEWS_CATEGORIES,
       },
+      quality: { type: 'string', description: 'Minimum source quality tier', enum: ['all', 'high', 'premium'] },
+      contentType: {
+        type: 'string',
+        description: 'Only this kind of article',
+        enum: ['news', 'opinion', 'analysis', 'press-release'],
+      },
+      sort: { type: 'string', description: '"impact" ranks by AI-scored market impact', enum: ['latest', 'impact'], omit: 'latest' },
+      homepage_only: { type: 'boolean', description: 'Only the curated tier-1 and tier-2 homepage sources', flag: 'homepage' },
+      lang: LANG,
     },
+    query: { homepage_only: 'sources' },
   },
   {
     name: 'search_crypto_news',
+    aliases: ['search_news'],
     description:
       'Full-text search of crypto news across all sources. Use when the user wants news about a specific topic, coin, or event.' + X402,
     path: '/api/search',
     params: {
       keywords: { type: 'string', description: 'Search keywords, comma-separated (e.g. "ethereum,ETF" or "SEC,regulation")' },
-      limit: limit(30),
+      limit: limit(100),
+      type: { type: 'string', description: 'What to search (default all)', enum: ['news', 'coins', 'all'] },
+      semantic: { type: 'boolean', description: 'Match by meaning (embeddings) instead of keywords', flag: 'true' },
     },
+    argAliases: { query: 'keywords' },
     required: ['keywords'],
     query: { keywords: 'q' },
     x402: true,
@@ -137,11 +256,12 @@ export const MCP_TOOLS: readonly ToolDefinition[] = [
     name: 'get_breaking_news',
     description: 'Breaking crypto news from the last few hours. Use for the most recent or urgent headlines.' + X402,
     path: '/api/breaking',
-    params: { limit: limit(20, 5) },
+    params: { limit: limit(20, 5), lang: LANG },
     x402: true,
   },
   {
     name: 'get_crypto_prices',
+    aliases: ['get_coin_prices'],
     description:
       'Live cryptocurrency prices in USD with 24h change. Accepts CoinGecko coin ids. Use when the user asks about specific coin prices. Free.',
     path: '/api/prices',
@@ -155,9 +275,10 @@ export const MCP_TOOLS: readonly ToolDefinition[] = [
   },
   {
     name: 'get_market_coins',
+    aliases: ['get_top_coins'],
     description: 'Top coins ranked by market cap with price, volume, supply and 24h change. Use for a broad market snapshot. Free.',
     path: '/api/market/coins',
-    params: {},
+    params: { limit: { type: 'number', description: 'Maximum coins to return (1-250, default 100)' } },
   },
   {
     name: 'get_market_overview',
@@ -178,6 +299,7 @@ export const MCP_TOOLS: readonly ToolDefinition[] = [
   },
   {
     name: 'get_fear_greed_index',
+    aliases: ['get_fear_greed'],
     description:
       'Crypto Fear & Greed Index (0 = Extreme Fear, 100 = Extreme Greed) with history. Use when the user asks about market sentiment. Free.',
     path: '/api/fear-greed',
@@ -196,8 +318,20 @@ export const MCP_TOOLS: readonly ToolDefinition[] = [
     path: '/api/regulatory',
     params: {
       limit: limit(30),
-      region: { type: 'string', description: 'Filter by region', enum: ['us', 'eu', 'asia', 'global'] },
+      view: {
+        type: 'string',
+        description: 'Which regulatory view to return',
+        enum: ['events', 'jurisdictions', 'agencies', 'deadlines', 'summary'],
+        omit: 'events',
+      },
+      jurisdiction: { type: 'string', description: 'Lowercase jurisdiction code, e.g. us, eu, uk, hk, sg, jp' },
+      agency: { type: 'string', description: 'Lowercase agency code, e.g. sec, cftc, esma, fca' },
+      sector: { type: 'string', description: 'Sector filter, e.g. exchanges, stablecoins, defi' },
+      impact: { type: 'string', description: 'Impact filter, e.g. high' },
+      days: { type: 'number', description: 'Lookback window in days (1-30 for events)' },
+      region: { type: 'string', description: 'Deprecated and has no effect; use jurisdiction', enum: ['us', 'eu', 'asia', 'global'] },
     },
+    query: { view: 'action' },
     x402: true,
   },
   {
@@ -209,13 +343,20 @@ export const MCP_TOOLS: readonly ToolDefinition[] = [
       min_usd: { type: 'number', description: 'Minimum transaction value in USD', default: 1_000_000 },
       coin: { type: 'string', description: 'Filter by coin symbol (btc, eth, usdt, ...)' },
     },
+    argAliases: { min_value: 'min_usd' },
     x402: true,
   },
   {
     name: 'get_funding_rates',
     description: 'Perpetual futures funding rates across exchanges. Positive = longs pay shorts.' + X402,
     path: '/api/funding',
-    params: { symbol: { type: 'string', description: 'Trading pair (e.g. BTCUSDT, ETHUSDT)', default: 'BTCUSDT' } },
+    params: {
+      symbol: { type: 'string', description: 'Trading pair (e.g. BTCUSDT, ETHUSDT)', default: 'BTCUSDT' },
+      exchange: { type: 'string', description: 'Only this exchange', enum: ['binance', 'bybit', 'okx', 'hyperliquid'] },
+      min_spread: { type: 'number', description: 'Only pairs whose cross-exchange spread exceeds this percent' },
+      limit: limit(200, 50),
+    },
+    query: { min_spread: 'minSpread' },
     x402: true,
   },
   {
@@ -230,29 +371,38 @@ export const MCP_TOOLS: readonly ToolDefinition[] = [
     description: 'Top DeFi yield opportunities with APY, TVL and risk level.' + X402,
     path: '/api/defi/yields',
     params: {
-      limit: limit(50),
+      limit: limit(100),
       chain: { type: 'string', description: 'Filter by chain: ethereum, bsc, polygon, arbitrum, solana, avalanche' },
+      project: { type: 'string', description: 'Filter by protocol, e.g. aave-v3, lido' },
+      min_apy: { type: 'number', description: 'Minimum APY percent' },
+      max_apy: { type: 'number', description: 'Maximum APY percent (screens out obvious traps)' },
+      stable: { type: 'boolean', description: 'Only stablecoin pools', flag: 'true' },
       min_tvl: { type: 'number', description: 'Minimum TVL in USD', default: 1_000_000 },
     },
     x402: true,
   },
   {
     name: 'get_ai_market_brief',
+    aliases: ['get_ai_brief'],
     description: 'AI-generated market brief: price action, sentiment, key news and notable events.' + X402,
     path: '/api/ai/brief',
     params: {
+      date: { type: 'string', description: 'Brief for a date, YYYY-MM-DD (default today)' },
       focus: { type: 'string', description: 'Focus area: general, bitcoin, ethereum, defi, altcoins', default: 'general' },
     },
     x402: true,
+    timeoutMs: AI_TIMEOUT_MS,
   },
   {
     name: 'get_exchange_flows',
     description: 'Exchange inflow/outflow data showing net coin movement to and from exchanges.' + X402,
     path: '/api/onchain/exchange-flows',
     params: {
-      coin: { type: 'string', description: 'Coin to track (btc, eth)', default: 'btc' },
+      coin: { type: 'string', description: 'Coin to track: btc or eth', default: 'btc' },
       hours: { type: 'number', description: 'Time window in hours (1-168)', default: 24 },
     },
+    query: { coin: 'asset' },
+    argAliases: { asset: 'coin' },
     x402: true,
   },
   {
@@ -260,8 +410,10 @@ export const MCP_TOOLS: readonly ToolDefinition[] = [
     description: 'Upcoming token unlock schedules with amounts, USD value and expected impact. Free.',
     path: '/api/unlocks',
     params: {
-      limit: limit(30),
+      limit: limit(50),
       days: { type: 'number', description: 'Days to look ahead (1-90)', default: 30 },
+      project: { type: 'string', description: 'Filter by project or token, e.g. arbitrum' },
+      calendar: { type: 'boolean', description: 'Group the unlocks by date', flag: 'true' },
     },
   },
   {
@@ -306,6 +458,7 @@ export const MCP_TOOLS: readonly ToolDefinition[] = [
       sentiment: { type: 'string', description: 'Filter by sentiment', enum: ['bullish', 'bearish', 'neutral'] },
     },
     x402: true,
+    timeoutMs: AI_TIMEOUT_MS,
   },
   {
     name: 'get_archive',
@@ -316,9 +469,13 @@ export const MCP_TOOLS: readonly ToolDefinition[] = [
       end_date: { type: 'string', description: 'End date, YYYY-MM-DD' },
       source: { type: 'string', description: 'Filter by source name' },
       search: { type: 'string', description: 'Search query for titles and descriptions' },
+      ticker: { type: 'string', description: 'Filter by coin ticker, e.g. BTC' },
+      sentiment: { type: 'string', description: 'Filter by sentiment', enum: ['bullish', 'bearish', 'neutral'] },
       limit: limit(200, 20),
+      offset: { type: 'number', description: 'Pagination offset' },
     },
     query: { search: 'q' },
+    argAliases: { query: 'search' },
   },
   {
     name: 'get_archive_stats',
@@ -362,41 +519,62 @@ export const MCP_TOOLS: readonly ToolDefinition[] = [
     path: '/api/trading/arbitrage',
     params: {
       symbol: { type: 'string', description: 'Asset symbol (e.g. BTC, ETH)', default: 'BTC' },
-      limit: limit(50),
+      min_spread: { type: 'number', description: 'Minimum spread percent' },
+      limit: limit(100),
     },
+    query: { min_spread: 'minSpread' },
     x402: true,
   },
   {
     name: 'get_orderbook',
-    description: 'Order book depth (bid/ask levels and liquidity) for a trading pair on an exchange.' + X402,
+    description: 'Order book depth (bid/ask levels and liquidity) for a trading pair on one or more exchanges.' + X402,
     path: '/api/trading/orderbook',
     params: {
       symbol: { type: 'string', description: 'Trading pair (e.g. BTCUSDT)', default: 'BTCUSDT' },
-      exchange: { type: 'string', description: 'Exchange: binance, coinbase, kraken', default: 'binance' },
+      exchanges: { type: 'string', description: 'Comma-separated exchanges, e.g. "coinbase,kraken" (default all)' },
       depth: { type: 'number', description: 'Number of price levels (1-100)', default: 20 },
     },
+    argAliases: { exchange: 'exchanges' },
     x402: true,
   },
   {
     name: 'get_nft_news',
-    description: 'NFT news: collections, marketplaces, drops, digital art.' + X402,
-    path: '/api/nft',
+    description: 'NFT news articles: collections, marketplaces, drops, digital art.' + X402,
+    path: '/api/search',
     params: { limit: limit(30) },
+    fixedQuery: { q: 'NFT', type: 'news' },
     x402: true,
   },
   {
     name: 'get_stablecoin_data',
+    aliases: ['get_stablecoins'],
     description: 'Stablecoin market data: market caps, volumes and peg status (USDT, USDC, DAI, ...).' + X402,
     path: '/api/stablecoins',
-    params: { limit: limit(20) },
+    params: {
+      limit: limit(100, 20),
+      chains: { type: 'boolean', description: 'Return the per-chain breakdown instead', flag: 'true' },
+    },
     x402: true,
   },
   {
     name: 'get_options_data',
-    description: 'Crypto options market data: open interest, max pain, put/call ratios.' + X402,
+    description: 'Bitcoin or Ethereum options market: dashboard, trade flow, volatility surface, max pain or gamma exposure.' + X402,
     path: '/api/options',
-    params: { coin: { type: 'string', description: 'Coin symbol (btc, eth)', default: 'btc' } },
+    params: {
+      coin: { type: 'string', description: 'Coin symbol: btc or eth', default: 'btc' },
+      view: {
+        type: 'string',
+        description: 'Which options view to return',
+        enum: ['dashboard', 'flow', 'surface', 'maxpain', 'gamma'],
+        default: 'dashboard',
+      },
+      expiry: { type: 'string', description: 'Expiry date for max pain, YYYY-MM-DD' },
+      limit: { type: 'number', description: 'Maximum trades to list (1-100)', default: 25 },
+    },
+    query: { coin: 'underlying' },
+    argAliases: { underlying: 'coin' },
     x402: true,
+    transform: trimOptions,
   },
   {
     name: 'get_events_calendar',
@@ -404,31 +582,36 @@ export const MCP_TOOLS: readonly ToolDefinition[] = [
     path: '/api/events',
     params: {
       days: { type: 'number', description: 'Days to look ahead (1-90)', default: 30 },
-      category: { type: 'string', description: 'Event category: conference, hardfork, unlock, launch, all', default: 'all' },
+      category: { type: 'string', description: 'Event category, e.g. conference, upgrade, macro, halving, unlock (default all)', omit: 'all' },
+      importance: { type: 'string', description: 'Importance filter: critical, high, medium or low' },
+      limit: limit(100, 20),
     },
     x402: true,
   },
   {
     name: 'get_ai_sentiment',
-    description: 'AI sentiment analysis for one asset: score, confidence and key drivers from recent news.' + X402,
+    aliases: ['get_sentiment'],
+    description: 'AI sentiment analysis for one asset or the whole market: score, confidence and key drivers from recent news.' + X402,
     path: '/api/sentiment',
     params: {
-      asset: { type: 'string', description: 'Asset symbol (BTC, ETH, SOL, ...)' },
+      asset: { type: 'string', description: 'Asset symbol (BTC, ETH, SOL, ...); omit for the whole market' },
       limit: limit(50, 20),
     },
-    required: ['asset'],
     x402: true,
+    timeoutMs: AI_TIMEOUT_MS,
   },
   {
     name: 'get_ai_summary',
+    aliases: ['summarize_news'],
     description: 'AI-generated summary of the latest news, optionally for one source, in a chosen style.' + X402,
     path: '/api/summarize',
     params: {
-      limit: { type: 'number', description: 'Number of articles to summarize (1-50)', default: 10 },
+      limit: { type: 'number', description: 'Number of articles to summarize (1-20)', default: 10 },
       source: { type: 'string', description: 'Restrict to one source id' },
-      style: { type: 'string', description: 'Summary style: brief, detailed, bullets', default: 'brief' },
+      style: { type: 'string', description: 'Summary style: brief, detailed or bullet', default: 'brief' },
     },
     x402: true,
+    timeoutMs: AI_TIMEOUT_MS,
   },
   {
     name: 'get_alerts',
@@ -439,6 +622,7 @@ export const MCP_TOOLS: readonly ToolDefinition[] = [
   },
   {
     name: 'get_rss_feed',
+    aliases: ['get_rss_feeds'],
     description: 'RSS feed (XML) for a news category, for subscribing in a feed reader. Free.',
     path: '/api/rss',
     params: {
@@ -459,6 +643,7 @@ export const MCP_TOOLS: readonly ToolDefinition[] = [
   },
   {
     name: 'get_l2_data',
+    aliases: ['get_layer2_data'],
     description: 'Layer 2 data (TVL, transactions, fees) for Arbitrum, Optimism, Base, zkSync and more.' + X402,
     path: '/api/l2',
     params: { limit: limit(20) },
@@ -476,6 +661,7 @@ export const MCP_TOOLS: readonly ToolDefinition[] = [
   },
   {
     name: 'get_macro_data',
+    aliases: ['get_macro_indicators'],
     description: 'Macro indicators relevant to crypto: interest rates, CPI, DXY, correlation with equities.' + X402,
     path: '/api/macro',
     params: { indicators: { type: 'string', description: 'Comma-separated indicators (e.g. "dxy,cpi,fed_rate,sp500")' } },
@@ -485,13 +671,17 @@ export const MCP_TOOLS: readonly ToolDefinition[] = [
     name: 'get_exchanges',
     description: 'Exchange directory: volume, trust score, fees, KYC and regulation status. Free.',
     path: '/api/exchanges',
-    params: { limit: limit(50, 20) },
+    params: {
+      sort: { type: 'string', description: 'Ranking order (default trust)', enum: ['trust', 'volume'] },
+      limit: limit(100, 20),
+    },
   },
   {
     name: 'get_glossary',
     description: 'Crypto glossary: look up a term or browse a category.' + X402,
     path: '/api/glossary',
     params: {
+      limit: limit(100, 20),
       term: { type: 'string', description: 'Term to define (e.g. "DeFi", "staking", "halving")' },
       category: {
         type: 'string',
@@ -499,10 +689,12 @@ export const MCP_TOOLS: readonly ToolDefinition[] = [
         enum: ['trading', 'defi', 'blockchain', 'mining', 'nft', 'general'],
       },
     },
+    argAliases: { query: 'term' },
     x402: true,
   },
   {
     name: 'ask_crypto_question',
+    aliases: ['ask_crypto'],
     description: 'Ask a natural-language question about crypto news and markets; returns an AI answer with sources.' + X402,
     path: '/api/ask',
     method: 'POST',
@@ -513,13 +705,238 @@ export const MCP_TOOLS: readonly ToolDefinition[] = [
     required: ['question'],
     body: true,
     x402: true,
+    timeoutMs: AI_TIMEOUT_MS,
+  },
+  {
+    name: 'get_article',
+    description:
+      'Fetch one article. Give an archive id or slug to read it from the archive, or any article URL to extract its text and metadata from the publisher page. Pass exactly one of the three. Free.',
+    path: '/api/article',
+    resolvePath: (args) => {
+      if (args.url) return '/api/article';
+      if (args.id || args.slug) return '/api/articles';
+      throw new Error('Provide one of id, slug or url.');
+    },
+    params: {
+      id: { type: 'string', description: 'Archive article id' },
+      slug: { type: 'string', description: 'Archive article slug' },
+      url: { type: 'string', description: 'Public article URL to extract' },
+    },
+    timeoutMs: AI_TIMEOUT_MS,
+  },
+  {
+    name: 'get_coin_detail',
+    description: 'Market data for one coin: price, market cap, volume, supply, all-time high and 24h/7d/30d change. Free.',
+    path: '/api/market/compare',
+    params: { coin: coinId('bitcoin') },
+    required: ['coin'],
+    query: { coin: 'ids' },
+  },
+  {
+    name: 'get_daily_digest',
+    description: 'Compiled digest of the most important stories over the last 6, 12 or 24 hours, in full, brief or newsletter form.',
+    path: '/api/digest',
+    params: {
+      period: { type: 'string', description: 'Period to cover', enum: ['6h', '12h', '24h'], default: '24h' },
+      format: { type: 'string', description: 'Digest form', enum: ['full', 'brief', 'newsletter', 'ai-digest'], default: 'brief' },
+    },
+    timeoutMs: AI_TIMEOUT_MS,
+  },
+  {
+    name: 'get_defi_overview',
+    description: 'DeFi total value locked: overall TVL, top protocols, chain distribution and 24h change.',
+    path: '/api/defi/summary',
+    params: {},
+  },
+  {
+    name: 'get_derivatives',
+    description: 'Perpetual and futures tickers: open interest, volume, funding and basis across major venues. Free.',
+    path: '/api/market/derivatives',
+    params: {},
+  },
+  {
+    name: 'get_dex_volumes',
+    description: 'Decentralised exchange trading volumes by protocol, optionally for one chain.',
+    path: '/api/dex-volumes',
+    params: {
+      chain: { type: 'string', description: 'Filter by chain, e.g. ethereum, solana, base' },
+      top: { type: 'number', description: 'Number of DEXes to return (1-100)', default: 20 },
+    },
+  },
+  {
+    name: 'get_market_dominance',
+    description: 'Market-cap dominance split across BTC, ETH and other leading coins, with total market cap. Free.',
+    path: '/api/market/dominance',
+    params: {},
+  },
+  {
+    name: 'get_narratives',
+    description:
+      'Narratives currently driving coverage (e.g. RWA, restaking, ETF flows) with momentum, sentiment and related tickers.',
+    path: '/api/narratives',
+    params: {
+      limit: limit(80, 20),
+      emerging: { type: 'boolean', description: 'Only narratives that are just starting to pick up', flag: 'true' },
+    },
+    timeoutMs: AI_TIMEOUT_MS,
+  },
+  {
+    name: 'get_ohlc',
+    description: 'Open/high/low/close candles for one coin over 1 to 365 days.',
+    path: '/api/ohlc',
+    params: {
+      coin: coinId('bitcoin'),
+      days: { type: 'number', description: 'Window in days', enum: [1, 7, 14, 30, 90, 180, 365], default: 30 },
+    },
+    required: ['coin'],
+    query: { coin: 'coinId' },
+  },
+  {
+    name: 'get_price_chart',
+    description: 'Price, market cap and volume time series for one coin, from the last hour to all time.',
+    path: '/api/charts',
+    params: {
+      coin: coinId('ethereum'),
+      range: { type: 'string', description: 'Time range', enum: ['1h', '24h', '7d', '30d', '90d', '1y', 'all'], default: '24h' },
+    },
+    required: ['coin'],
+  },
+  {
+    name: 'get_source_feed_health',
+    description:
+      'Which news feeds are answering: success rate, latency, last error and last successful fetch per source. Use to tell thin coverage from a broken feed. Free.',
+    path: '/api/sources/health',
+    params: {
+      status: { type: 'string', description: 'Only sources in this state', enum: ['failing', 'ok'] },
+      category: { type: 'string', description: 'Restrict to one source category' },
+      summary_only: { type: 'boolean', description: 'Counts only, without the per-source rows', flag: '1' },
+    },
+    query: { summary_only: 'summary' },
+  },
+  {
+    name: 'get_source_health',
+    description: 'Health of the API and its upstream data providers: status, latency and failures. Free.',
+    path: '/api/health',
+    params: {},
+  },
+  {
+    name: 'get_source_leaderboard',
+    description:
+      'Ranks news outlets by how often they published a story first in the current window, with median lag when they followed. Read meta.caveats before quoting it: the window is hours, timing comes from publisher feeds, and being first says nothing about accuracy. Free.',
+    path: '/api/sources/leaderboard',
+    params: {
+      limit: { type: 'number', description: 'Articles to analyse (20-300)', default: 300 },
+      category: { type: 'string', description: 'Restrict to one news category', enum: NEWS_CATEGORIES },
+      ranked_only: { type: 'boolean', description: 'Only outlets with enough evidence for an origination rate', flag: '1' },
+    },
+    query: { ranked_only: 'ranked' },
+  },
+  {
+    name: 'get_stories',
+    description:
+      'News grouped into events: one entry per story, with the outlet that published first and every outlet that followed. Use for "what happened" rather than "what was published", or to see who broke something. A story whose timing cannot be verified reports originator: null.',
+    path: '/api/stories',
+    params: {
+      limit: { type: 'number', description: 'Articles to analyse (20-300)', default: 150 },
+      category: { type: 'string', description: 'Restrict to one news category', enum: NEWS_CATEGORIES },
+      min_outlets: { type: 'number', description: 'Fewest outlets per story (1-20); 1 includes exclusives', default: 2 },
+      confidence: {
+        type: 'string',
+        description: 'Only stories whose attribution is at least this strong',
+        enum: ['high', 'medium', 'low', 'unattributed'],
+      },
+    },
+    query: { min_outlets: 'minOutlets' },
+  },
+  {
+    name: 'get_story',
+    description:
+      'One clustered story in full: the originating outlet, every outlet that followed, the lag for each and the terms that grouped them. Ids come from get_stories and expire as the story leaves the analysis window.',
+    path: '/api/stories/{id}',
+    params: { id: { type: 'string', description: 'Story id from get_stories', pattern: '^[A-Za-z0-9]{1,16}$' } },
+    required: ['id'],
+  },
+  {
+    name: 'get_top_gainers',
+    description: 'Best-performing coins over 1h, 24h or 7d. Free.',
+    path: '/api/market/gainers',
+    params: {
+      limit: limit(50),
+      timeframe: { type: 'string', description: 'Performance window', enum: ['1h', '24h', '7d'], default: '24h' },
+    },
+  },
+  {
+    name: 'get_top_losers',
+    description: 'Worst-performing coins over 1h, 24h or 7d. Free.',
+    path: '/api/market/losers',
+    params: {
+      limit: limit(50),
+      timeframe: { type: 'string', description: 'Performance window', enum: ['1h', '24h', '7d'], default: '24h' },
+    },
+  },
+  {
+    name: 'get_trading_signals',
+    description: 'News-derived trading signals with direction, confidence and the evidence behind each. Free.',
+    path: '/api/signals',
+    params: {
+      ticker: { type: 'string', description: 'Filter by coin symbol, e.g. BTC' },
+      min_confidence: { type: 'number', description: 'Minimum confidence percentage (0-100)', default: 50 },
+      limit: limit(50, 20),
+    },
+    timeoutMs: AI_TIMEOUT_MS,
+  },
+  {
+    name: 'list_categories',
+    description: 'Every news category with its source count. Use the ids as the category argument of get_crypto_news. Free.',
+    path: '/api/news/categories',
+    params: {},
+  },
+  {
+    name: 'list_endpoints',
+    description: 'The REST API behind these tools: paths from the live OpenAPI spec, optionally filtered, plus the route each tool calls. Free.',
+    path: '/api/openapi.json',
+    params: {
+      filter: { type: 'string', description: 'Only paths containing this text, e.g. "defi"' },
+      limit: limit(400, 100),
+    },
+    localParams: ['filter', 'limit'],
+    transform: summarizeOpenApi,
+  },
+  {
+    name: 'list_sources',
+    description:
+      'The news sources behind the aggregator: key (usable as the source argument elsewhere), name, category, tier and feed URL. When hasMore is true, call again with a higher offset. Free.',
+    path: '/api/sources',
+    params: {
+      category: { type: 'string', description: 'Only this category, e.g. bitcoin, defi, institutional' },
+      tier: { type: 'string', description: 'Only this tier, e.g. tier1 or research' },
+      search: { type: 'string', description: 'Text to find in the source key, name or category' },
+      limit: limit(200, 50),
+      offset: { type: 'number', description: 'Pagination offset', default: 0 },
+    },
+    localParams: ['limit', 'offset'],
+    transform: pageSources,
+  },
+  {
+    name: 'search_coins',
+    description: 'Resolve a coin name, ticker or partial string to CoinGecko coin ids. Use before price or chart tools when you only have a ticker. Free.',
+    path: '/api/market/search',
+    params: { query: { type: 'string', description: 'Name or symbol, e.g. "sol" or "chainlink"' } },
+    required: ['query'],
+    query: { query: 'q' },
   },
 ];
 
-const toolsByName = new Map(MCP_TOOLS.map((tool) => [tool.name, tool]));
+/** `get_nft_news`, `getNftNews` and `get-nft-news` all share one key. */
+const nameKey = (name: string): string => name.replace(/[_-]/g, '').toLowerCase();
 
+const toolsByKey = new Map(
+  MCP_TOOLS.flatMap((tool) => [tool.name, ...(tool.aliases ?? [])].map((name) => [nameKey(name), tool] as const)),
+);
+
+/** Finds a tool by its listed name, a v4 stdio name, or the camelCase form of either. */
 export function getTool(name: string): ToolDefinition | undefined {
-  return toolsByName.get(name);
+  return toolsByKey.get(nameKey(name));
 }
 
 export type ToolArgs = Record<string, unknown>;
@@ -528,7 +945,8 @@ export interface JsonSchemaProperty {
   type: ToolParamType;
   description: string;
   default?: string | number | boolean;
-  enum?: string[];
+  enum?: Array<string | number>;
+  pattern?: string;
 }
 
 export interface ToolInputSchema {
@@ -545,6 +963,7 @@ export function toolInputSchema(tool: ToolDefinition): ToolInputSchema {
     const property: JsonSchemaProperty = { type: param.type, description: param.description };
     if (param.default !== undefined) property.default = param.default;
     if (param.enum) property.enum = [...param.enum];
+    if (param.pattern) property.pattern = param.pattern;
     properties[key] = property;
   }
   const schema: ToolInputSchema = { type: 'object', properties, additionalProperties: false };
@@ -574,16 +993,24 @@ export interface ToolRequest {
   body?: string;
 }
 
-function resolveArgs(tool: ToolDefinition, args: ToolArgs): Record<string, string | number | boolean> {
-  const out: Record<string, string | number | boolean> = {};
+const isBlank = (value: unknown): boolean => value === undefined || value === null || value === '';
+
+function resolveArgs(tool: ToolDefinition, args: ToolArgs): ResolvedArgs {
+  const given: ToolArgs = { ...args };
+  for (const [alias, key] of Object.entries(tool.argAliases ?? {})) {
+    if (isBlank(given[key])) given[key] = args[alias];
+  }
+  const out: ResolvedArgs = {};
   for (const [key, param] of Object.entries(tool.params)) {
-    const raw = args[key];
-    const value = raw === undefined || raw === null || raw === '' ? param.default : raw;
+    const value = isBlank(given[key]) ? param.default : given[key];
     if (value === undefined) continue;
     if (typeof value === 'string' || typeof value === 'number' || typeof value === 'boolean') {
       out[key] = value;
     } else {
       out[key] = String(value);
+    }
+    if (param.pattern && !new RegExp(param.pattern).test(String(out[key]))) {
+      throw new Error(`Invalid argument "${key}" for tool ${tool.name}: expected ${param.description}`);
     }
   }
   for (const key of tool.required ?? []) {
@@ -597,7 +1024,12 @@ function resolveArgs(tool: ToolDefinition, args: ToolArgs): Record<string, strin
 /** Builds the HTTP request a tool call maps onto. Pure; no network. */
 export function buildToolRequest(tool: ToolDefinition, args: ToolArgs, apiBase: string = DEFAULT_API_BASE): ToolRequest {
   const resolved = resolveArgs(tool, args);
-  const url = new URL(tool.path, apiBase);
+  const pathArgs = new Set<string>();
+  const path = (tool.resolvePath?.(resolved) ?? tool.path).replace(/\{(\w+)\}/g, (_match, key: string) => {
+    pathArgs.add(key);
+    return encodeURIComponent(String(resolved[key]));
+  });
+  const url = new URL(path, apiBase);
   const method = tool.method ?? 'GET';
   for (const [key, value] of Object.entries(tool.fixedQuery ?? {})) {
     url.searchParams.set(key, value);
@@ -606,7 +1038,12 @@ export function buildToolRequest(tool: ToolDefinition, args: ToolArgs, apiBase: 
     return { url: url.toString(), method, body: JSON.stringify(resolved) };
   }
   for (const [key, value] of Object.entries(resolved)) {
-    url.searchParams.set(tool.query?.[key] ?? key, String(value));
+    if (pathArgs.has(key) || tool.localParams?.includes(key)) continue;
+    const { flag, omit } = tool.params[key];
+    if (value === omit) continue;
+    const isOn = value === true || value === 'true';
+    if (flag !== undefined && !isOn) continue;
+    url.searchParams.set(tool.query?.[key] ?? key, flag ?? String(value));
   }
   return { url: url.toString(), method };
 }
@@ -659,13 +1096,228 @@ export interface ExecuteOptions {
   timeoutMs?: number;
 }
 
-function clip(text: string): string {
-  if (text.length <= MAX_RESULT_CHARS) return text;
-  return `${text.slice(0, MAX_RESULT_CHARS)}\n\n[truncated: ${text.length - MAX_RESULT_CHARS} more characters; narrow the request with limit or filters]`;
+// JSON-safe truncation, same algorithm as mcp/src/api.ts. That package is
+// published on its own and is not importable from the app build.
+
+/** Cuts a string without leaving half of a surrogate pair at the end. */
+function sliceText(text: string, length: number): string {
+  const end = length > 0 && /[\uD800-\uDBFF]/.test(text.charAt(length - 1)) ? length - 1 : length;
+  return text.slice(0, end);
+}
+
+/** Caps plain text (RSS, Markdown, error messages). JSON goes through truncateJsonSafely. */
+export function clipText(text: string, maxChars: number = MAX_RESULT_CHARS): string {
+  if (text.length <= maxChars) return text;
+  const note = '\n\n[truncated; narrow the request with a smaller limit or more filters]';
+  return `${sliceText(text, Math.max(0, maxChars - note.length))}${note}`.slice(0, maxChars);
+}
+
+const TRUNCATION_HINT = 'Pass limit/page/category filters to narrow results.';
+/** Room kept free for the metadata fields added to a truncated result. */
+const METADATA_RESERVE = 512;
+/** Strings shorter than this are never cut on their own. */
+const LONG_STRING = 1_000;
+
+/** One way to shrink a document: cut these same-length sibling arrays, or this one string. */
+interface Cut {
+  path: string;
+  /** Serialized size of everything this cut can remove. */
+  size: number;
+  /** Original item count (arrays) or character count (strings). */
+  length: number;
+  unit: 'Items' | 'Chars';
+  /** Serialized size when only the first n items or characters are kept. */
+  sizeAt(n: number): number;
+  apply(n: number): void;
+}
+
+/**
+ * Walks parsed JSON, returning its compact serialized size and collecting every
+ * possible cut. Arrays of equal length in one object (prices/volumes, or
+ * expiries/ivMatrix) are cut together so their indexes still line up.
+ */
+function collectCuts(value: unknown, path: string, cuts: Cut[]): number {
+  if (value === null || typeof value !== 'object') return JSON.stringify(value).length;
+  const isArray = Array.isArray(value);
+  const node = value as JsonObject;
+  const keys = Object.keys(node);
+  const arrays = new Map<number, Array<{ key: string; prefix: number[] }>>();
+  let size = 2 + Math.max(0, keys.length - 1);
+
+  for (const key of keys) {
+    const child = node[key];
+    const childPath = isArray ? `${path}[${key}]` : path ? `${path}.${key}` : key;
+    let childSize: number;
+    if (Array.isArray(child)) {
+      // prefix[n] is the serialized size of the first n items, brackets and commas included.
+      const prefix = [2];
+      child.forEach((item, i) => {
+        prefix.push(prefix[i] + collectCuts(item, `${childPath}[${i}]`, cuts) + (i > 0 ? 1 : 0));
+      });
+      childSize = prefix[child.length];
+      if (child.length > 1) {
+        const group = isArray ? undefined : arrays.get(child.length);
+        if (group) group.push({ key, prefix });
+        else if (!isArray) arrays.set(child.length, [{ key, prefix }]);
+      }
+    } else {
+      childSize = collectCuts(child, childPath, cuts);
+      if (typeof child === 'string' && child.length > LONG_STRING) {
+        cuts.push({
+          path: childPath,
+          size: childSize,
+          length: child.length,
+          unit: 'Chars',
+          sizeAt: (n) => JSON.stringify(sliceText(child, n)).length,
+          apply: (n) => {
+            node[key] = sliceText(child, n);
+          },
+        });
+      }
+    }
+    size += childSize + (isArray ? 0 : JSON.stringify(key).length + 1);
+  }
+
+  for (const [length, group] of arrays) {
+    const sizeAt = (n: number) => group.reduce((sum, { prefix }) => sum + prefix[n], 0);
+    cuts.push({
+      path: group.map(({ key }) => (path ? `${path}.${key}` : key)).join(', '),
+      size: sizeAt(length),
+      length,
+      unit: 'Items',
+      sizeAt,
+      apply: (n) => {
+        for (const { key } of group) node[key] = (node[key] as unknown[]).slice(0, n);
+      },
+    });
+  }
+  return size;
+}
+
+/** Largest n in 0..cut.length whose serialized size is within the allowance, or -1. */
+function largestFit(cut: Cut, allowance: number): number {
+  let low = -1;
+  let high = cut.length;
+  while (low < high) {
+    const middle = Math.ceil((low + high) / 2);
+    if (cut.sizeAt(middle) <= allowance) low = middle;
+    else high = middle - 1;
+  }
+  return low;
+}
+
+/** Last resort: keep at most `cap` entries of every array and object, and shorten strings to match. */
+function capEverything(value: unknown, cap: number): unknown {
+  if (typeof value === 'string') return sliceText(value, cap * 40);
+  if (value === null || typeof value !== 'object') return value;
+  if (Array.isArray(value)) return value.slice(0, cap).map((item) => capEverything(item, cap));
+  return Object.fromEntries(
+    Object.entries(value)
+      .slice(0, cap)
+      .map(([key, item]) => [key, capEverything(item, cap)]),
+  );
+}
+
+function withMetadata(root: JsonObject, details: JsonObject): string {
+  const metadata = { _truncated: true, ...details, _hint: TRUNCATION_HINT };
+  // Listed twice: first so a reader meets it first, last so a payload key cannot override it.
+  return JSON.stringify({ ...metadata, ...root, ...metadata });
+}
+
+/**
+ * Serializes a value as JSON of at most `maxChars` characters that always
+ * parses. Indented when that fits, compact when only that fits, otherwise
+ * shortened by the single cut that keeps the most data and labelled with
+ * `_truncated`, `_originalItems` and `_returnedItems` (`_originalChars` and
+ * `_returnedChars` when the bulk was one long string).
+ */
+export function truncateJsonSafely(value: unknown, maxChars: number = MAX_RESULT_CHARS): string {
+  const compact = JSON.stringify(value) ?? 'null';
+  if (compact.length <= maxChars) {
+    const pretty = JSON.stringify(value, null, 2) ?? 'null';
+    return pretty.length <= maxChars ? pretty : compact;
+  }
+
+  // Re-parsing gives a private copy, so cutting never touches the caller's value.
+  const parsed: unknown = JSON.parse(compact);
+  const root: JsonObject =
+    parsed !== null && typeof parsed === 'object' && !Array.isArray(parsed)
+      ? (parsed as JsonObject)
+      : { [Array.isArray(parsed) ? 'items' : 'text']: parsed };
+  const budget = maxChars - METADATA_RESERVE;
+  const cuts: Cut[] = [];
+  const total = collectCuts(root, '', cuts);
+
+  let best: { cut: Cut; keep: number; size: number } | undefined;
+  for (const cut of cuts) {
+    const rest = total - cut.size;
+    if (rest >= budget) continue;
+    const keep = largestFit(cut, budget - rest);
+    if (keep < 1) continue;
+    const size = rest + cut.sizeAt(keep);
+    if (!best || size > best.size) best = { cut, keep, size };
+  }
+
+  const largest = cuts.reduce<Cut | undefined>(
+    (top, cut) => (cut.unit === 'Items' && (!top || cut.size > top.size) ? cut : top),
+    undefined,
+  );
+  const originalItems = largest?.length ?? Object.keys(root).length;
+
+  if (best) {
+    const { cut, keep } = best;
+    cut.apply(keep);
+    const result = withMetadata(root, {
+      [`_original${cut.unit}`]: cut.length,
+      [`_returned${cut.unit}`]: keep,
+      _truncatedPath: sliceText(cut.path, 120),
+    });
+    if (isValidWithin(result, maxChars)) return result;
+  }
+
+  // No single cut was enough: several large branches. Halve every level until it fits.
+  for (let cap = 4_096; cap >= 1; cap = Math.floor(cap / 2)) {
+    const result = withMetadata(capEverything(root, cap) as JsonObject, {
+      _originalItems: originalItems,
+      _returnedItems: Math.min(originalItems, cap),
+    });
+    if (isValidWithin(result, maxChars)) return result;
+  }
+  const empty = withMetadata({}, { _originalItems: originalItems, _returnedItems: 0 });
+  return empty.length <= maxChars ? empty : '{}';
+}
+
+function isValidWithin(text: string, maxChars: number): boolean {
+  if (text.length > maxChars) return false;
+  try {
+    JSON.parse(text);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Decodes a JSON body once. A body that is itself a JSON string holding an
+ * object or array is unwrapped too, so no caller gets JSON inside a string.
+ * Undefined when the body is not JSON.
+ */
+function parseJsonBody(raw: string): unknown {
+  try {
+    const parsed: unknown = JSON.parse(raw);
+    if (typeof parsed !== 'string' || !/^\s*[[{]/.test(parsed)) return parsed;
+    return parseJsonBody(parsed) ?? parsed;
+  } catch {
+    return undefined;
+  }
 }
 
 function textResult(text: string, isError = false): ToolResult {
-  return { content: [{ type: 'text', text: clip(text) }], isError: isError || undefined };
+  return { content: [{ type: 'text', text: clipText(text) }], isError: isError || undefined };
+}
+
+function jsonResult(value: unknown): ToolResult {
+  return { content: [{ type: 'text', text: truncateJsonSafely(value) }] };
 }
 
 /**
@@ -677,7 +1329,9 @@ export async function executeTool(tool: ToolDefinition, args: ToolArgs, options:
   const apiBase = options.apiBase ?? DEFAULT_API_BASE;
   const doFetch = options.fetchImpl ?? fetch;
   let request: ToolRequest;
+  let resolved: ResolvedArgs;
   try {
+    resolved = resolveArgs(tool, args);
     request = buildToolRequest(tool, args, apiBase);
   } catch (error) {
     return textResult(error instanceof Error ? error.message : String(error), true);
@@ -690,25 +1344,21 @@ export async function executeTool(tool: ToolDefinition, args: ToolArgs, options:
   if (request.body) headers['Content-Type'] = 'application/json';
 
   let response: Response;
+  let raw: string;
   try {
     response = await doFetch(request.url, {
       method: request.method,
       headers,
       body: request.body,
-      signal: AbortSignal.timeout(options.timeoutMs ?? 30_000),
+      signal: AbortSignal.timeout(options.timeoutMs ?? tool.timeoutMs ?? DEFAULT_TIMEOUT_MS),
     });
+    raw = await response.text();
   } catch (error) {
     const reason = error instanceof Error ? error.message : String(error);
     return textResult(`Request to ${request.url} failed: ${reason}`, true);
   }
 
-  const raw = await response.text();
-  let parsed: unknown = undefined;
-  try {
-    parsed = JSON.parse(raw);
-  } catch {
-    parsed = undefined;
-  }
+  const parsed = parseJsonBody(raw);
 
   if (response.status === 402) {
     return textResult(formatPaymentRequired(parsed, request.url), true);
@@ -721,7 +1371,7 @@ export async function executeTool(tool: ToolDefinition, args: ToolArgs, options:
     return textResult(`${request.url} returned HTTP ${response.status}${detail ? `: ${detail}` : ''}`, true);
   }
   if (parsed !== undefined) {
-    return textResult(JSON.stringify(parsed, null, 2));
+    return jsonResult(tool.transform ? tool.transform(parsed, resolved, apiBase) : parsed);
   }
   return textResult(raw);
 }
