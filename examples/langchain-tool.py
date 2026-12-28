@@ -13,26 +13,36 @@ A LangChain agent with access to comprehensive crypto news, market data,
 sentiment analysis, and AI-powered tools.
 
 Setup:
-    pip install langchain langchain-openai requests
+    pip install "langchain>=1.0" langchain-openai requests
 
     export OPENAI_API_KEY=your_key
-    python langchain-tool.py
+    python langchain-tool.py                       # ask the agent a question
+    python langchain-tool.py "Why is ETH moving?"  # ask your own
+    python langchain-tool.py --test                # call a few tools, no key needed
+
+The agent gets every tool below. For a short list, or to use the MCP server
+instead, see examples/ai-platforms/langchain.md.
 """
 
-from langchain.tools import tool
-from langchain_openai import ChatOpenAI
-from langchain.agents import AgentExecutor, create_openai_functions_agent
-from langchain.prompts import ChatPromptTemplate, MessagesPlaceholder
-import requests
 import json
+import os
+import sys
+
+import requests
+from langchain.agents import create_agent
+from langchain.tools import tool
 
 API_BASE = "https://cryptocurrency.cv"
+
+HEADERS = {"Accept": "application/json"}
+if os.environ.get("CRYPTO_NEWS_API_KEY"):
+    HEADERS["X-API-Key"] = os.environ["CRYPTO_NEWS_API_KEY"]
 
 
 def _get(endpoint: str, params: dict | None = None) -> dict:
     """Helper to make GET requests."""
     try:
-        resp = requests.get(f"{API_BASE}{endpoint}", params=params, timeout=15)
+        resp = requests.get(f"{API_BASE}{endpoint}", params=params, headers=HEADERS, timeout=20)
         resp.raise_for_status()
         return resp.json()
     except Exception as e:
@@ -45,8 +55,8 @@ def _post(endpoint: str, payload: dict) -> dict:
         resp = requests.post(
             f"{API_BASE}{endpoint}",
             json=payload,
-            headers={"Content-Type": "application/json"},
-            timeout=15,
+            headers=HEADERS,
+            timeout=20,
         )
         resp.raise_for_status()
         return resp.json()
@@ -58,7 +68,7 @@ def _post(endpoint: str, payload: dict) -> dict:
 
 @tool
 def get_crypto_news(limit: int = 5) -> str:
-    """Get the latest cryptocurrency news from 75+ sources. Returns titles, sources, and timestamps."""
+    """Get the latest cryptocurrency news from 300+ sources. Returns titles, sources, and timestamps."""
     data = _get("/api/news", {"limit": limit})
     articles = data.get("articles", [])
     if not articles:
@@ -103,7 +113,7 @@ def get_breaking_news(limit: int = 5) -> str:
 @tool
 def get_trending_topics(limit: int = 10) -> str:
     """Get trending crypto topics with sentiment analysis and mention counts."""
-    data = _get("/api/trending", {"limit": limit, "period": "24h"})
+    data = _get("/api/trending", {"limit": limit, "hours": 24})
     return json.dumps(data, indent=2)[:2000] if data else "No trending data."
 
 
@@ -111,8 +121,8 @@ def get_trending_topics(limit: int = 10) -> str:
 
 @tool
 def get_crypto_prices(coins: str = "bitcoin,ethereum,solana") -> str:
-    """Get current prices for specified coins. Provide comma-separated coin IDs."""
-    data = _get("/api/prices", {"ids": coins, "vs_currencies": "usd"})
+    """Get current prices for specified coins. Provide comma-separated CoinGecko ids."""
+    data = _get("/api/prices", {"coins": coins})
     return json.dumps(data, indent=2)[:2000] if data else "No price data."
 
 
@@ -120,14 +130,14 @@ def get_crypto_prices(coins: str = "bitcoin,ethereum,solana") -> str:
 def get_fear_greed_index() -> str:
     """Get the Crypto Fear & Greed Index. Values: 0-25 Extreme Fear, 25-45 Fear, 45-55 Neutral, 55-75 Greed, 75-100 Extreme Greed."""
     data = _get("/api/fear-greed")
-    if data and "error" not in data:
-        return f"Fear & Greed Index: {data.get('value', 'N/A')} — {data.get('classification', 'Unknown')}"
+    if data.get("current"):
+        return f"Fear & Greed Index: {data['current']['value']} ({data['current']['valueClassification']})"
     return "Could not fetch Fear & Greed data."
 
 
 @tool
 def get_market_overview() -> str:
-    """Get global crypto market overview: total market cap, volume, BTC dominance, top coins."""
+    """Get global crypto market overview: total market cap, volume and dominance by coin."""
     data = _get("/api/global")
     return json.dumps(data, indent=2)[:2000] if data else "No market overview available."
 
@@ -135,7 +145,7 @@ def get_market_overview() -> str:
 @tool
 def get_top_coins(limit: int = 10) -> str:
     """Get top cryptocurrencies by market cap with price, volume, and 24h change."""
-    data = _get("/api/market/coins", {"per_page": limit})
+    data = _get("/api/market/coins", {"limit": limit})
     return json.dumps(data, indent=2)[:3000] if data else "No coin data."
 
 
@@ -172,9 +182,9 @@ def get_liquidations() -> str:
 # ── AI / Analysis Tools ──────────────────────────
 
 @tool
-def get_sentiment_analysis(asset: str = "bitcoin") -> str:
-    """Get AI-powered sentiment analysis for a specific crypto asset."""
-    data = _get("/api/sentiment", {"asset": asset, "period": "24h"})
+def get_sentiment_analysis(asset: str = "BTC") -> str:
+    """Get news sentiment for one asset by symbol, for example BTC."""
+    data = _get("/api/sentiment", {"asset": asset}).get("market")
     return json.dumps(data, indent=2)[:2000] if data else f"No sentiment data for {asset}."
 
 
@@ -190,7 +200,7 @@ def ask_crypto_question(question: str) -> str:
 @tool
 def get_ai_daily_brief() -> str:
     """Get an AI-generated daily crypto news brief with key stories and market context."""
-    data = _get("/api/ai/brief", {"format": "detailed"})
+    data = _get("/api/ai/brief")
     return json.dumps(data, indent=2)[:3000] if data else "No daily brief available."
 
 
@@ -225,7 +235,7 @@ def get_defi_yields(chain: str = "", project: str = "") -> str:
         params["chain"] = chain
     if project:
         params["project"] = project
-    data = _get("/api/yields", params)
+    data = _get("/api/defi/yields", {**params, "limit": 20})
     return json.dumps(data, indent=2)[:3000] if data else "No yield data."
 
 
@@ -254,7 +264,7 @@ def get_stablecoin_depeg_alerts() -> str:
 @tool
 def get_dex_volumes() -> str:
     """Get decentralized exchange (DEX) trading volumes across chains."""
-    data = _get("/api/dex/volumes")
+    data = _get("/api/dex-volumes")
     return json.dumps(data, indent=2)[:2000] if data else "No DEX volume data."
 
 
@@ -333,9 +343,9 @@ def get_predictions() -> str:
 
 
 @tool
-def get_exchange_rates(base: str = "USD") -> str:
+def get_exchange_rates() -> str:
     """Get fiat exchange rates for crypto-relevant currencies (EUR, JPY, GBP, etc)."""
-    data = _get("/api/exchange-rates", {"base": base})
+    data = _get("/api/exchange-rates")
     return json.dumps(data, indent=2)[:2000] if data else "No exchange rate data."
 
 
@@ -351,10 +361,10 @@ def get_flash_briefing() -> str:
 
 
 @tool
-def get_ai_oracle(asset: str = "bitcoin") -> str:
-    """Get AI oracle prediction for a specific crypto asset with confidence and timeframe."""
-    data = _get("/api/ai/oracle", {"asset": asset})
-    return json.dumps(data, indent=2)[:2000] if data else f"No oracle data for {asset}."
+def get_ai_oracle(question: str) -> str:
+    """Answer a question from live prices, news, gas and DeFi data together."""
+    data = _get("/api/ai/oracle", {"q": question})
+    return json.dumps(data, indent=2)[:2000] if data else "No answer available."
 
 
 @tool
@@ -367,7 +377,7 @@ def get_counter_arguments(claim: str) -> str:
 @tool
 def ai_research(topic: str) -> str:
     """Deep AI research on a crypto topic with sourced analysis and key findings."""
-    data = _post("/api/ai/research", {"topic": topic})
+    data = _get("/api/ai/research", {"topic": topic})
     return json.dumps(data, indent=2)[:3000] if data else f"No research data for {topic}."
 
 
@@ -391,8 +401,6 @@ def get_derivatives_opportunities() -> str:
 
 def create_news_agent():
     """Create a LangChain agent with all crypto news tools."""
-    llm = ChatOpenAI(model="gpt-4", temperature=0)
-
     tools = [
         # News
         get_crypto_news,
@@ -445,45 +453,36 @@ def create_news_agent():
         ai_research,
     ]
 
-    prompt = ChatPromptTemplate.from_messages([
-        (
-            "system",
+    return create_agent(
+        "openai:gpt-6.3-astra",
+        tools,
+        system_prompt=(
             "You are a helpful crypto news and market analysis assistant. "
             "Use the available tools to fetch real-time data from cryptocurrency.cv. "
-            "Provide concise, actionable insights based on the data. "
-            "Always cite your sources and mention relevant timestamps."
+            "Be concise, cite your sources and mention relevant timestamps. "
+            "If a tool returns an error, say so. Do not give financial advice."
         ),
-        ("human", "{input}"),
-        MessagesPlaceholder("agent_scratchpad"),
-    ])
-
-    agent = create_openai_functions_agent(llm, tools, prompt)
-    return AgentExecutor(agent=agent, tools=tools, verbose=True)
+    )
 
 
 # ── Main ─────────────────────────────────────────
 
+def test_tools():
+    """Call a few tools directly. Needs no OpenAI key."""
+    for name, test_tool, args in [
+        ("Latest News", get_crypto_news, {"limit": 3}),
+        ("Bitcoin News", get_bitcoin_news, {"limit": 3}),
+        ("Fear & Greed Index", get_fear_greed_index, {}),
+        ("Trending Topics", get_trending_topics, {"limit": 5}),
+        ("Ask AI", ask_crypto_question, {"question": "What is happening with Bitcoin?"}),
+    ]:
+        print(f"\n{name}\n{test_tool.invoke(args)}")
+
+
 if __name__ == "__main__":
-    print("Testing crypto news tools...\n")
-
-    print("━" * 50)
-    print("Latest News:")
-    print(get_crypto_news.invoke({"limit": 3}))
-
-    print("\n" + "━" * 50)
-    print("Bitcoin News:")
-    print(get_bitcoin_news.invoke({"limit": 3}))
-
-    print("\n" + "━" * 50)
-    print("Fear & Greed Index:")
-    print(get_fear_greed_index.invoke({}))
-
-    print("\n" + "━" * 50)
-    print("Trending Topics:")
-    print(get_trending_topics.invoke({"limit": 5}))
-
-    print("\n" + "━" * 50)
-    print("Ask AI:")
-    print(ask_crypto_question.invoke({"question": "What is happening with Bitcoin?"}))
-
-    print("\n✅ All tools tested successfully!")
+    if "--test" in sys.argv:
+        test_tools()
+    else:
+        question = " ".join(sys.argv[1:]) or "What are the top crypto stories right now, and how is the market feeling?"
+        result = create_news_agent().invoke({"messages": [{"role": "user", "content": question}]})
+        print(result["messages"][-1].text)

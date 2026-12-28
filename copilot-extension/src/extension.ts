@@ -1,7 +1,7 @@
 /**
  * @copyright 2024-2026 nirholas. All rights reserved.
  * @license SPDX-License-Identifier: SEE LICENSE IN LICENSE
- * @see https://github.com/nirholas/free-crypto-news
+ * @see https://github.com/nirholas/cryptocurrency.cv
  *
  * This file is part of free-crypto-news.
  * Unauthorized copying, modification, or distribution is strictly prohibited.
@@ -11,70 +11,87 @@
 import * as vscode from "vscode";
 
 const API_BASE = "https://cryptocurrency.cv";
+const REQUEST_TIMEOUT_MS = 30_000;
+const SOURCE_FOOTER =
+  "\n\n---\n*Source: [cryptocurrency.cv](https://cryptocurrency.cv)*";
 
 // ---------------------------------------------------------------------------
-// Types
+// API response types (only the fields used here)
 // ---------------------------------------------------------------------------
 
 interface NewsArticle {
   title: string;
-  source: string;
   link: string;
-  timeAgo: string;
-  description?: string;
-  sentiment?: string;
-  category?: string;
-  priority?: string;
+  source: string;
+  description?: string | null;
+  pubDate?: string;
+  timeAgo?: string;
+  sentiment?: string | null;
 }
 
-interface PriceInfo {
+/** GET /api/news, /api/breaking and /api/search */
+interface NewsResponse {
+  articles: NewsArticle[];
+  total?: number;
+  totalCount?: number;
+  fetchedAt?: string;
+  /** Set when an anonymous answer was cut short. */
+  limited?: boolean;
+  maxResults?: number;
+}
+
+/** One entry of GET /api/prices, which is keyed by CoinGecko id. */
+interface PriceEntry {
   usd: number;
-  change24h: number;
-  marketCap?: number;
-  volume24h?: number;
+  usd_market_cap?: number;
+  usd_24h_vol?: number;
+  usd_24h_change?: number;
 }
 
-interface GasPrice {
+/** GET /api/market/search */
+interface CoinSearchResponse {
+  coins: {
+    id: string;
+    name: string;
+    symbol: string;
+    market_cap_rank: number | null;
+  }[];
+}
+
+/** GET /api/market/coins */
+interface TopCoinsResponse {
+  coins: {
+    symbol: string;
+    name: string;
+    current_price: number;
+    price_change_percentage_24h: number | null;
+  }[];
+}
+
+/** GET /api/gas */
+interface GasResponse {
   slow: number;
   standard: number;
   fast: number;
-  usdSlow?: number;
-  usdStandard?: number;
-  usdFast?: number;
+  baseFee?: number;
+  low?: { usd: number | null };
+  medium?: { usd: number | null };
+  high?: { usd: number | null };
+  lastUpdated?: string;
 }
 
-interface FearGreedCurrent {
-  value: number;
-  valueClassification: string;
-  timestamp?: number;
-  timeUntilUpdate?: string;
-}
-
+/** GET /api/fear-greed */
 interface FearGreedResponse {
-  current: FearGreedCurrent;
-  trend?: {
-    direction: string;
-    change7d: number;
-    change30d: number;
-    averageValue7d?: number;
-    averageValue30d?: number;
-  };
+  current: { value: number; valueClassification: string };
+  trend?: { direction: string; change7d: number; change30d: number };
+  /** `weight` is a percentage, 0 to 100. */
   breakdown?: Record<string, { value: number; weight: number }>;
   lastUpdated?: string;
 }
 
-interface FearGreedLegacy {
-  value: number;
-  classification: string;
-  timestamp?: string;
-  previous?: { value: number; classification: string };
-}
-
-interface GlossaryTerm {
-  term: string;
-  definition: string;
-  category?: string;
-  relatedTerms?: string[];
+/** GET /api/glossary */
+interface GlossaryResponse {
+  terms: { term: string; definition: string; category: string }[];
 }
 
 interface SentimentArticle {
@@ -82,141 +99,287 @@ interface SentimentArticle {
   link: string;
   source: string;
   sentiment: string;
-  confidence: number;
   reasoning: string;
   impactLevel: string;
   timeHorizon: string;
   affectedAssets: string[];
 }
 
-interface MarketSentiment {
-  overall: string;
-  score: number;
-  confidence: number;
-  summary: string;
-  keyDrivers: string[];
-}
-
+/** GET /api/sentiment. `score` runs from -100 to 100. */
 interface SentimentResponse {
   articles: SentimentArticle[];
-  market: MarketSentiment;
+  market: {
+    overall: string;
+    score: number;
+    confidence: number;
+    summary: string;
+    keyDrivers: string[];
+  };
   distribution?: Record<string, number>;
-  highImpactNews?: SentimentArticle[];
+  meta?: { articlesAnalyzed: number; method: string };
 }
 
+/** GET /api/ai/explain */
 interface ExplainResponse {
   success: boolean;
+  message?: string;
   explanation?: {
-    summary: string;
-    background: string;
     whyTrending: string;
+    background: string;
+    keyEvents?: { event: string; date?: string; significance: string }[];
     marketImplications: string;
-    outlook: string;
+    sentiment: string;
+    priceContext?: string;
+    whatToWatch?: string[];
+    relatedTopics?: string[];
   };
   articleCount?: number;
   recentHeadlines?: string[];
-  message?: string;
 }
 
-interface ResearchReport {
+interface ResearchCase {
   summary: string;
-  sentiment: string;
-  keyFindings: string[];
-  risks: string[];
-  opportunities: string[];
-  outlook: string;
-  priceData?: {
-    price: number;
-    change24h: number;
-    change7d?: number;
-  };
-  marketCap?: number;
+  arguments: string[];
+  priceTarget?: string;
 }
 
+/** GET /api/ai/research */
 interface ResearchResponse {
   success: boolean;
-  report?: ResearchReport;
-  quickTake?: {
-    take: string;
-    sentiment: string;
-    confidence: number;
+  error?: string;
+  report?: {
+    executiveSummary: string;
+    newsAnalysis?: {
+      sentimentBreakdown: { bullish: number; bearish: number; neutral: number };
+      keyThemes: string[];
+      recentDevelopments: { date: string; event: string }[];
+    };
+    investmentThesis?: {
+      bullCase: ResearchCase;
+      bearCase: ResearchCase;
+      verdict: string;
+    };
+    risks?: { risk: string; severity: string; mitigation?: string }[];
+    opportunities?: { opportunity: string; timeframe?: string }[];
+    openQuestions?: string[];
+    disclaimer?: string;
   };
   articlesAnalyzed?: number;
-  error?: string;
-}
-
-interface BreakingNewsResponse {
-  articles: NewsArticle[];
-  count?: number;
-  updatedAt?: string;
 }
 
 // ---------------------------------------------------------------------------
-// Helpers
+// Settings and API access
 // ---------------------------------------------------------------------------
 
-function getApiBase(): string {
+function getSettings() {
   const config = vscode.workspace.getConfiguration("crypto");
-  return config.get<string>("apiUrl") || API_BASE;
+  const limit = Math.round(Number(config.get("defaultLimit")) || 10);
+  return {
+    apiUrl: (config.get<string>("apiUrl") || API_BASE).replace(
+      /\/+$|\/api\/*$/,
+      "",
+    ),
+    apiKey: (config.get<string>("apiKey") || "").trim(),
+    limit: Math.min(Math.max(limit, 1), 50),
+    showSentiment: config.get<boolean>("showSentiment") ?? true,
+  };
 }
 
-async function fetchAPI<T = any>(
-  endpoint: string,
+/** A request the API refused, with a message that can be shown as it is. */
+class ApiError extends Error {
+  constructor(
+    readonly status: number,
+    message: string,
+  ) {
+    super(message);
+  }
+
+  /** Rate limit, payment or key problem: another request would fail the same way. */
+  get isAccessProblem(): boolean {
+    return [401, 402, 403, 429].includes(this.status);
+  }
+}
+
+function describeFailure(
+  status: number,
+  body: Record<string, unknown>,
+  retryAfter: string | null,
+): string {
+  const seconds = Number(body.retryAfter ?? retryAfter);
+  const wait =
+    seconds > 0
+      ? ` Try again in ${seconds < 90 ? `${Math.ceil(seconds)} seconds` : `${Math.ceil(seconds / 60)} minutes`}.`
+      : "";
+  const detail = String(body.message ?? body.error ?? "").replace(/\.$/, "");
+  switch (status) {
+    case 429:
+      return `The API rate limit for this connection is used up.${wait} An API key (setting \`crypto.apiKey\`) raises the limit.`;
+    case 402:
+      return "This endpoint needs an API key or a pay-per-request payment. Set `crypto.apiKey` to use it here.";
+    case 401:
+    case 403:
+      return `The API refused the request: ${detail || "access denied"}.${wait}`;
+    default:
+      return `The API answered with status ${status}${detail ? ` (${detail})` : ""}.${wait}`;
+  }
+}
+
+async function fetchAPI<T>(
+  path: string,
+  params: Record<string, string | number> = {},
   token?: vscode.CancellationToken,
 ): Promise<T> {
-  const baseUrl = getApiBase();
-  const url = `${baseUrl}${endpoint}`;
+  const { apiUrl, apiKey } = getSettings();
+  const url = new URL(`${apiUrl}${path}`);
+  for (const [name, value] of Object.entries(params)) {
+    url.searchParams.set(name, String(value));
+  }
 
   const controller = new AbortController();
-  token?.onCancellationRequested(() => controller.abort());
+  if (token?.isCancellationRequested) controller.abort();
+  const cancellation = token?.onCancellationRequested(() => controller.abort());
+  const timer = setTimeout(
+    () => controller.abort(new Error("The API did not answer in time.")),
+    REQUEST_TIMEOUT_MS,
+  );
 
-  const response = await fetch(url, { signal: controller.signal });
-  if (!response.ok) {
-    throw new Error(
-      `API request failed (${response.status}): ${response.statusText}`,
-    );
+  try {
+    const response = await fetch(url, {
+      signal: controller.signal,
+      headers: {
+        Accept: "application/json",
+        ...(apiKey && { "X-API-Key": apiKey }),
+      },
+    });
+    if (!response.ok) {
+      const body = (await response.json().catch(() => ({}))) as Record<
+        string,
+        unknown
+      >;
+      throw new ApiError(
+        response.status,
+        describeFailure(
+          response.status,
+          body ?? {},
+          response.headers.get("retry-after"),
+        ),
+      );
+    }
+    return (await response.json()) as T;
+  } finally {
+    clearTimeout(timer);
+    cancellation?.dispose();
   }
-  return response.json() as Promise<T>;
 }
 
-function formatArticles(articles: NewsArticle[]): string {
-  if (articles.length === 0) return "*No articles found.*";
-  return articles
-    .map((a, i) => {
-      const sentiment =
-        a.sentiment === "bullish"
-          ? "🟢"
-          : a.sentiment === "bearish"
-            ? "🔴"
-            : "⚪";
-      const desc = a.description
-        ? `\n   > ${a.description.slice(0, 120)}…`
-        : "";
-      return `${i + 1}. ${sentiment} **${a.title}**${desc}\n   📰 ${a.source} • ${a.timeAgo}\n   🔗 [Read more](${a.link})`;
-    })
-    .join("\n\n");
+/**
+ * The coin a user means by an id, ticker or name ("bitcoin", "btc", "Bitcoin").
+ * Several coins can share a ticker, so exact matches are ranked by market cap.
+ */
+async function resolveCoin(
+  query: string,
+  token: vscode.CancellationToken,
+): Promise<{ id: string; name: string; symbol: string }> {
+  const wanted = query.trim().replace(/^\$/, "").toLowerCase();
+  const asTyped = {
+    id: wanted.replace(/\s+/g, "-"),
+    name: query.trim(),
+    symbol: wanted.toUpperCase(),
+  };
+  try {
+    const { coins } = await fetchAPI<CoinSearchResponse>(
+      "/api/market/search",
+      { q: wanted },
+      token,
+    );
+    const rank = (coin: { market_cap_rank: number | null }) =>
+      coin.market_cap_rank ?? Infinity;
+    const exact = (coins ?? [])
+      .filter((coin) =>
+        [coin.id, coin.symbol, coin.name].some(
+          (value) => value.toLowerCase() === wanted,
+        ),
+      )
+      .sort((a, b) => rank(a) - rank(b));
+    return exact[0] ?? coins?.[0] ?? asTyped;
+  } catch (error) {
+    if (error instanceof ApiError && !error.isAccessProblem) return asTyped;
+    throw error;
+  }
 }
 
-function fearGreedEmoji(value: number): string {
-  if (value < 25) return "😱";
-  if (value < 40) return "😨";
-  if (value < 60) return "😐";
-  if (value < 75) return "😀";
-  return "🤑";
+// ---------------------------------------------------------------------------
+// Formatting
+// ---------------------------------------------------------------------------
+
+/** Feed text on one line, with Markdown and HTML syntax escaped. */
+function plain(text: string | null | undefined, maxLength = Infinity): string {
+  const line = (text ?? "").replace(/\s+/g, " ").trim();
+  const cut =
+    line.length > maxLength ? `${line.slice(0, maxLength).trimEnd()}…` : line;
+  return cut.replace(/[\\`*_[\]<>|~]/g, "\\$&");
 }
 
-function fearGreedBar(value: number): string {
-  const filled = Math.floor(value / 5);
-  return `\`${"█".repeat(filled)}${"░".repeat(20 - filled)}\` ${value}/100`;
+function link(label: string, url: string): string {
+  return /^https?:\/\//i.test(url)
+    ? `[${label}](${url.replace(/[()\s]/g, encodeURIComponent)})`
+    : label;
 }
 
-function sentimentEmoji(sentiment: string): string {
+function formatUsd(value: number | null | undefined): string {
+  if (value == null || !Number.isFinite(value)) return "—";
+  return value.toLocaleString("en-US", {
+    style: "currency",
+    currency: "USD",
+    ...(Math.abs(value) >= 1 || value === 0
+      ? { maximumFractionDigits: 2 }
+      : { maximumSignificantDigits: 4 }),
+  });
+}
+
+function formatLargeUsd(value: number | null | undefined): string {
+  if (!value) return "—";
+  return value.toLocaleString("en-US", {
+    style: "currency",
+    currency: "USD",
+    notation: "compact",
+    maximumFractionDigits: 2,
+  });
+}
+
+function formatChange(percent: number | null | undefined): string {
+  if (percent == null || !Number.isFinite(percent)) return "—";
+  const arrow = percent > 0 ? "📈 +" : percent < 0 ? "📉 " : "➡️ ";
+  return `${arrow}${percent.toFixed(2)}%`;
+}
+
+function formatGwei(value: number | null | undefined): string {
+  if (value == null || !Number.isFinite(value)) return "—";
+  return value.toLocaleString("en-US", { maximumSignificantDigits: 3 });
+}
+
+const signed = (value: number) => `${value > 0 ? "+" : ""}${value}`;
+
+function timeAgo(article: NewsArticle): string {
+  if (article.timeAgo) return article.timeAgo;
+  const minutes = Math.round(
+    (Date.now() - Date.parse(article.pubDate ?? "")) / 60_000,
+  );
+  if (!Number.isFinite(minutes)) return "";
+  if (minutes < 60) return `${Math.max(minutes, 1)}m ago`;
+  if (minutes < 48 * 60) return `${Math.round(minutes / 60)}h ago`;
+  return `${Math.round(minutes / 1440)}d ago`;
+}
+
+function sentimentEmoji(sentiment: string | null | undefined): string {
   switch (sentiment) {
     case "very_bullish":
       return "🟢🟢";
     case "bullish":
+    case "positive":
       return "🟢";
     case "bearish":
+    case "negative":
       return "🔴";
     case "very_bearish":
       return "🔴🔴";
@@ -229,753 +392,686 @@ function sentimentLabel(sentiment: string): string {
   return sentiment.replace(/_/g, " ").replace(/\b\w/g, (c) => c.toUpperCase());
 }
 
+function formatArticles(articles: NewsArticle[]): string {
+  const { showSentiment } = getSettings();
+  return articles
+    .map((article, i) => {
+      // Only some answers carry a sentiment; none is shown when it is unknown.
+      const mood =
+        showSentiment && article.sentiment
+          ? `${sentimentEmoji(article.sentiment)} `
+          : "";
+      const description = article.description
+        ? `\n   > ${plain(article.description, 140)}\n`
+        : "";
+      const byline = [plain(article.source), timeAgo(article)]
+        .filter(Boolean)
+        .join(" • ");
+      return `${i + 1}. ${mood}**${plain(article.title)}**${description}\n   📰 ${byline} • ${link("Read more", article.link)}`;
+    })
+    .join("\n\n");
+}
+
+/** Says so when an anonymous request returned fewer articles than asked for. */
+function anonymousCapNote(data: NewsResponse): string {
+  return data.limited
+    ? `\n\n*Requests without an API key return up to ${data.maxResults ?? 3} articles here. Set \`crypto.apiKey\` for more.*`
+    : "";
+}
+
+function fearGreedEmoji(value: number): string {
+  if (value < 25) return "😱";
+  if (value < 45) return "😨";
+  if (value <= 55) return "😐";
+  if (value <= 75) return "😀";
+  return "🤑";
+}
+
+function fearGreedBar(value: number): string {
+  const filled = Math.min(Math.max(Math.round(value / 5), 0), 20);
+  return `\`${"█".repeat(filled)}${"░".repeat(20 - filled)}\` ${value}/100`;
+}
+
+function trendArrow(direction: string): string {
+  if (direction === "improving") return "⬆️";
+  if (direction === "worsening") return "⬇️";
+  return "➡️";
+}
+
+function bulletList(items: string[] | undefined): string {
+  return (items ?? []).map((item) => `- ${plain(item)}\n`).join("");
+}
+
 // ---------------------------------------------------------------------------
 // Command handlers
 // ---------------------------------------------------------------------------
 
-async function handleNews(
+type Handler = (
+  query: string,
   stream: vscode.ChatResponseStream,
   token: vscode.CancellationToken,
-): Promise<vscode.ChatResult> {
+) => Promise<void>;
+
+const handleNews: Handler = async (_query, stream, token) => {
   stream.markdown("📰 **Latest Crypto News**\n\n");
   stream.progress("Fetching latest news…");
 
-  const data = await fetchAPI<{ articles: NewsArticle[] }>(
-    "/api/news?limit=10",
+  const data = await fetchAPI<NewsResponse>(
+    "/api/news",
+    { limit: getSettings().limit },
     token,
   );
-  const articles = data.articles || [];
-
-  stream.markdown(formatArticles(articles));
+  const articles = data.articles ?? [];
   stream.markdown(
-    "\n\n---\n*Source: [cryptocurrency.cv](https://cryptocurrency.cv)*",
+    articles.length > 0
+      ? formatArticles(articles) + anonymousCapNote(data)
+      : "*No articles found.*",
   );
-  return { metadata: { command: "news" } };
-}
+};
 
-async function handleBreaking(
-  stream: vscode.ChatResponseStream,
-  token: vscode.CancellationToken,
-): Promise<vscode.ChatResult> {
+const handleBreaking: Handler = async (_query, stream, token) => {
   stream.markdown("🚨 **Breaking Crypto News**\n\n");
   stream.progress("Fetching breaking news…");
 
-  const data = await fetchAPI<BreakingNewsResponse>(
-    "/api/breaking?limit=10",
+  const data = await fetchAPI<NewsResponse>(
+    "/api/breaking",
+    { limit: getSettings().limit },
     token,
   );
-  const articles = data.articles || [];
-
-  if (articles.length === 0) {
-    stream.markdown("*No breaking news right now. Check back soon!*\n");
-    stream.markdown(
-      "\n---\n*Source: [cryptocurrency.cv](https://cryptocurrency.cv)*",
-    );
-    return { metadata: { command: "breaking" } };
-  }
-
-  for (let i = 0; i < articles.length; i++) {
-    const a = articles[i]!;
-    const priority =
-      a.priority === "high"
-        ? "🔴 HIGH"
-        : a.priority === "medium"
-          ? "🟡 MED"
-          : "";
-    const badge = priority ? ` \`${priority}\`` : "";
-    const sentimentIcon =
-      a.sentiment === "bullish"
-        ? "🟢"
-        : a.sentiment === "bearish"
-          ? "🔴"
-          : "⚪";
-    const desc = a.description ? `\n   > ${a.description.slice(0, 140)}` : "";
-
-    stream.markdown(
-      `${i + 1}. ${sentimentIcon}${badge} **${a.title}**${desc}\n   📰 ${a.source} • ${a.timeAgo}\n   🔗 [Read more](${a.link})\n\n`,
-    );
-  }
-
-  if (data.updatedAt) {
-    stream.markdown(`*Updated: ${data.updatedAt}*\n`);
-  }
-
+  const articles = data.articles ?? [];
   stream.markdown(
-    "\n---\n*Source: [cryptocurrency.cv](https://cryptocurrency.cv)*",
+    articles.length > 0
+      ? formatArticles(articles)
+      : "*No breaking news in the last two hours. Try `/news` for the latest headlines.*",
   );
-  return { metadata: { command: "breaking" } };
-}
+};
 
-async function handlePrice(
-  query: string,
-  stream: vscode.ChatResponseStream,
-  token: vscode.CancellationToken,
-): Promise<vscode.ChatResult> {
-  const coin = query.trim().toLowerCase() || "bitcoin";
-  stream.markdown(
-    `💰 **Price: ${coin.charAt(0).toUpperCase() + coin.slice(1)}**\n\n`,
-  );
-  stream.progress(`Looking up ${coin} price…`);
+const handlePrice: Handler = async (query, stream, token) => {
+  // "/price btc, eth" asks for several coins; anonymous requests get three.
+  const wanted = query
+    .split(",")
+    .map((part) => part.trim())
+    .filter(Boolean)
+    .slice(0, 3);
+  if (wanted.length === 0) wanted.push("bitcoin");
 
-  const data = await fetchAPI<{ prices: Record<string, PriceInfo> }>(
-    `/api/prices?coin=${encodeURIComponent(coin)}`,
+  stream.progress(`Looking up ${wanted.join(", ")}…`);
+  const coins = await Promise.all(wanted.map((q) => resolveCoin(q, token)));
+  const prices = await fetchAPI<Record<string, PriceEntry | undefined>>(
+    "/api/prices",
+    { coins: [...new Set(coins.map((coin) => coin.id))].join(",") },
     token,
   );
-  const prices = data.prices || {};
 
-  if (Object.keys(prices).length === 0) {
-    stream.markdown(`*Could not find price data for "${coin}".*`);
-    return { metadata: { command: "price" } };
-  }
+  const rows: string[] = [];
+  const missing: string[] = [];
+  coins.forEach((coin, i) => {
+    const price = prices[coin.id];
+    if (typeof price?.usd !== "number") {
+      missing.push(wanted[i]!);
+      return;
+    }
+    rows.push(
+      `| ${plain(coin.name)} (${plain(coin.symbol.toUpperCase())}) | ${formatUsd(price.usd)} | ${formatChange(price.usd_24h_change)} | ${formatLargeUsd(price.usd_market_cap)} | ${formatLargeUsd(price.usd_24h_vol)} |\n`,
+    );
+  });
 
-  stream.markdown(
-    "| Coin | Price | 24h Change | Market Cap | Volume (24h) |\n",
-  );
-  stream.markdown("|------|-------|------------|------------|-------------|\n");
-
-  for (const [symbol, info] of Object.entries(prices).slice(0, 10)) {
-    const changeEmoji =
-      info.change24h > 0 ? "📈" : info.change24h < 0 ? "📉" : "➡️";
-    const cap = info.marketCap ? `$${(info.marketCap / 1e9).toFixed(2)}B` : "—";
-    const vol = info.volume24h ? `$${(info.volume24h / 1e9).toFixed(2)}B` : "—";
+  if (rows.length > 0) {
     stream.markdown(
-      `| ${symbol.toUpperCase()} | $${info.usd?.toLocaleString() ?? "N/A"} | ${changeEmoji} ${info.change24h?.toFixed(2) ?? 0}% | ${cap} | ${vol} |\n`,
+      `💰 **Prices**\n\n| Coin | Price | 24h Change | Market Cap | Volume (24h) |\n|------|-------|------------|------------|--------------|\n${rows.join("")}\n`,
     );
   }
+  if (missing.length > 0) {
+    stream.markdown(
+      `*No price found for "${plain(missing.join('", "'))}". Try the coin's full name, for example \`/price solana\`.*`,
+    );
+  }
+};
 
-  stream.markdown(
-    "\n\n---\n*Source: [cryptocurrency.cv](https://cryptocurrency.cv)*",
-  );
-  return { metadata: { command: "price" } };
-}
-
-async function handleMarket(
-  stream: vscode.ChatResponseStream,
-  token: vscode.CancellationToken,
-): Promise<vscode.ChatResult> {
+const handleMarket: Handler = async (_query, stream, token) => {
   stream.markdown("📊 **Market Overview**\n\n");
   stream.progress("Loading market data…");
 
-  const [sentimentData, priceData, fgData] = await Promise.all([
-    fetchAPI<{
-      market: {
-        score: number;
-        label: string;
-        bullish: number;
-        bearish: number;
-        neutral: number;
-      };
-    }>("/api/sentiment", token).catch(() => null),
-    fetchAPI<{ prices: Record<string, PriceInfo> }>(
-      "/api/prices?limit=5",
-      token,
-    ),
-    fetchAPI<FearGreedResponse>("/api/fear-greed", token).catch(() => null),
+  // Each section stands alone: one that fails must not hide the others.
+  const [fearGreed, sentiment, top] = await Promise.allSettled([
+    fetchAPI<FearGreedResponse>("/api/fear-greed", { days: 30 }, token),
+    fetchAPI<SentimentResponse>("/api/sentiment", {}, token),
+    fetchAPI<TopCoinsResponse>("/api/market/coins", { type: "top", limit: 5 }, token),
   ]);
-
-  // --- Fear & Greed section ---
-  if (fgData?.current) {
-    const fgVal = fgData.current.value;
-    const fgLabel = fgData.current.valueClassification || "Unknown";
-    stream.markdown(`### Fear & Greed Index\n\n`);
-    stream.markdown(`${fearGreedEmoji(fgVal)} **${fgVal}** — ${fgLabel}\n\n`);
-    stream.markdown(`${fearGreedBar(fgVal)}\n\n`);
-    if (fgData.trend) {
-      const dir =
-        fgData.trend.direction === "improving"
-          ? "⬆️"
-          : fgData.trend.direction === "worsening"
-            ? "⬇️"
-            : "➡️";
-      stream.markdown(
-        `7d change: ${dir} ${fgData.trend.change7d > 0 ? "+" : ""}${fgData.trend.change7d} · 30d change: ${fgData.trend.change30d > 0 ? "+" : ""}${fgData.trend.change30d}\n\n`,
-      );
-    }
+  if (
+    fearGreed.status === "rejected" &&
+    sentiment.status === "rejected" &&
+    top.status === "rejected"
+  ) {
+    throw top.reason;
   }
 
-  // --- Sentiment section ---
-  if (sentimentData?.market) {
-    const market = sentimentData.market;
-    const emoji = market.score > 60 ? "🟢" : market.score < 40 ? "🔴" : "🟡";
-
-    stream.markdown(`### News Sentiment\n\n`);
+  if (fearGreed.status === "fulfilled" && fearGreed.value.current) {
+    const { current, trend } = fearGreed.value;
     stream.markdown(
-      `**Overall:** ${emoji} ${market.label} (${market.score}/100)\n\n`,
+      `### Fear & Greed Index\n\n${fearGreedEmoji(current.value)} **${current.value}** — ${current.valueClassification}\n\n${fearGreedBar(current.value)}\n\n`,
     );
-    stream.markdown(`- 🟢 Bullish: ${market.bullish}%\n`);
-    stream.markdown(`- 🔴 Bearish: ${market.bearish}%\n`);
-    stream.markdown(`- ⚪ Neutral: ${market.neutral}%\n\n`);
-  }
-
-  // --- Top coins section ---
-  const prices = priceData.prices || {};
-  if (Object.keys(prices).length > 0) {
-    stream.markdown("### Top Coins\n\n");
-    stream.markdown("| Coin | Price | 24h |\n|------|-------|-----|\n");
-    for (const [symbol, info] of Object.entries(prices).slice(0, 5)) {
-      const arrow =
-        info.change24h > 0 ? "📈" : info.change24h < 0 ? "📉" : "➡️";
+    if (trend) {
       stream.markdown(
-        `| ${symbol.toUpperCase()} | $${info.usd?.toLocaleString() ?? "N/A"} | ${arrow} ${info.change24h?.toFixed(2) ?? 0}% |\n`,
+        `${trendArrow(trend.direction)} 7d change: ${signed(trend.change7d)} · 30d change: ${signed(trend.change30d)}\n\n`,
       );
     }
   }
 
-  stream.markdown(
-    "\n\n---\n*Source: [cryptocurrency.cv](https://cryptocurrency.cv)*",
+  if (sentiment.status === "fulfilled" && sentiment.value.market) {
+    const { market } = sentiment.value;
+    stream.markdown(
+      `### News Sentiment\n\n${sentimentEmoji(market.overall)} **${sentimentLabel(market.overall)}** (score ${signed(market.score)}, from -100 to 100)\n\n> ${plain(market.summary)}\n\n`,
+    );
+  }
+
+  if (top.status === "fulfilled" && top.value.coins?.length) {
+    const rows = top.value.coins.map(
+      (coin) =>
+        `| ${plain(coin.name)} (${plain(coin.symbol.toUpperCase())}) | ${formatUsd(coin.current_price)} | ${formatChange(coin.price_change_percentage_24h)} |\n`,
+    );
+    stream.markdown(
+      `### Top Coins\n\n| Coin | Price | 24h |\n|------|-------|-----|\n${rows.join("")}`,
+    );
+  }
+
+  const failures = [fearGreed, sentiment, top].filter(
+    (result): result is PromiseRejectedResult => result.status === "rejected",
   );
-  return { metadata: { command: "market" } };
-}
+  if (failures.length > 0) {
+    stream.markdown(
+      `\n\n*Part of this overview is missing. ${(failures[0]!.reason as Error).message}*`,
+    );
+  }
+};
 
-async function handleSentiment(
-  query: string,
-  stream: vscode.ChatResponseStream,
-  token: vscode.CancellationToken,
-): Promise<vscode.ChatResult> {
-  const coin = query.trim().toUpperCase() || "";
-
-  if (!coin) {
+const handleSentiment: Handler = async (query, stream, token) => {
+  if (!query) {
     stream.markdown(
       "⚠️ Please provide a coin, e.g. `/sentiment BTC` or `/sentiment ethereum`",
     );
-    return { metadata: { command: "sentiment" } };
+    return;
   }
 
-  stream.markdown(`🧠 **Sentiment Analysis: ${coin}**\n\n`);
-  stream.progress(`Analyzing sentiment for ${coin}…`);
+  stream.progress(`Analyzing sentiment for ${query}…`);
+  // The endpoint matches ticker symbols, so "ethereum" has to become "ETH".
+  const isTicker = /^\$?[A-Z0-9]{2,5}$/.test(query);
+  const asset = (
+    isTicker ? query : (await resolveCoin(query, token)).symbol
+  )
+    .replace(/[^A-Za-z0-9]/g, "")
+    .toUpperCase()
+    .slice(0, 15);
+  if (!asset) {
+    stream.markdown(`*"${plain(query)}" is not a coin or ticker symbol.*`);
+    return;
+  }
 
   const data = await fetchAPI<SentimentResponse>(
-    `/api/sentiment?asset=${encodeURIComponent(coin)}&limit=20`,
+    "/api/sentiment",
+    { asset, limit: 50 },
     token,
   );
 
-  // Market-level summary
+  stream.markdown(`🧠 **Sentiment Analysis: ${asset}**\n\n`);
+
   if (data.market) {
-    const m = data.market;
-    stream.markdown(`### Overall Market Mood\n\n`);
+    const { market } = data;
     stream.markdown(
-      `${sentimentEmoji(m.overall)} **${sentimentLabel(m.overall)}** (score: ${m.score > 0 ? "+" : ""}${m.score}/100, confidence: ${m.confidence}%)\n\n`,
+      `### Overall Market Mood\n\n${sentimentEmoji(market.overall)} **${sentimentLabel(market.overall)}** (score ${signed(market.score)}, from -100 to 100; confidence ${market.confidence}%)\n\n> ${plain(market.summary)}\n\n`,
     );
-    stream.markdown(`> ${m.summary}\n\n`);
-
-    if (m.keyDrivers && m.keyDrivers.length > 0) {
-      stream.markdown("**Key Drivers:**\n");
-      for (const driver of m.keyDrivers) {
-        stream.markdown(`- ${driver}\n`);
-      }
-      stream.markdown("\n");
+    if (market.keyDrivers?.length) {
+      stream.markdown(
+        `**Key drivers:**\n\n${bulletList(market.keyDrivers)}\n`,
+      );
     }
   }
 
-  // Distribution breakdown
+  const articles = data.articles ?? [];
+  if (articles.length === 0) {
+    stream.markdown(`*No recent article names ${asset}.*`);
+    return;
+  }
+
   if (data.distribution) {
-    const d = data.distribution;
-    stream.markdown("### Sentiment Distribution\n\n");
-    stream.markdown("| Sentiment | Count |\n|-----------|-------|\n");
-    if (d.very_bullish)
-      stream.markdown(`| 🟢🟢 Very Bullish | ${d.very_bullish} |\n`);
-    if (d.bullish) stream.markdown(`| 🟢 Bullish | ${d.bullish} |\n`);
-    if (d.neutral) stream.markdown(`| ⚪ Neutral | ${d.neutral} |\n`);
-    if (d.bearish) stream.markdown(`| 🔴 Bearish | ${d.bearish} |\n`);
-    if (d.very_bearish)
-      stream.markdown(`| 🔴🔴 Very Bearish | ${d.very_bearish} |\n`);
-    stream.markdown("\n");
-  }
-
-  // High-impact news
-  const highImpact =
-    data.highImpactNews ||
-    data.articles?.filter((a) => a.impactLevel === "high") ||
-    [];
-  if (highImpact.length > 0) {
-    stream.markdown("### High-Impact News\n\n");
-    for (const article of highImpact.slice(0, 5)) {
-      stream.markdown(
-        `- ${sentimentEmoji(article.sentiment)} **${article.title}**\n  ${article.reasoning}\n  ⏱ ${article.timeHorizon} · Affects: ${article.affectedAssets.join(", ")}\n  🔗 [Read](${article.link})\n\n`,
+    const rows = [
+      "very_bullish",
+      "bullish",
+      "neutral",
+      "bearish",
+      "very_bearish",
+    ]
+      .filter((label) => data.distribution![label])
+      .map(
+        (label) =>
+          `| ${sentimentEmoji(label)} ${sentimentLabel(label)} | ${data.distribution![label]} |\n`,
       );
-    }
-  }
-
-  // Remaining articles summary
-  const remaining = (data.articles || []).filter(
-    (a) => a.impactLevel !== "high",
-  );
-  if (remaining.length > 0) {
     stream.markdown(
-      `### Other ${coin} News (${remaining.length} articles)\n\n`,
+      `### ${asset} Headlines (${articles.length})\n\n| Sentiment | Count |\n|-----------|-------|\n${rows.join("")}\n`,
     );
-    for (const article of remaining.slice(0, 5)) {
-      stream.markdown(
-        `- ${sentimentEmoji(article.sentiment)} **${article.title}** — ${article.reasoning}\n`,
-      );
-    }
-    if (remaining.length > 5) {
-      stream.markdown(
-        `\n*…and ${remaining.length - 5} more articles analyzed.*\n`,
-      );
-    }
   }
 
-  stream.markdown(
-    "\n---\n*Source: [cryptocurrency.cv](https://cryptocurrency.cv)*",
-  );
-  return { metadata: { command: "sentiment" } };
-}
+  const isHighImpact = (a: SentimentArticle) => a.impactLevel === "high";
+  const ordered = [
+    ...articles.filter(isHighImpact),
+    ...articles.filter((a) => !isHighImpact(a)),
+  ];
+  for (const article of ordered.slice(0, 8)) {
+    const impact = isHighImpact(article) ? " `HIGH IMPACT`" : "";
+    stream.markdown(
+      `- ${sentimentEmoji(article.sentiment)}${impact} **${plain(article.title)}** — ${plain(article.reasoning, 200)} ${link("Read", article.link)}\n`,
+    );
+  }
+  if (ordered.length > 8) {
+    stream.markdown(`\n*…and ${ordered.length - 8} more.*\n`);
+  }
+  if (data.meta?.method === "keyword") {
+    stream.markdown(
+      "\n*AI analysis was unavailable, so this is a keyword reading of the headlines.*",
+    );
+  }
+};
 
-async function handleSearch(
-  query: string,
-  stream: vscode.ChatResponseStream,
-  token: vscode.CancellationToken,
-): Promise<vscode.ChatResult> {
+const handleSearch: Handler = async (query, stream, token) => {
   if (!query) {
     stream.markdown(
       "⚠️ Please provide a search term, e.g. `/search bitcoin ETF`",
     );
-    return { metadata: { command: "search" } };
+    return;
   }
 
-  stream.markdown(`🔍 **Search: "${query}"**\n\n`);
-  stream.progress(`Searching for "${query}"…`);
+  stream.markdown(`🔍 **Search: "${plain(query, 100)}"**\n\n`);
+  stream.progress("Searching…");
 
-  const data = await fetchAPI<{ articles: NewsArticle[]; total?: number }>(
-    `/api/news?search=${encodeURIComponent(query)}&limit=10`,
+  const data = await fetchAPI<NewsResponse>(
+    "/api/search",
+    { q: query.slice(0, 500), limit: getSettings().limit },
     token,
   );
-  const articles = data.articles || [];
-
+  const articles = data.articles ?? [];
   if (articles.length === 0) {
-    stream.markdown(`*No articles found for "${query}".*`);
-  } else {
-    stream.markdown(`Found **${data.total ?? articles.length}** results:\n\n`);
-    stream.markdown(formatArticles(articles));
+    stream.markdown("*No recent articles match. Try fewer or broader words.*");
+    return;
   }
-
+  const total = data.total ?? data.totalCount ?? articles.length;
   stream.markdown(
-    "\n\n---\n*Source: [cryptocurrency.cv](https://cryptocurrency.cv)*",
+    `Showing **${articles.length}** of **${total}** results:\n\n${formatArticles(articles)}`,
   );
-  return { metadata: { command: "search" } };
-}
+};
 
-async function handleGas(
-  stream: vscode.ChatResponseStream,
-  token: vscode.CancellationToken,
-): Promise<vscode.ChatResult> {
+const handleGas: Handler = async (_query, stream, token) => {
   stream.markdown("⛽ **Ethereum Gas Prices**\n\n");
   stream.progress("Fetching gas prices…");
 
-  const data = await fetchAPI<{ gas: GasPrice }>("/api/gas", token);
-  const gas = data.gas || ({} as GasPrice);
+  const gas = await fetchAPI<GasResponse>("/api/gas", {}, token);
+  stream.markdown(
+    "| Speed | Gwei | Est. transfer cost |\n|-------|------|--------------------|\n" +
+      `| 🐢 Slow | ${formatGwei(gas.slow)} | ${formatUsd(gas.low?.usd)} |\n` +
+      `| 🚶 Standard | ${formatGwei(gas.standard)} | ${formatUsd(gas.medium?.usd)} |\n` +
+      `| 🚀 Fast | ${formatGwei(gas.fast)} | ${formatUsd(gas.high?.usd)} |\n\n`,
+  );
+  if (gas.baseFee != null) {
+    stream.markdown(`**Base fee:** ${formatGwei(gas.baseFee)} gwei\n`);
+  }
+};
 
-  stream.markdown("| Speed | Gwei | Est. USD |\n");
-  stream.markdown("|-------|------|----------|\n");
-  stream.markdown(
-    `| 🐢 Slow | ${gas.slow ?? "—"} gwei | ${gas.usdSlow ? "$" + gas.usdSlow.toFixed(2) : "—"} |\n`,
-  );
-  stream.markdown(
-    `| 🚶 Standard | ${gas.standard ?? "—"} gwei | ${gas.usdStandard ? "$" + gas.usdStandard.toFixed(2) : "—"} |\n`,
-  );
-  stream.markdown(
-    `| 🚀 Fast | ${gas.fast ?? "—"} gwei | ${gas.usdFast ? "$" + gas.usdFast.toFixed(2) : "—"} |\n`,
-  );
-
-  stream.markdown(
-    "\n\n---\n*Source: [cryptocurrency.cv](https://cryptocurrency.cv)*",
-  );
-  return { metadata: { command: "gas" } };
-}
-
-async function handleFearGreed(
-  stream: vscode.ChatResponseStream,
-  token: vscode.CancellationToken,
-): Promise<vscode.ChatResult> {
+const handleFearGreed: Handler = async (_query, stream, token) => {
   stream.markdown("😱 **Fear & Greed Index**\n\n");
   stream.progress("Fetching index…");
 
-  // Try the structured endpoint first
-  try {
-    const data = await fetchAPI<FearGreedResponse>("/api/fear-greed", token);
-
-    if (data.current) {
-      const value = data.current.value ?? 50;
-      const label = data.current.valueClassification || "Neutral";
-
-      stream.markdown(
-        `**Current:** ${fearGreedEmoji(value)} **${value}** — ${label}\n\n`,
-      );
-      stream.markdown(`${fearGreedBar(value)}\n\n`);
-
-      if (data.trend) {
-        const dir =
-          data.trend.direction === "improving"
-            ? "⬆️"
-            : data.trend.direction === "worsening"
-              ? "⬇️"
-              : "➡️";
-        stream.markdown(`**Trend:** ${dir} ${data.trend.direction}\n`);
-        stream.markdown(
-          `- 7-day change: ${data.trend.change7d > 0 ? "+" : ""}${data.trend.change7d}\n`,
-        );
-        stream.markdown(
-          `- 30-day change: ${data.trend.change30d > 0 ? "+" : ""}${data.trend.change30d}\n\n`,
-        );
-      }
-
-      if (data.breakdown) {
-        stream.markdown("### Breakdown\n\n");
-        stream.markdown(
-          "| Factor | Value | Weight |\n|--------|-------|--------|\n",
-        );
-        for (const [factor, info] of Object.entries(data.breakdown)) {
-          const name = factor
-            .replace(/([A-Z])/g, " $1")
-            .replace(/^./, (s) => s.toUpperCase());
-          stream.markdown(
-            `| ${name} | ${info.value} | ${(info.weight * 100).toFixed(0)}% |\n`,
-          );
-        }
-        stream.markdown("\n");
-      }
-
-      stream.markdown(`*Updated: ${data.lastUpdated || "Recently"}*\n`);
-      stream.markdown(
-        "\n---\n*Source: [cryptocurrency.cv](https://cryptocurrency.cv)*",
-      );
-      return { metadata: { command: "fear-greed" } };
-    }
-  } catch {
-    // Fall through to legacy format
+  // `days` also bounds the 30-day trend, so it must be at least 30.
+  const data = await fetchAPI<FearGreedResponse>(
+    "/api/fear-greed",
+    { days: 30 },
+    token,
+  );
+  if (!data.current) {
+    stream.markdown("*The index is not available right now.*");
+    return;
   }
 
-  // Legacy fallback
-  const data = await fetchAPI<FearGreedLegacy>("/api/fear-greed", token);
-  const value = data.value ?? 50;
-  const label = data.classification || "Neutral";
-
+  const { value, valueClassification } = data.current;
   stream.markdown(
-    `**Current:** ${fearGreedEmoji(value)} **${value}** — ${label}\n\n`,
+    `**Current:** ${fearGreedEmoji(value)} **${value}** — ${valueClassification}\n\n${fearGreedBar(value)}\n\n`,
   );
-  stream.markdown(`${fearGreedBar(value)}\n\n`);
-
-  if (data.previous) {
-    const prev = data.previous;
-    const dir = prev.value < value ? "⬆️" : prev.value > value ? "⬇️" : "➡️";
+  if (data.trend) {
+    const { direction, change7d, change30d } = data.trend;
     stream.markdown(
-      `**Previous:** ${prev.value} — ${prev.classification} ${dir}\n\n`,
+      `**Trend:** ${trendArrow(direction)} ${direction}\n\n- 7-day change: ${signed(change7d)}\n- 30-day change: ${signed(change30d)}\n\n`,
     );
   }
+  if (data.breakdown) {
+    const rows = Object.entries(data.breakdown).map(
+      ([factor, { value: score, weight }]) =>
+        `| ${sentimentLabel(factor.replace(/([A-Z])/g, " $1").toLowerCase())} | ${score} | ${weight}% |\n`,
+    );
+    stream.markdown(
+      `### Breakdown\n\n| Factor | Value | Weight |\n|--------|-------|--------|\n${rows.join("")}\n`,
+    );
+  }
+  if (data.lastUpdated) {
+    stream.markdown(`*Updated: ${data.lastUpdated}*`);
+  }
+};
 
-  stream.markdown(`*Updated: ${data.timestamp || "Recently"}*\n`);
-  stream.markdown(
-    "\n---\n*Source: [cryptocurrency.cv](https://cryptocurrency.cv)*",
-  );
-  return { metadata: { command: "fear-greed" } };
-}
-
-async function handleExplain(
-  topic: string,
-  stream: vscode.ChatResponseStream,
-  token: vscode.CancellationToken,
-): Promise<vscode.ChatResult> {
+const handleExplain: Handler = async (topic, stream, token) => {
   if (!topic) {
     stream.markdown(
       "⚠️ Please provide a topic to explain, e.g. `/explain Bitcoin` or `/explain DeFi`",
     );
-    return { metadata: { command: "explain" } };
+    return;
   }
 
-  stream.markdown(`💡 **Why is "${topic}" Trending?**\n\n`);
+  stream.markdown(`💡 **Why is "${plain(topic, 100)}" trending?**\n\n`);
   stream.progress(`Researching "${topic}"…`);
 
-  // Try the AI trending-explainer endpoint first
   try {
     const data = await fetchAPI<ExplainResponse>(
-      `/api/ai/explain?topic=${encodeURIComponent(topic)}&includePrice=true`,
+      "/api/ai/explain",
+      { topic, includePrice: "true" },
       token,
     );
-
     if (data.success && data.explanation) {
       const ex = data.explanation;
-
-      stream.markdown(`### Summary\n\n${ex.summary}\n\n`);
-
+      stream.markdown(`${plain(ex.whyTrending)}\n\n`);
       if (ex.background) {
-        stream.markdown(`### Background\n\n${ex.background}\n\n`);
+        stream.markdown(`### Background\n\n${plain(ex.background)}\n\n`);
       }
-
-      if (ex.whyTrending) {
-        stream.markdown(`### Why It's Trending\n\n${ex.whyTrending}\n\n`);
+      if (ex.keyEvents?.length) {
+        const events = ex.keyEvents.map(
+          ({ event, date, significance }) =>
+            `- ${date ? `${plain(date)}: ` : ""}**${plain(event)}** — ${plain(significance)}\n`,
+        );
+        stream.markdown(`### Key Events\n\n${events.join("")}\n`);
       }
-
       if (ex.marketImplications) {
         stream.markdown(
-          `### Market Implications\n\n${ex.marketImplications}\n\n`,
+          `### Market Implications\n\n${plain(ex.marketImplications)}\n\n`,
         );
       }
-
-      if (ex.outlook) {
-        stream.markdown(`### Outlook\n\n${ex.outlook}\n\n`);
+      if (ex.priceContext) {
+        stream.markdown(`**Price:** ${plain(ex.priceContext)}\n\n`);
       }
-
-      if (data.recentHeadlines && data.recentHeadlines.length > 0) {
-        stream.markdown("### Recent Headlines\n\n");
-        for (const hl of data.recentHeadlines.slice(0, 5)) {
-          stream.markdown(`- ${hl}\n`);
-        }
-        stream.markdown("\n");
-      }
-
-      if (data.articleCount) {
-        stream.markdown(`*Based on ${data.articleCount} recent articles.*\n`);
-      }
-
-      stream.markdown(
-        "\n---\n*Source: [cryptocurrency.cv](https://cryptocurrency.cv)*",
-      );
-      return { metadata: { command: "explain" } };
-    }
-
-    // AI endpoint returned no results — try glossary fallback
-    if (data.message) {
-      stream.markdown(`*${data.message}*\n\n`);
-    }
-  } catch {
-    // AI explain endpoint unavailable, fall through to glossary
-  }
-
-  // Glossary fallback
-  stream.progress(`Looking up "${topic}" in glossary…`);
-  try {
-    const glossary = await fetchAPI<{ term: GlossaryTerm }>(
-      `/api/glossary?term=${encodeURIComponent(topic)}`,
-      token,
-    );
-
-    if (glossary.term) {
-      stream.markdown(`### 📖 ${glossary.term.term}\n\n`);
-      stream.markdown(`${glossary.term.definition}\n\n`);
-      if (glossary.term.category) {
-        stream.markdown(`**Category:** ${glossary.term.category}\n\n`);
-      }
-      if (glossary.term.relatedTerms && glossary.term.relatedTerms.length > 0) {
+      if (ex.whatToWatch?.length) {
         stream.markdown(
-          `**Related:** ${glossary.term.relatedTerms.join(", ")}\n`,
+          `### What to Watch\n\n${bulletList(ex.whatToWatch)}\n`,
         );
       }
-    } else {
-      stream.markdown(
-        `*No explanation or glossary entry found for "${topic}".*`,
-      );
+      if (data.recentHeadlines?.length) {
+        stream.markdown(
+          `### Recent Headlines\n\n${bulletList(data.recentHeadlines)}\n`,
+        );
+      }
+      if (data.articleCount) {
+        stream.markdown(
+          `*Based on ${data.articleCount} recent articles. AI-generated.*`,
+        );
+      }
+      return;
     }
-  } catch {
-    stream.markdown(
-      `*Could not find an explanation for "${topic}". Try a different topic.*`,
-    );
+    stream.markdown(`*${plain(data.message ?? "No recent news on this topic.")}*\n\n`);
+  } catch (error) {
+    if (!(error instanceof ApiError) || error.isAccessProblem) throw error;
+    stream.markdown("*AI explanations are not available right now.*\n\n");
   }
 
-  stream.markdown(
-    "\n---\n*Source: [cryptocurrency.cv](https://cryptocurrency.cv)*",
-  );
-  return { metadata: { command: "explain" } };
-}
-
-async function handleResearch(
-  topic: string,
-  stream: vscode.ChatResponseStream,
-  token: vscode.CancellationToken,
-): Promise<vscode.ChatResult> {
-  if (!topic) {
-    stream.markdown(
-      "⚠️ Please provide a topic, e.g. `/research Bitcoin` or `/research Solana DeFi`",
-    );
-    return { metadata: { command: "research" } };
-  }
-
-  stream.markdown(`🔬 **Research Report: ${topic}**\n\n`);
-  stream.progress(
-    `Generating deep research on "${topic}"… (this may take a moment)`,
-  );
-
-  const data = await fetchAPI<ResearchResponse>(
-    `/api/ai/research?topic=${encodeURIComponent(topic)}`,
+  stream.progress("Looking in the glossary…");
+  const { terms } = await fetchAPI<GlossaryResponse>(
+    "/api/glossary",
+    { term: topic, limit: 3 },
     token,
   );
+  if (!terms?.length) {
+    stream.markdown(
+      `The glossary has no entry for it either. Try \`/search ${plain(topic, 100)}\`.`,
+    );
+    return;
+  }
+  // The best match comes first; the rest only mention the topic.
+  const wanted = topic.toLowerCase();
+  const own = terms.filter(({ term }) => term.toLowerCase().includes(wanted));
+  if (own.length === 0) stream.markdown("Related glossary entries:\n\n");
+  for (const entry of own.length > 0 ? own : terms) {
+    stream.markdown(
+      `### 📖 ${plain(entry.term)}\n\n${plain(entry.definition)}\n\n**Category:** ${plain(entry.category)}\n\n`,
+    );
+  }
+};
 
-  if (!data.success) {
+const handleResearch: Handler = async (topic, stream, token) => {
+  if (!topic) {
     stream.markdown(
-      `*${data.error || `Could not generate research for "${topic}".`}*\n`,
+      "⚠️ Please provide a topic, e.g. `/research Bitcoin` or `/research Solana`",
     );
-    stream.markdown(
-      "\n---\n*Source: [cryptocurrency.cv](https://cryptocurrency.cv)*",
-    );
-    return { metadata: { command: "research" } };
+    return;
   }
 
+  stream.markdown(`🔬 **Research Report: ${plain(topic, 100)}**\n\n`);
+  stream.progress(`Researching "${topic}"… (this may take a moment)`);
+
+  const data = await fetchAPI<ResearchResponse>(
+    "/api/ai/research",
+    { topic },
+    token,
+  );
   const report = data.report;
-
-  if (!report) {
+  if (!data.success || !report) {
     stream.markdown(
-      `*No report data returned for "${topic}". Try a different query.*\n`,
+      `*${plain(data.error ?? "No report could be written for this topic")}. Try a broader topic, such as Bitcoin, DeFi or ETF.*`,
     );
-    stream.markdown(
-      "\n---\n*Source: [cryptocurrency.cv](https://cryptocurrency.cv)*",
-    );
-    return { metadata: { command: "research" } };
+    return;
   }
 
-  // Sentiment badge
-  const badge = sentimentEmoji(report.sentiment);
+  const thesis = report.investmentThesis;
+  if (thesis) {
+    stream.markdown(
+      `**Verdict:** ${sentimentEmoji(thesis.verdict)} ${sentimentLabel(thesis.verdict)}\n\n`,
+    );
+  }
   stream.markdown(
-    `**Sentiment:** ${badge} ${sentimentLabel(report.sentiment)}\n\n`,
+    `### Executive Summary\n\n${plain(report.executiveSummary)}\n\n`,
   );
 
-  // Price data if available
-  if (report.priceData) {
-    const p = report.priceData;
-    const ch24 = p.change24h > 0 ? "📈" : p.change24h < 0 ? "📉" : "➡️";
+  const news = report.newsAnalysis;
+  if (news) {
+    const { bullish, bearish, neutral } = news.sentimentBreakdown;
     stream.markdown(
-      `**Price:** $${p.price.toLocaleString()} ${ch24} ${p.change24h?.toFixed(2)}% (24h)`,
+      `### News\n\n🟢 ${bullish}% bullish · 🔴 ${bearish}% bearish · ⚪ ${neutral}% neutral\n\n`,
     );
-    if (p.change7d !== undefined) {
-      stream.markdown(` · ${p.change7d?.toFixed(2)}% (7d)`);
-    }
-    stream.markdown("\n");
-    if (report.marketCap) {
+    if (news.keyThemes?.length) {
       stream.markdown(
-        `**Market Cap:** $${(report.marketCap / 1e9).toFixed(2)}B\n`,
+        `**Themes:** ${news.keyThemes.map((theme) => plain(theme)).join(", ")}\n\n`,
       );
     }
-    stream.markdown("\n");
-  }
-
-  // Summary
-  stream.markdown(`### Executive Summary\n\n${report.summary}\n\n`);
-
-  // Key findings
-  if (report.keyFindings && report.keyFindings.length > 0) {
-    stream.markdown("### Key Findings\n\n");
-    for (const finding of report.keyFindings) {
-      stream.markdown(`- ${finding}\n`);
-    }
-    stream.markdown("\n");
-  }
-
-  // Opportunities
-  if (report.opportunities && report.opportunities.length > 0) {
-    stream.markdown("### Opportunities\n\n");
-    for (const opp of report.opportunities) {
-      stream.markdown(`- 🟢 ${opp}\n`);
-    }
-    stream.markdown("\n");
-  }
-
-  // Risks
-  if (report.risks && report.risks.length > 0) {
-    stream.markdown("### Risks\n\n");
-    for (const risk of report.risks) {
-      stream.markdown(`- ⚠️ ${risk}\n`);
-    }
-    stream.markdown("\n");
-  }
-
-  // Outlook
-  if (report.outlook) {
-    stream.markdown(`### Outlook\n\n${report.outlook}\n\n`);
-  }
-
-  if (data.articlesAnalyzed) {
     stream.markdown(
-      `*Based on analysis of ${data.articlesAnalyzed} recent articles.*\n`,
+      `${bulletList(news.recentDevelopments?.map(({ event }) => event))}\n`,
     );
   }
 
+  for (const [title, side] of [
+    ["🟢 Bull Case", thesis?.bullCase],
+    ["🔴 Bear Case", thesis?.bearCase],
+  ] as const) {
+    if (!side) continue;
+    stream.markdown(
+      `### ${title}\n\n${plain(side.summary)}\n\n${bulletList(side.arguments)}\n`,
+    );
+  }
+
+  if (report.opportunities?.length) {
+    stream.markdown(
+      `### Opportunities\n\n${bulletList(
+        report.opportunities.map(({ opportunity, timeframe }) =>
+          timeframe ? `${opportunity} (${timeframe})` : opportunity,
+        ),
+      )}\n`,
+    );
+  }
+  if (report.risks?.length) {
+    stream.markdown(
+      `### Risks\n\n${bulletList(
+        report.risks.map(
+          ({ risk, severity, mitigation }) =>
+            `${risk} (${severity} severity)${mitigation ? `. ${mitigation}` : ""}`,
+        ),
+      )}\n`,
+    );
+  }
+  if (report.openQuestions?.length) {
+    stream.markdown(
+      `### Open Questions\n\n${bulletList(report.openQuestions)}\n`,
+    );
+  }
+  if (data.articlesAnalyzed) {
+    stream.markdown(`*Based on ${data.articlesAnalyzed} recent articles.*\n\n`);
+  }
   stream.markdown(
-    "\n---\n*Source: [cryptocurrency.cv](https://cryptocurrency.cv)*",
+    `*${plain(report.disclaimer ?? "For informational purposes only. Not financial advice.")}*`,
   );
-  return { metadata: { command: "research" } };
-}
+};
+
+const HANDLERS: Record<string, Handler> = {
+  breaking: handleBreaking,
+  news: handleNews,
+  price: handlePrice,
+  market: handleMarket,
+  sentiment: handleSentiment,
+  search: handleSearch,
+  gas: handleGas,
+  "fear-greed": handleFearGreed,
+  explain: handleExplain,
+  research: handleResearch,
+};
+
+const HELP = `👋 **Welcome to @crypto!**
+
+| Command | Description |
+|---------|-------------|
+| \`/breaking\` | News from the last two hours |
+| \`/news\` | Latest crypto news headlines |
+| \`/price <coin>\` | Current price (e.g. \`/price bitcoin\` or \`/price btc, eth\`) |
+| \`/market\` | Market overview with prices & Fear/Greed |
+| \`/sentiment <coin>\` | News sentiment (e.g. \`/sentiment BTC\`) |
+| \`/search <query>\` | Search news articles |
+| \`/gas\` | Ethereum gas prices |
+| \`/fear-greed\` | Fear & Greed Index |
+| \`/explain <topic>\` | Why is a topic trending? |
+| \`/research <topic>\` | Research report on a topic |
+
+Or just type a question to search the news for it.
+`;
 
 // ---------------------------------------------------------------------------
 // Chat participant
 // ---------------------------------------------------------------------------
 
 const chatHandler: vscode.ChatRequestHandler = async (
-  request: vscode.ChatRequest,
-  _context: vscode.ChatContext,
-  stream: vscode.ChatResponseStream,
-  token: vscode.CancellationToken,
+  request,
+  _context,
+  stream,
+  token,
 ): Promise<vscode.ChatResult> => {
-  const command = request.command;
   const query = request.prompt.trim();
+  // Plain text without a command is treated as a news search.
+  const command = request.command ?? (query ? "search" : "help");
+  const handler = HANDLERS[command];
 
+  if (!handler) {
+    stream.markdown(HELP);
+    return { metadata: { command: "help" } };
+  }
   try {
-    switch (command) {
-      case "breaking":
-        return await handleBreaking(stream, token);
-      case "news":
-        return await handleNews(stream, token);
-      case "price":
-        return await handlePrice(query, stream, token);
-      case "market":
-        return await handleMarket(stream, token);
-      case "sentiment":
-        return await handleSentiment(query, stream, token);
-      case "search":
-        return await handleSearch(query, stream, token);
-      case "gas":
-        return await handleGas(stream, token);
-      case "fear-greed":
-        return await handleFearGreed(stream, token);
-      case "explain":
-        return await handleExplain(query, stream, token);
-      case "research":
-        return await handleResearch(query, stream, token);
-      default:
-        // No command — treat prompt as a search if text is present
-        if (query) {
-          return await handleSearch(query, stream, token);
-        }
-        // Show help
-        stream.markdown("👋 **Welcome to @crypto!**\n\n");
-        stream.markdown("Available commands:\n\n");
-        stream.markdown("| Command | Description |\n");
-        stream.markdown("|---------|-------------|\n");
-        stream.markdown("| `/breaking` | Latest breaking crypto news |\n");
-        stream.markdown("| `/news` | Latest crypto news headlines |\n");
-        stream.markdown(
-          "| `/price <coin>` | Current price (e.g. `/price bitcoin`) |\n",
-        );
-        stream.markdown(
-          "| `/market` | Market overview with prices & Fear/Greed |\n",
-        );
-        stream.markdown(
-          "| `/sentiment <coin>` | AI sentiment analysis (e.g. `/sentiment BTC`) |\n",
-        );
-        stream.markdown("| `/search <query>` | Search news articles |\n");
-        stream.markdown("| `/gas` | Ethereum gas prices |\n");
-        stream.markdown("| `/fear-greed` | Fear & Greed Index |\n");
-        stream.markdown("| `/explain <topic>` | Why is a topic trending? |\n");
-        stream.markdown("| `/research <topic>` | Deep AI research report |\n");
-        stream.markdown(
-          "\nOr just type a question and I'll search for relevant news.\n",
-        );
-        return { metadata: { command: "help" } };
-    }
-  } catch (error: any) {
+    await handler(query, stream, token);
+    stream.markdown(SOURCE_FOOTER);
+    return { metadata: { command } };
+  } catch (error) {
+    if (token.isCancellationRequested) return { metadata: { command } };
     const message =
-      error.name === "AbortError"
-        ? "Request was cancelled."
-        : error.message || "An unknown error occurred.";
-    stream.markdown(`\n\n❌ **Error:** ${message}\n\nPlease try again later.`);
-    return { metadata: { command: command ?? "unknown", error: true } };
+      error instanceof ApiError
+        ? error.message
+        : `Could not reach the API: ${error instanceof Error ? error.message : String(error)}`;
+    // VS Code shows errorDetails below whatever was already streamed.
+    return { errorDetails: { message }, metadata: { command } };
   }
 };
+
+// ---------------------------------------------------------------------------
+// Dashboard
+// ---------------------------------------------------------------------------
+
+function escapeHtml(text: string): string {
+  return text.replace(
+    /[&<>"']/g,
+    (c) =>
+      ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[
+        c
+      ]!,
+  );
+}
+
+function dashboardHtml(body: string): string {
+  return `<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'">
+  <style>
+    body { font-family: var(--vscode-font-family); color: var(--vscode-foreground); padding: 20px; }
+    section { background: var(--vscode-editorWidget-background); border-radius: 8px; padding: 4px 16px 12px; margin: 12px 0; }
+    td { padding: 2px 16px 2px 0; }
+    a { color: var(--vscode-textLink-foreground); }
+  </style>
+</head>
+<body>
+  <h1>Crypto Dashboard</h1>
+  ${body}
+  <p>Use <code>@crypto</code> in Copilot Chat for more, or run <strong>Crypto: Refresh Crypto Data</strong> to reload this page.</p>
+</body>
+</html>`;
+}
+
+async function loadDashboard(): Promise<string> {
+  const section = async (title: string, load: () => Promise<string>) => {
+    const content = await load().catch(
+      (error: Error) => `<p>${escapeHtml(error.message)}</p>`,
+    );
+    return `<section><h2>${title}</h2>${content}</section>`;
+  };
+  const sections = await Promise.all([
+    section("Fear &amp; Greed Index", async () => {
+      const { current } = await fetchAPI<FearGreedResponse>("/api/fear-greed");
+      return `<p><strong>${current.value}</strong> ${escapeHtml(current.valueClassification)}</p>`;
+    }),
+    section("Top coins", async () => {
+      const { coins } = await fetchAPI<TopCoinsResponse>("/api/market/coins", {
+        type: "top",
+        limit: 10,
+      });
+      const rows = coins.map(
+        (coin) =>
+          `<tr><td>${escapeHtml(coin.name)}</td><td>${formatUsd(coin.current_price)}</td><td>${formatChange(coin.price_change_percentage_24h)}</td></tr>`,
+      );
+      return `<table>${rows.join("")}</table>`;
+    }),
+    section("Latest news", async () => {
+      const { articles } = await fetchAPI<NewsResponse>("/api/news", {
+        limit: getSettings().limit,
+      });
+      const items = articles.map(
+        (a) =>
+          `<li><a href="${escapeHtml(a.link)}">${escapeHtml(a.title)}</a> (${escapeHtml(a.source)}, ${escapeHtml(timeAgo(a))})</li>`,
+      );
+      return `<ul>${items.join("")}</ul>`;
+    }),
+  ]);
+  return dashboardHtml(sections.join("\n"));
+}
 
 // ---------------------------------------------------------------------------
 // Extension lifecycle
 // ---------------------------------------------------------------------------
 
 export function activate(context: vscode.ExtensionContext) {
-  // Register @crypto chat participant
   const participant = vscode.chat.createChatParticipant(
     "crypto-news.crypto",
     chatHandler,
@@ -985,68 +1081,30 @@ export function activate(context: vscode.ExtensionContext) {
     "media",
     "icon.png",
   );
-  context.subscriptions.push(participant);
 
-  // Refresh command
-  context.subscriptions.push(
-    vscode.commands.registerCommand("crypto.refresh", async () => {
-      vscode.window.showInformationMessage("Crypto data refreshed!");
-    }),
-  );
-
-  // Dashboard command
-  context.subscriptions.push(
-    vscode.commands.registerCommand("crypto.openDashboard", async () => {
-      const panel = vscode.window.createWebviewPanel(
+  let panel: vscode.WebviewPanel | undefined;
+  /** Opens the dashboard, or reloads it when it is already open. */
+  const showDashboard = async () => {
+    if (!panel) {
+      panel = vscode.window.createWebviewPanel(
         "cryptoDashboard",
         "Crypto Dashboard",
         vscode.ViewColumn.One,
-        { enableScripts: true },
       );
-      panel.webview.html = getDashboardHTML();
-    }),
+      panel.onDidDispose(() => (panel = undefined));
+      panel.webview.html = dashboardHtml("<p>Loading…</p>");
+    } else {
+      panel.reveal();
+    }
+    const html = await loadDashboard();
+    if (panel) panel.webview.html = html;
+  };
+
+  context.subscriptions.push(
+    participant,
+    vscode.commands.registerCommand("crypto.openDashboard", showDashboard),
+    vscode.commands.registerCommand("crypto.refresh", showDashboard),
   );
-
-  console.log("Crypto News Copilot extension activated!");
-}
-
-function getDashboardHTML(): string {
-  return `<!DOCTYPE html>
-<html>
-<head>
-  <style>
-    body { font-family: system-ui; padding: 20px; background: #1e1e1e; color: #fff; }
-    h1 { color: #ffffff; }
-    .card { background: #2d2d2d; border-radius: 8px; padding: 16px; margin: 12px 0; }
-    .bullish { color: #00ff88; }
-    .bearish { color: #ff4444; }
-    a { color: #58a6ff; }
-    code { background: #3d3d3d; padding: 2px 6px; border-radius: 4px; }
-  </style>
-</head>
-<body>
-  <h1>📰 Crypto Dashboard</h1>
-  <div class="card">
-    <p>Use <code>@crypto</code> in Copilot Chat to get started!</p>
-    <p>Available commands:</p>
-    <ul>
-      <li><code>/breaking</code> — Breaking crypto news</li>
-      <li><code>/news</code> — Latest crypto news</li>
-      <li><code>/price &lt;coin&gt;</code> — Current price for a coin</li>
-      <li><code>/market</code> — Market overview with prices &amp; Fear/Greed</li>
-      <li><code>/sentiment &lt;coin&gt;</code> — AI sentiment analysis for a coin</li>
-      <li><code>/search &lt;query&gt;</code> — Search news articles</li>
-      <li><code>/gas</code> — Ethereum gas prices</li>
-      <li><code>/fear-greed</code> — Fear &amp; Greed Index</li>
-      <li><code>/explain &lt;topic&gt;</code> — Why is a topic trending?</li>
-      <li><code>/research &lt;topic&gt;</code> — Deep AI research report</li>
-    </ul>
-  </div>
-  <div class="card">
-    <p>Powered by <a href="https://cryptocurrency.cv">Free Crypto News API</a></p>
-  </div>
-</body>
-</html>`;
 }
 
 export function deactivate() {}

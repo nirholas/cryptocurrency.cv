@@ -1,243 +1,124 @@
 openapi: 3.1.0
 info:
   title: Free Crypto News API
+  version: 3.0.0
   description: |
-    🆓 100% FREE crypto news & market data API. No API keys required!
-    Aggregates real-time news from 130+ crypto sources, live prices, on-chain data,
-    DeFi yields, whale alerts, sentiment analysis, and more.
-    https://cryptocurrency.cv
-  version: 2.0.0
+    Crypto news from 300+ sources, prices, sentiment, DeFi, derivatives and reference data.
+
+    Works without an API key within limits per IP address: 120 requests per hour for news, prices, coins, sources, trending topics and the Fear & Greed Index, and 20 per hour for the rest. Some endpoints may answer 402 without a key. An API key in the X-API-Key header raises the limits.
   contact:
     name: GitHub
     url: https://github.com/nirholas/cryptocurrency.cv
-
 servers:
   - url: https://cryptocurrency.cv
-
+security:
+  - {}
+  - ApiKeyAuth: []
 paths:
   /api/news:
     get:
       operationId: getLatestNews
-      summary: Get latest crypto news
-      description: Fetch the latest news from 130+ crypto news sources. Supports search, category filtering, and pagination.
+      summary: Get the latest crypto news
+      description: 'Newest articles from 300+ crypto news sources, with category, source, quality and date filters. Has no keyword filter: use searchNews for keywords. Without an API key an answer holds up to 3 articles.'
       parameters:
         - name: limit
           in: query
-          description: Maximum number of articles to return (1-50)
-          schema:
-            type: integer
-            default: 10
-            minimum: 1
-            maximum: 50
-        - name: search
-          in: query
-          description: Search keywords to filter articles by title/description
-          schema:
-            type: string
+          description: Number of articles, 1 to 100. Capped at 3 without an API key.
+          schema: {type: integer, minimum: 1, maximum: 100, default: 10}
         - name: category
           in: query
-          description: Filter by news category
-          schema:
-            type: string
-            enum: [general, bitcoin, ethereum, defi, nft, regulation, altcoins]
+          description: Only articles from sources of this category. For regulation news use getRegulatoryNews.
+          schema: {type: string, enum: [general, bitcoin, ethereum, solana, defi, nft, altl1, layer2, stablecoin, etf, institutional, tradfi, macro, geopolitical, security, research, derivatives, trading, onchain, mining, gaming, quant, developer, journalism, asia, mainstream]}
         - name: source
           in: query
-          description: Filter by specific source
-          schema:
-            type: string
-            enum: [coindesk, theblock, decrypt, cointelegraph, bitcoinmagazine, blockworks, defiant]
+          description: Only this source, by key, for example "coindesk", "theblock", "decrypt" or "cointelegraph". getNewsSources lists the keys.
+          schema: {type: string}
         - name: quality
           in: query
-          description: Quality filter for source tiers
-          schema:
-            type: string
-            enum: [premium, high, all]
-            default: all
+          description: Minimum source tier.
+          schema: {type: string, enum: [all, high, premium]}
+        - name: contentType
+          in: query
+          description: Only this kind of article.
+          schema: {type: string, enum: [news, opinion, analysis, press-release]}
+        - name: from
+          in: query
+          description: Only articles published at or after this ISO 8601 date.
+          schema: {type: string}
+        - name: to
+          in: query
+          description: Only articles published at or before this ISO 8601 date.
+          schema: {type: string}
+        - name: page
+          in: query
+          description: Page of results, starting at 1.
+          schema: {type: integer, minimum: 1, default: 1}
       responses:
         '200':
-          description: Successfully retrieved news
+          description: Latest articles
           content:
             application/json:
-              schema:
-                $ref: '#/components/schemas/NewsResponse'
-
-  /api/prices:
+              schema: {$ref: '#/components/schemas/NewsResponse'}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '402': {$ref: '#/components/responses/PaymentRequired'}
+        '429': {$ref: '#/components/responses/RateLimited'}
+  /api/search:
     get:
-      operationId: getCryptoPrices
-      summary: Get live cryptocurrency prices
-      description: Get real-time prices, market cap, volume, and 24h changes for cryptocurrencies. Supports 100+ coins via CoinGecko IDs.
+      operationId: searchNews
+      summary: Search recent news
+      description: Search recent articles by keyword or phrase. When no article contains the whole phrase, articles that match part of it are returned and "match" is "relaxed".
       parameters:
-        - name: coin
+        - name: q
           in: query
-          description: Comma-separated coin IDs (e.g., "bitcoin,ethereum,solana"). Uses CoinGecko identifiers.
-          schema:
-            type: string
-            default: bitcoin,ethereum,solana
-        - name: vs_currency
+          required: true
+          description: Search text, for example "ethereum etf".
+          schema: {type: string, minLength: 1, maxLength: 500}
+        - name: limit
           in: query
-          description: Quote currency for prices
-          schema:
-            type: string
-            default: usd
-            enum: [usd, eur, gbp, jpy, btc, eth]
+          description: Number of articles, 1 to 100.
+          schema: {type: integer, minimum: 1, maximum: 100, default: 10}
       responses:
         '200':
-          description: Live price data
+          description: Matching articles
           content:
             application/json:
-              schema:
-                type: object
-                properties:
-                  prices:
-                    type: array
-                    items:
-                      $ref: '#/components/schemas/CoinPrice'
-                  fetchedAt:
-                    type: string
-                    format: date-time
-
-  /api/market:
+              schema: {$ref: '#/components/schemas/NewsResponse'}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '402': {$ref: '#/components/responses/PaymentRequired'}
+        '429': {$ref: '#/components/responses/RateLimited'}
+  /api/breaking:
     get:
-      operationId: getMarketOverview
-      summary: Get market overview
-      description: Get a comprehensive overview of the crypto market including total market cap, BTC dominance, top gainers/losers, and trading volume.
+      operationId: getBreakingNews
+      summary: Get breaking news
+      description: Articles published in the last two hours. The list is empty when nothing is recent enough.
       parameters:
         - name: limit
           in: query
-          description: Number of top coins to include (1-100)
-          schema:
-            type: integer
-            default: 20
+          description: Number of articles, 1 to 50.
+          schema: {type: integer, minimum: 1, maximum: 50, default: 10}
       responses:
         '200':
-          description: Market overview data
+          description: Breaking articles
           content:
             application/json:
-              schema:
-                type: object
-                properties:
-                  totalMarketCap:
-                    type: number
-                    description: Total crypto market capitalization in USD
-                  btcDominance:
-                    type: number
-                    description: Bitcoin dominance percentage
-                  totalVolume24h:
-                    type: number
-                    description: Total 24-hour trading volume in USD
-                  marketCapChange24h:
-                    type: number
-                    description: 24h market cap change percentage
-                  topCoins:
-                    type: array
-                    items:
-                      $ref: '#/components/schemas/CoinPrice'
-                  topGainers:
-                    type: array
-                    items:
-                      $ref: '#/components/schemas/CoinPrice'
-                  topLosers:
-                    type: array
-                    items:
-                      $ref: '#/components/schemas/CoinPrice'
-
-  /api/fear-greed:
-    get:
-      operationId: getFearGreedIndex
-      summary: Get Crypto Fear & Greed Index
-      description: Returns the current Crypto Fear & Greed Index. 0 = Extreme Fear, 100 = Extreme Greed. Includes historical data.
-      parameters:
-        - name: days
-          in: query
-          description: Number of days of history to include (1-30)
-          schema:
-            type: integer
-            default: 7
-      responses:
-        '200':
-          description: Fear & Greed Index
-          content:
-            application/json:
-              schema:
-                type: object
-                properties:
-                  current:
-                    type: object
-                    properties:
-                      value:
-                        type: integer
-                        minimum: 0
-                        maximum: 100
-                      classification:
-                        type: string
-                        enum: [Extreme Fear, Fear, Neutral, Greed, Extreme Greed]
-                      timestamp:
-                        type: string
-                        format: date-time
-                  history:
-                    type: array
-                    items:
-                      type: object
-                      properties:
-                        value:
-                          type: integer
-                        classification:
-                          type: string
-                        timestamp:
-                          type: string
-                          format: date-time
-
-  /api/gas:
-    get:
-      operationId: getGasPrices
-      summary: Get Ethereum gas prices
-      description: Get current Ethereum gas prices in Gwei for slow, standard, fast, and instant transaction speeds.
-      responses:
-        '200':
-          description: Current gas prices
-          content:
-            application/json:
-              schema:
-                type: object
-                properties:
-                  slow:
-                    type: number
-                    description: Slow gas price in Gwei
-                  standard:
-                    type: number
-                    description: Standard gas price in Gwei
-                  fast:
-                    type: number
-                    description: Fast gas price in Gwei
-                  instant:
-                    type: number
-                    description: Instant gas price in Gwei
-                  baseFee:
-                    type: number
-                    description: Current base fee in Gwei
-                  updatedAt:
-                    type: string
-                    format: date-time
-
+              schema: {$ref: '#/components/schemas/NewsResponse'}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '402': {$ref: '#/components/responses/PaymentRequired'}
+        '429': {$ref: '#/components/responses/RateLimited'}
   /api/trending:
     get:
       operationId: getTrendingTopics
       summary: Get trending topics
-      description: Most-mentioned keywords across all crypto news with sentiment analysis and mention counts.
+      description: Most mentioned topics in recent crypto news, with mention counts, sentiment and recent headlines.
       parameters:
         - name: limit
           in: query
-          description: Maximum topics to return (1-50)
-          schema:
-            type: integer
-            default: 20
-        - name: period
+          description: Number of topics, 1 to 20.
+          schema: {type: integer, minimum: 1, maximum: 20, default: 10}
+        - name: hours
           in: query
-          description: Time window for trend calculation
-          schema:
-            type: string
-            enum: [1h, 6h, 24h, 7d]
-            default: 24h
+          description: Time window in hours, 1 to 72.
+          schema: {type: integer, minimum: 1, maximum: 72, default: 24}
       responses:
         '200':
           description: Trending topics
@@ -251,708 +132,486 @@ paths:
                     items:
                       type: object
                       properties:
-                        topic:
-                          type: string
-                        count:
-                          type: integer
-                        change:
-                          type: string
-                        sentiment:
-                          type: string
-                          enum: [bullish, bearish, neutral]
-                  timeWindow:
-                    type: string
-                  articlesAnalyzed:
-                    type: integer
-
-  /api/defi:
-    get:
-      operationId: getDefiData
-      summary: Get DeFi data and news
-      description: Get DeFi ecosystem data including TVL, top protocols, and DeFi-specific news about yield farming, DEXs, and lending.
-      parameters:
-        - name: limit
-          in: query
-          description: Maximum results (1-50)
-          schema:
-            type: integer
-            default: 10
-      responses:
-        '200':
-          description: DeFi data
-          content:
-            application/json:
-              schema:
-                type: object
-                properties:
-                  totalTvl:
-                    type: number
-                    description: Total value locked in DeFi (USD)
-                  protocols:
-                    type: array
-                    items:
-                      type: object
-                      properties:
-                        name:
-                          type: string
-                        tvl:
-                          type: number
-                        change24h:
-                          type: number
-                        chain:
-                          type: string
-                  articles:
-                    type: array
-                    items:
-                      $ref: '#/components/schemas/NewsArticle'
-
-  /api/yields:
-    get:
-      operationId: getDefiYields
-      summary: Get DeFi yield opportunities
-      description: Get top DeFi yield farming and staking opportunities across protocols with APY, TVL, and risk assessment.
-      parameters:
-        - name: limit
-          in: query
-          description: Maximum results (1-50)
-          schema:
-            type: integer
-            default: 10
-        - name: chain
-          in: query
-          description: Filter by blockchain
-          schema:
-            type: string
-            enum: [ethereum, bsc, polygon, arbitrum, solana, avalanche, optimism, base]
-        - name: min_tvl
-          in: query
-          description: Minimum TVL in USD
-          schema:
-            type: number
-            default: 1000000
-      responses:
-        '200':
-          description: DeFi yield opportunities
-          content:
-            application/json:
-              schema:
-                type: object
-                properties:
-                  pools:
-                    type: array
-                    items:
-                      type: object
-                      properties:
-                        protocol:
-                          type: string
-                        pool:
-                          type: string
-                        chain:
-                          type: string
-                        apy:
-                          type: number
-                        tvlUsd:
-                          type: number
-                        risk:
-                          type: string
-                          enum: [low, medium, high]
-
-  /api/whale-alerts:
-    get:
-      operationId: getWhaleAlerts
-      summary: Get whale transaction alerts
-      description: Get large cryptocurrency transactions (whale movements). Shows big transfers between wallets and exchanges.
-      parameters:
-        - name: limit
-          in: query
-          description: Maximum alerts (1-50)
-          schema:
-            type: integer
-            default: 10
-        - name: min_usd
-          in: query
-          description: Minimum transaction value in USD
-          schema:
-            type: number
-            default: 1000000
-        - name: coin
-          in: query
-          description: Filter by coin (btc, eth, usdt, etc.)
-          schema:
-            type: string
-      responses:
-        '200':
-          description: Whale alerts
-          content:
-            application/json:
-              schema:
-                type: object
-                properties:
-                  alerts:
-                    type: array
-                    items:
-                      type: object
-                      properties:
-                        coin:
-                          type: string
-                        amount:
-                          type: number
-                        amount_usd:
-                          type: number
-                        from:
-                          type: string
-                        to:
-                          type: string
-                        from_owner_type:
-                          type: string
-                        to_owner_type:
-                          type: string
-                        timestamp:
-                          type: string
-                          format: date-time
-
-  /api/sentiment:
-    get:
-      operationId: getMarketSentiment
-      summary: Get market sentiment analysis
-      description: AI-powered sentiment analysis from news and social media. Filter by asset symbol for coin-specific sentiment.
-      parameters:
-        - name: asset
-          in: query
-          description: Crypto asset symbol (BTC, ETH, SOL, etc.). Omit for overall market sentiment.
-          schema:
-            type: string
-        - name: period
-          in: query
-          description: Time period for analysis
-          schema:
-            type: string
-            enum: [1h, 24h, 7d, 30d]
-            default: 24h
-      responses:
-        '200':
-          description: Sentiment analysis
-          content:
-            application/json:
-              schema:
-                type: object
-                properties:
-                  overall:
-                    type: string
-                    enum: [bullish, bearish, neutral]
-                  score:
-                    type: number
-                    description: Sentiment score from -1 (extreme fear) to 1 (extreme greed)
-                  confidence:
-                    type: number
-                    description: Confidence level 0-1
-                  breakdown:
-                    type: object
-                    properties:
-                      bullish:
-                        type: integer
-                      neutral:
-                        type: integer
-                      bearish:
-                        type: integer
-                  factors:
-                    type: array
-                    items:
-                      type: object
-                      properties:
-                        factor:
-                          type: string
-                        impact:
-                          type: string
-                          enum: [positive, negative, neutral]
-                        description:
-                          type: string
-
-  /api/predictions:
-    get:
-      operationId: getPricePredictions
-      summary: Get price predictions
-      description: Get AI-generated price predictions and analyst forecasts for major cryptocurrencies.
-      parameters:
-        - name: coin
-          in: query
-          description: Coin symbol (btc, eth, sol, etc.)
-          schema:
-            type: string
-            default: btc
-        - name: timeframe
-          in: query
-          description: Prediction timeframe
-          schema:
-            type: string
-            enum: [24h, 7d, 30d, 90d]
-            default: 7d
-      responses:
-        '200':
-          description: Price predictions
-          content:
-            application/json:
-              schema:
-                type: object
-                properties:
-                  coin:
-                    type: string
-                  currentPrice:
-                    type: number
-                  predictions:
-                    type: array
-                    items:
-                      type: object
-                      properties:
-                        timeframe:
-                          type: string
-                        predictedPrice:
-                          type: number
-                        confidence:
-                          type: number
-                        direction:
-                          type: string
-                          enum: [bullish, bearish, neutral]
-                  analystConsensus:
-                    type: string
-
-  /api/stablecoins:
-    get:
-      operationId: getStablecoinData
-      summary: Get stablecoin market data
-      description: Get stablecoin market caps, volumes, peg status, and market share data for USDT, USDC, DAI, and others.
-      parameters:
-        - name: limit
-          in: query
-          description: Maximum stablecoins to return (1-20)
-          schema:
-            type: integer
-            default: 10
-      responses:
-        '200':
-          description: Stablecoin data
-          content:
-            application/json:
-              schema:
-                type: object
-                properties:
-                  totalMarketCap:
-                    type: number
-                  stablecoins:
-                    type: array
-                    items:
-                      type: object
-                      properties:
-                        name:
-                          type: string
-                        symbol:
-                          type: string
-                        price:
-                          type: number
-                        marketCap:
-                          type: number
-                        volume24h:
-                          type: number
-                        pegDeviation:
-                          type: number
-                          description: Deviation from $1 peg in percentage
-
-  /api/l2:
-    get:
-      operationId: getL2Data
-      summary: Get Layer 2 network data
-      description: Get Layer 2 scaling solution data including TVL, transaction counts, and fees for Arbitrum, Optimism, Base, zkSync, and more.
-      parameters:
-        - name: limit
-          in: query
-          description: Maximum L2 networks to return (1-20)
-          schema:
-            type: integer
-            default: 10
-      responses:
-        '200':
-          description: Layer 2 data
-          content:
-            application/json:
-              schema:
-                type: object
-                properties:
-                  totalTvl:
-                    type: number
-                  networks:
-                    type: array
-                    items:
-                      type: object
-                      properties:
-                        name:
-                          type: string
-                        tvl:
-                          type: number
-                        transactions24h:
-                          type: integer
-                        avgFee:
-                          type: number
-                        change7d:
-                          type: number
-
-  /api/liquidations:
-    get:
-      operationId: getLiquidations
-      summary: Get exchange liquidation data
-      description: Get recent liquidation data from crypto exchanges. Shows forced position closures for longs and shorts.
-      parameters:
-        - name: hours
-          in: query
-          description: Time window in hours (1-24)
-          schema:
-            type: integer
-            default: 24
-      responses:
-        '200':
-          description: Liquidation data
-          content:
-            application/json:
-              schema:
-                type: object
-                properties:
-                  stats:
-                    type: object
-                    properties:
-                      total:
-                        type: number
-                        description: Total liquidated value in USD
-                      longs:
-                        type: number
-                        description: Long position liquidations in USD
-                      shorts:
-                        type: number
-                        description: Short position liquidations in USD
-                      count:
-                        type: integer
-                        description: Total number of liquidation events
-                  topLiquidations:
-                    type: array
-                    items:
-                      type: object
-                      properties:
-                        exchange:
-                          type: string
-                        symbol:
-                          type: string
-                        side:
-                          type: string
-                          enum: [long, short]
-                        amount:
-                          type: number
-                        price:
-                          type: number
-
-  /api/funding-rates:
-    get:
-      operationId: getFundingRates
-      summary: Get perpetual futures funding rates
-      description: Get funding rates for perpetual futures contracts across exchanges. Positive rates mean longs pay shorts (bullish positioning).
-      parameters:
-        - name: symbol
-          in: query
-          description: Trading pair symbol (e.g., BTCUSDT, ETHUSDT)
-          schema:
-            type: string
-            default: BTCUSDT
-      responses:
-        '200':
-          description: Funding rate data
-          content:
-            application/json:
-              schema:
-                type: object
-                properties:
-                  rates:
-                    type: array
-                    items:
-                      type: object
-                      properties:
-                        exchange:
-                          type: string
-                        symbol:
-                          type: string
-                        rate:
-                          type: number
-                          description: Funding rate as decimal (e.g., 0.0001 = 0.01%)
-                        nextFundingTime:
-                          type: string
-                          format: date-time
-
-  /api/nft:
-    get:
-      operationId: getNftData
-      summary: Get NFT market data and news
-      description: Get NFT collections, floor prices, volume, and NFT-specific news about drops, marketplaces, and digital art.
-      parameters:
-        - name: limit
-          in: query
-          description: Maximum results (1-30)
-          schema:
-            type: integer
-            default: 10
-      responses:
-        '200':
-          description: NFT data
-          content:
-            application/json:
-              schema:
-                type: object
-                properties:
-                  collections:
-                    type: array
-                    items:
-                      type: object
-                      properties:
-                        name:
-                          type: string
-                        floorPrice:
-                          type: number
-                        volume24h:
-                          type: number
-                        change24h:
-                          type: number
-                  articles:
-                    type: array
-                    items:
-                      $ref: '#/components/schemas/NewsArticle'
-
-  /api/airdrops:
-    get:
-      operationId: getAirdrops
-      summary: Get upcoming and active airdrops
-      description: Get information about upcoming, active, and recently completed crypto airdrops with eligibility criteria and estimated value.
-      parameters:
-        - name: status
-          in: query
-          description: Filter by airdrop status
-          schema:
-            type: string
-            enum: [upcoming, active, ended]
-            default: upcoming
-        - name: limit
-          in: query
-          description: Maximum results (1-30)
-          schema:
-            type: integer
-            default: 10
-      responses:
-        '200':
-          description: Airdrop listings
-          content:
-            application/json:
-              schema:
-                type: object
-                properties:
-                  airdrops:
-                    type: array
-                    items:
-                      type: object
-                      properties:
-                        name:
-                          type: string
-                        project:
-                          type: string
-                        status:
-                          type: string
-                          enum: [upcoming, active, ended]
-                        estimatedValue:
-                          type: string
-                        eligibility:
-                          type: string
-                        deadline:
-                          type: string
-                          format: date-time
-                        chain:
-                          type: string
-                        url:
-                          type: string
-                          format: uri
-
-  /api/events:
-    get:
-      operationId: getEventsCalendar
-      summary: Get crypto events calendar
-      description: Get upcoming crypto events including conferences, hard forks, token unlocks, mainnet launches, and more.
-      parameters:
-        - name: days
-          in: query
-          description: Days to look ahead (1-90)
-          schema:
-            type: integer
-            default: 30
-        - name: category
-          in: query
-          description: Event category filter
-          schema:
-            type: string
-            enum: [conference, hardfork, unlock, launch, all]
-            default: all
-      responses:
-        '200':
-          description: Events calendar
-          content:
-            application/json:
-              schema:
-                type: object
-                properties:
-                  events:
-                    type: array
-                    items:
-                      type: object
-                      properties:
-                        title:
-                          type: string
-                        date:
-                          type: string
-                          format: date
-                        category:
-                          type: string
-                        description:
-                          type: string
-                        url:
-                          type: string
-                          format: uri
-                        impact:
-                          type: string
-                          enum: [high, medium, low]
-
+                        topic: {type: string}
+                        count: {type: integer, description: Articles that mention the topic}
+                        sentiment: {type: string, enum: [bullish, bearish, neutral]}
+                        recentHeadlines:
+                          type: array
+                          items: {type: string}
+                        change: {type: number, description: Percent change in mentions within the window}
+                  timeWindow: {type: string, description: For example "24h"}
+                  articlesAnalyzed: {type: integer}
+                  fetchedAt: {type: string}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '402': {$ref: '#/components/responses/PaymentRequired'}
+        '429': {$ref: '#/components/responses/RateLimited'}
   /api/regulatory:
     get:
       operationId: getRegulatoryNews
-      summary: Get regulatory and legal news
-      description: Get crypto regulatory news covering SEC, CFTC, global regulations, lawsuits, and compliance updates.
+      summary: Get regulatory news
+      description: 'Regulatory events detected in recent crypto news, highest impact first: enforcement, rules, guidance, licensing and settlements, with jurisdiction and agency.'
       parameters:
+        - name: jurisdiction
+          in: query
+          description: Only this jurisdiction.
+          schema: {type: string, enum: [us, eu, uk, cn, jp, sg, ae, kr, au, br, ch, hk, ca, in, global]}
+        - name: agency
+          in: query
+          description: Only this agency, for example "sec", "cftc", "esma" or "fca".
+          schema: {type: string}
+        - name: impact
+          in: query
+          description: Only this impact level.
+          schema: {type: string, enum: [critical, high, medium, low, informational]}
+        - name: days
+          in: query
+          description: How many days back to look, 1 to 30.
+          schema: {type: integer, minimum: 1, maximum: 30, default: 7}
         - name: limit
           in: query
-          description: Maximum articles (1-30)
-          schema:
-            type: integer
-            default: 10
-        - name: region
-          in: query
-          description: Filter by geographic region
-          schema:
-            type: string
-            enum: [us, eu, asia, global]
+          description: Number of events, 1 to 100.
+          schema: {type: integer, minimum: 1, maximum: 100, default: 50}
       responses:
         '200':
-          description: Regulatory news
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/NewsResponse'
-
-  /api/macro:
-    get:
-      operationId: getMacroData
-      summary: Get macroeconomic data
-      description: Get macroeconomic indicators relevant to crypto markets including interest rates, CPI, dollar index, and correlation with traditional markets.
-      parameters:
-        - name: indicators
-          in: query
-          description: Comma-separated indicators (e.g., "dxy,cpi,fed_rate,sp500")
-          schema:
-            type: string
-      responses:
-        '200':
-          description: Macroeconomic data
+          description: Regulatory events
           content:
             application/json:
               schema:
                 type: object
                 properties:
-                  indicators:
-                    type: array
-                    items:
-                      type: object
-                      properties:
-                        name:
-                          type: string
-                        value:
-                          type: number
-                        change:
-                          type: number
-                        description:
-                          type: string
-                        updatedAt:
-                          type: string
-                          format: date-time
-                  cryptoCorrelation:
+                  success: {type: boolean}
+                  data:
                     type: object
                     properties:
-                      btcSp500:
-                        type: number
-                      btcDxy:
-                        type: number
-                      btcGold:
-                        type: number
-
-  /api/arbitrage:
+                      events:
+                        type: array
+                        items:
+                          type: object
+                          properties:
+                            id: {type: string}
+                            title: {type: string}
+                            description: {type: string}
+                            jurisdiction: {type: string}
+                            agency: {type: string}
+                            actionType: {type: string}
+                            impactLevel: {type: string}
+                            affectedSectors:
+                              type: array
+                              items: {type: string}
+                            affectedAssets:
+                              type: array
+                              items: {type: string}
+                            publishedAt: {type: string}
+                            sourceUrl: {type: string}
+                            sentiment: {type: string}
+                      pagination:
+                        type: object
+                        properties:
+                          total: {type: integer}
+                          limit: {type: integer}
+                          offset: {type: integer}
+                          hasMore: {type: boolean}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '402': {$ref: '#/components/responses/PaymentRequired'}
+        '429': {$ref: '#/components/responses/RateLimited'}
+  /api/sources:
     get:
-      operationId: getArbitrageOpportunities
-      summary: Get cross-exchange arbitrage opportunities
-      description: Get price differences between exchanges for the same trading pair. Shows potential arbitrage spreads.
+      operationId: getNewsSources
+      summary: List news sources
+      description: The crypto news sources behind the news endpoints, with their keys, categories and current status.
       parameters:
-        - name: symbol
+        - name: search
           in: query
-          description: Trading pair (e.g., BTC, ETH)
-          schema:
-            type: string
-            default: BTC
+          description: Only sources whose key, name, category or URL contains this text.
+          schema: {type: string}
+        - name: category
+          in: query
+          description: Only sources of this category.
+          schema: {type: string, enum: [general, bitcoin, ethereum, solana, defi, nft, altl1, layer2, stablecoin, etf, institutional, tradfi, macro, geopolitical, security, research, derivatives, trading, onchain, mining, gaming, quant, developer, journalism, asia, mainstream]}
+        - name: status
+          in: query
+          description: Only sources in this state.
+          schema: {type: string, enum: [active, unavailable, unknown, quarantined, disabled]}
         - name: limit
           in: query
-          description: Maximum opportunities (1-50)
-          schema:
-            type: integer
-            default: 10
+          description: Sources per page, 1 to 500.
+          schema: {type: integer, minimum: 1, maximum: 500, default: 50}
+        - name: page
+          in: query
+          description: Page of results, starting at 1.
+          schema: {type: integer, minimum: 1, default: 1}
       responses:
         '200':
-          description: Arbitrage opportunities
+          description: News sources
           content:
             application/json:
               schema:
                 type: object
                 properties:
-                  opportunities:
+                  sources:
                     type: array
                     items:
                       type: object
                       properties:
-                        pair:
-                          type: string
-                        buyExchange:
-                          type: string
-                        sellExchange:
-                          type: string
-                        buyPrice:
-                          type: number
-                        sellPrice:
-                          type: number
-                        spreadPercent:
-                          type: number
-                  disclaimer:
-                    type: string
-
+                        key: {type: string}
+                        name: {type: string}
+                        url: {type: string}
+                        category: {type: string}
+                        tier: {type: string}
+                        contentType: {type: string}
+                        enabled: {type: boolean}
+                        status: {type: string}
+                  count: {type: integer}
+                  total: {type: integer}
+                  pagination:
+                    type: object
+                    properties:
+                      page: {type: integer}
+                      limit: {type: integer}
+                      totalPages: {type: integer}
+                      hasMore: {type: boolean}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '402': {$ref: '#/components/responses/PaymentRequired'}
+        '429': {$ref: '#/components/responses/RateLimited'}
+  /api/prices:
+    get:
+      operationId: getCryptoPrices
+      summary: Get live coin prices
+      description: USD price, market cap, 24h volume and 24h change for specific coins, keyed by CoinGecko id. Without an API key an answer holds the first 3 coins. For many coins at once use getTopCoins.
+      parameters:
+        - name: coins
+          in: query
+          description: 'Comma-separated CoinGecko ids, not ticker symbols: "bitcoin,ethereum,solana". Ripple is "ripple", BNB is "binancecoin". Up to 20, or 3 without an API key.'
+          schema: {type: string, default: 'bitcoin,ethereum,solana'}
+      responses:
+        '200':
+          description: 'Prices keyed by coin id. When no id is known: {"prices": {}, "unknownCoins": [...]}'
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  bitcoin: {$ref: '#/components/schemas/CoinPrice'}
+                  ethereum: {$ref: '#/components/schemas/CoinPrice'}
+                  unknownCoins:
+                    type: array
+                    items: {type: string}
+                    description: Present when none of the requested ids is known
+                additionalProperties: true
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '402': {$ref: '#/components/responses/PaymentRequired'}
+        '429': {$ref: '#/components/responses/RateLimited'}
+  /api/market/coins:
+    get:
+      operationId: getTopCoins
+      summary: Get top coins by market cap
+      description: Coins ranked by market cap with price, volume and price changes. Also the way to find the CoinGecko id of a ticker symbol.
+      parameters:
+        - name: limit
+          in: query
+          description: Number of coins, 1 to 100. Ask for 20 or fewer unless more are needed.
+          schema: {type: integer, minimum: 1, maximum: 100, default: 100}
+      responses:
+        '200':
+          description: Top coins
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  coins:
+                    type: array
+                    items: {$ref: '#/components/schemas/MarketCoin'}
+                  total: {type: integer}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '402': {$ref: '#/components/responses/PaymentRequired'}
+        '429': {$ref: '#/components/responses/RateLimited'}
+  /api/market/gainers:
+    get:
+      operationId: getTopGainers
+      summary: Get top gainers
+      description: Coins with the largest price increase among the larger coins by market cap.
+      parameters:
+        - name: limit
+          in: query
+          description: Number of coins, 1 to 50.
+          schema: {type: integer, minimum: 1, maximum: 50, default: 10}
+        - name: timeframe
+          in: query
+          description: Period the price change covers.
+          schema: {type: string, enum: [1h, 24h, 7d], default: 24h}
+      responses:
+        '200':
+          description: Top gainers
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  gainers:
+                    type: array
+                    items: {$ref: '#/components/schemas/MarketCoin'}
+                  timeframe: {type: string}
+                  count: {type: integer}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '402': {$ref: '#/components/responses/PaymentRequired'}
+        '429': {$ref: '#/components/responses/RateLimited'}
+  /api/market/losers:
+    get:
+      operationId: getTopLosers
+      summary: Get top losers
+      description: Coins with the largest price decrease among the larger coins by market cap.
+      parameters:
+        - name: limit
+          in: query
+          description: Number of coins, 1 to 50.
+          schema: {type: integer, minimum: 1, maximum: 50, default: 10}
+        - name: timeframe
+          in: query
+          description: Period the price change covers.
+          schema: {type: string, enum: [1h, 24h, 7d], default: 24h}
+      responses:
+        '200':
+          description: Top losers
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  losers:
+                    type: array
+                    items: {$ref: '#/components/schemas/MarketCoin'}
+                  timeframe: {type: string}
+                  count: {type: integer}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '402': {$ref: '#/components/responses/PaymentRequired'}
+        '429': {$ref: '#/components/responses/RateLimited'}
+  /api/global:
+    get:
+      operationId: getMarketOverview
+      summary: Get global market overview
+      description: Total crypto market cap, 24h volume, market cap change and dominance per coin.
+      responses:
+        '200':
+          description: Global market data
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  active_cryptocurrencies: {type: integer}
+                  markets: {type: integer}
+                  total_market_cap:
+                    type: object
+                    properties:
+                      usd: {type: number}
+                  total_volume:
+                    type: object
+                    properties:
+                      usd: {type: number}
+                  market_cap_percentage:
+                    type: object
+                    description: Share of the total market cap in percent, keyed by lowercase ticker
+                    properties:
+                      btc: {type: number}
+                      eth: {type: number}
+                    additionalProperties: {type: number}
+                  market_cap_change_percentage_24h_usd: {type: number}
+                  updated_at: {type: integer, description: Unix time in seconds}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '402': {$ref: '#/components/responses/PaymentRequired'}
+        '429': {$ref: '#/components/responses/RateLimited'}
+  /api/fear-greed:
+    get:
+      operationId: getFearGreedIndex
+      summary: Get the Fear & Greed Index
+      description: Crypto Fear & Greed Index from 0 (extreme fear) to 100 (extreme greed), with daily history and trend.
+      parameters:
+        - name: days
+          in: query
+          description: Days of history, 1 to 365.
+          schema: {type: integer, minimum: 1, maximum: 365, default: 30}
+      responses:
+        '200':
+          description: Fear & Greed Index
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  current:
+                    type: object
+                    properties:
+                      value: {type: integer, minimum: 0, maximum: 100}
+                      valueClassification: {type: string, description: 'Extreme Fear, Fear, Neutral, Greed or Extreme Greed'}
+                      timestamp: {type: integer, description: Unix time in milliseconds}
+                  historical:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        value: {type: integer, minimum: 0, maximum: 100}
+                        valueClassification: {type: string, description: 'Extreme Fear, Fear, Neutral, Greed or Extreme Greed'}
+                        timestamp: {type: integer, description: Unix time in milliseconds}
+                  trend:
+                    type: object
+                    properties:
+                      direction: {type: string, enum: [improving, worsening, stable]}
+                      change7d: {type: number}
+                      change30d: {type: number}
+                      averageValue7d: {type: number}
+                      averageValue30d: {type: number}
+                  lastUpdated: {type: string}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '402': {$ref: '#/components/responses/PaymentRequired'}
+        '429': {$ref: '#/components/responses/RateLimited'}
+  /api/gas:
+    get:
+      operationId: getGasPrices
+      summary: Get Ethereum gas prices
+      description: Current Ethereum gas prices in gwei by speed, and the USD cost of a plain ETH transfer at each speed.
+      responses:
+        '200':
+          description: Gas prices
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  slow: {type: number, description: Gwei}
+                  standard: {type: number, description: Gwei}
+                  fast: {type: number, description: Gwei}
+                  instant: {type: number, description: Gwei}
+                  baseFee: {type: number, description: Gwei}
+                  low: {$ref: '#/components/schemas/GasCost'}
+                  medium: {$ref: '#/components/schemas/GasCost'}
+                  high: {$ref: '#/components/schemas/GasCost'}
+                  lastBlock: {type: integer}
+                  lastUpdated: {type: string}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '402': {$ref: '#/components/responses/PaymentRequired'}
+        '429': {$ref: '#/components/responses/RateLimited'}
+  /api/sentiment:
+    get:
+      operationId: getMarketSentiment
+      summary: Get news sentiment
+      description: Sentiment of recent crypto news, overall and per article. "asset" keeps the articles that affect one coin. meta.method says whether AI or keyword matching was used.
+      parameters:
+        - name: asset
+          in: query
+          description: Ticker symbol, for example BTC, ETH or SOL. Omit for the whole market.
+          schema: {type: string, maxLength: 15}
+        - name: limit
+          in: query
+          description: Number of articles to analyze, 1 to 50.
+          schema: {type: integer, minimum: 1, maximum: 50, default: 20}
+      responses:
+        '200':
+          description: Sentiment
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  market:
+                    type: object
+                    properties:
+                      overall: {type: string, description: 'very_bullish, bullish, neutral, bearish or very_bearish'}
+                      score: {type: number, description: From -100 (bearish) to 100 (bullish)}
+                      confidence: {type: number, description: From 0 to 100}
+                      summary: {type: string}
+                      keyDrivers:
+                        type: array
+                        items: {type: string}
+                  distribution:
+                    type: object
+                    properties:
+                      very_bullish: {type: integer}
+                      bullish: {type: integer}
+                      neutral: {type: integer}
+                      bearish: {type: integer}
+                      very_bearish: {type: integer}
+                  articles:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        title: {type: string}
+                        link: {type: string}
+                        source: {type: string}
+                        sentiment: {type: string}
+                        confidence: {type: number}
+                        reasoning: {type: string}
+                        impactLevel: {type: string}
+                        timeHorizon: {type: string}
+                        affectedAssets:
+                          type: array
+                          items: {type: string}
+                  meta:
+                    type: object
+                    properties:
+                      articlesAnalyzed: {type: integer}
+                      asset: {type: string}
+                      analyzedAt: {type: string}
+                      method: {type: string}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '402': {$ref: '#/components/responses/PaymentRequired'}
+        '429': {$ref: '#/components/responses/RateLimited'}
+  /api/stablecoins:
+    get:
+      operationId: getStablecoinData
+      summary: Get stablecoin data
+      description: Largest stablecoins by circulating supply, with price and the chains they are on.
+      parameters:
+        - name: limit
+          in: query
+          description: Number of stablecoins, 1 to 500. Use 20 or fewer to keep the answer short.
+          schema: {type: integer, minimum: 1, maximum: 500, default: 50}
+      responses:
+        '200':
+          description: Stablecoins
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  totalMarketCap: {type: number, description: 'USD, summed over the returned coins'}
+                  count: {type: integer}
+                  data:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        rank: {type: integer}
+                        name: {type: string}
+                        symbol: {type: string}
+                        pegType: {type: string}
+                        circulatingUsd: {type: number}
+                        price: {type: [number, 'null']}
+                        chains:
+                          type: array
+                          items: {type: string}
+                  timestamp: {type: string}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '402': {$ref: '#/components/responses/PaymentRequired'}
+        '429': {$ref: '#/components/responses/RateLimited'}
   /api/exchanges:
     get:
       operationId: getExchangeData
-      summary: Get exchange information
-      description: Get data about cryptocurrency exchanges including volume, trust score, supported coins, and fees.
+      summary: Get exchange rankings
+      description: Centralized exchanges with 24h volume, trust score and country.
       parameters:
         - name: limit
           in: query
-          description: Maximum exchanges to return (1-50)
-          schema:
-            type: integer
-            default: 20
+          description: Number of exchanges, 1 to 250.
+          schema: {type: integer, minimum: 1, maximum: 250, default: 50}
+        - name: sort
+          in: query
+          description: Sort order.
+          schema: {type: string, enum: [trust, volume, name], default: trust}
       responses:
         '200':
-          description: Exchange data
+          description: Exchanges
           content:
             application/json:
               schema:
@@ -963,53 +622,600 @@ paths:
                     items:
                       type: object
                       properties:
-                        name:
-                          type: string
-                        volume24h:
-                          type: number
-                        trustScore:
-                          type: number
-                        coins:
-                          type: integer
-                        pairs:
-                          type: integer
-                        url:
-                          type: string
-                          format: uri
-
-  /api/sources:
+                        id: {type: string}
+                        name: {type: string}
+                        url: {type: [string, 'null']}
+                        country: {type: [string, 'null']}
+                        yearEstablished: {type: [integer, 'null']}
+                        trustScore: {type: [number, 'null']}
+                        volume24hBtc: {type: number}
+                        volume24h: {type: number, description: USD}
+                  total: {type: integer}
+                  source: {type: string}
+                  fetchedAt: {type: string}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '402': {$ref: '#/components/responses/PaymentRequired'}
+        '429': {$ref: '#/components/responses/RateLimited'}
+  /api/funding:
     get:
-      operationId: getNewsSources
-      summary: List all news sources
-      description: Get information about all available crypto news sources and their current status.
+      operationId: getFundingRates
+      summary: Get perpetual funding rates
+      description: Funding rates of perpetual futures across exchanges. With "symbol", data.rates holds the rate on every exchange. Without it, only the most positive and most negative rates. Positive means longs pay shorts.
+      parameters:
+        - name: symbol
+          in: query
+          description: Coin or pair, for example BTC or BTCUSDT.
+          schema: {type: string}
+        - name: exchange
+          in: query
+          description: Only this exchange, for example "binance", "okx" or "hyperliquid".
+          schema: {type: string}
+        - name: limit
+          in: query
+          description: Number of rates, 1 to 1000. Use 20 or fewer to keep the answer short.
+          schema: {type: integer, minimum: 1, maximum: 1000, default: 100}
       responses:
         '200':
-          description: Source list
+          description: Funding rates
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/SourcesResponse'
-
+                type: object
+                properties:
+                  success: {type: boolean}
+                  data:
+                    type: object
+                    properties:
+                      rates:
+                        type: array
+                        items: {$ref: '#/components/schemas/FundingRate'}
+                      topPositive:
+                        type: array
+                        items: {$ref: '#/components/schemas/FundingRate'}
+                      topNegative:
+                        type: array
+                        items: {$ref: '#/components/schemas/FundingRate'}
+                      marketSummary:
+                        type: object
+                        properties:
+                          averageRate: {type: number}
+                          totalOpenInterest: {type: number}
+                          bullishBias: {type: number}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '402': {$ref: '#/components/responses/PaymentRequired'}
+        '429': {$ref: '#/components/responses/RateLimited'}
+  /api/liquidations:
+    get:
+      operationId: getLiquidations
+      summary: Get recent liquidations
+      description: Recent forced liquidations of perpetual futures, with totals per coin. "window" gives the time span the totals cover. It is not a fixed 24 hours.
+      responses:
+        '200':
+          description: Liquidations
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  totals:
+                    type: object
+                    properties:
+                      totalLongs: {type: number, description: USD}
+                      totalShorts: {type: number, description: USD}
+                      totalUsd: {type: number}
+                  bySymbol:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        symbol: {type: string}
+                        longLiquidationUsd: {type: number}
+                        shortLiquidationUsd: {type: number}
+                        totalLiquidationUsd: {type: number}
+                  recentEvents:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        id: {type: string}
+                        exchange: {type: string}
+                        symbol: {type: string}
+                        side: {type: string, enum: [long, short]}
+                        amount: {type: number, description: USD}
+                        price: {type: number}
+                        timestamp: {type: integer, description: Unix time in milliseconds}
+                  window:
+                    type: object
+                    properties:
+                      from: {type: [integer, 'null'], description: Unix time in milliseconds}
+                      to: {type: [integer, 'null'], description: Unix time in milliseconds}
+                  source: {type: string}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '402': {$ref: '#/components/responses/PaymentRequired'}
+        '429': {$ref: '#/components/responses/RateLimited'}
+  /api/trading/arbitrage:
+    get:
+      operationId: getArbitrageOpportunities
+      summary: Get cross-exchange price gaps
+      description: Price differences for the same pair between exchanges, with estimated fees and net profit. Gaps close within seconds and very large ones often mean a listing problem, not a profit.
+      parameters:
+        - name: symbol
+          in: query
+          description: Only pairs that contain this text, for example BTC or ETHUSDT.
+          schema: {type: string}
+        - name: minSpread
+          in: query
+          description: Smallest spread in percent.
+          schema: {type: number, minimum: 0}
+        - name: exchange
+          in: query
+          description: Only this exchange, for example "binance" or "kraken".
+          schema: {type: string}
+        - name: sortBy
+          in: query
+          description: Sort order.
+          schema: {type: string, enum: [score, spread, profit], default: score}
+        - name: limit
+          in: query
+          description: Number of opportunities, 1 to 100. Use 20 or fewer to keep the answer short.
+          schema: {type: integer, minimum: 1, maximum: 100, default: 50}
+      responses:
+        '200':
+          description: Price gaps
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success: {type: boolean}
+                  data:
+                    type: object
+                    properties:
+                      opportunities:
+                        type: array
+                        items:
+                          type: object
+                          properties:
+                            symbol: {type: string}
+                            buyExchange: {type: string}
+                            sellExchange: {type: string}
+                            buyPrice: {type: number}
+                            sellPrice: {type: number}
+                            spreadPercent: {type: number}
+                            estimatedFees: {type: number}
+                            netProfitPercent: {type: number}
+                            maxTradeSize: {type: number}
+                            overallScore: {type: number}
+                      summary:
+                        type: object
+                        properties:
+                          totalOpportunities: {type: integer}
+                          avgSpread: {type: number}
+                          bestSpread: {type: number}
+                          scannedPairs: {type: integer}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '402': {$ref: '#/components/responses/PaymentRequired'}
+        '429': {$ref: '#/components/responses/RateLimited'}
+  /api/defi:
+    get:
+      operationId: getDefiNews
+      summary: Get DeFi news
+      description: Recent articles about DeFi protocols, DEXs, lending and yields. For yield numbers use getDefiYields.
+      parameters:
+        - name: limit
+          in: query
+          description: Number of articles, 1 to 100.
+          schema: {type: integer, minimum: 1, maximum: 100, default: 10}
+      responses:
+        '200':
+          description: DeFi articles
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/NewsResponse'}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '402': {$ref: '#/components/responses/PaymentRequired'}
+        '429': {$ref: '#/components/responses/RateLimited'}
+  /api/defi/yields:
+    get:
+      operationId: getDefiYields
+      summary: Get DeFi yields
+      description: 'Yield pools sorted by APY, from DefiLlama. Very high APYs usually come from tiny or risky pools: set min_tvl to leave them out.'
+      parameters:
+        - name: limit
+          in: query
+          description: Number of pools, 1 to 100.
+          schema: {type: integer, minimum: 1, maximum: 100, default: 20}
+        - name: chain
+          in: query
+          description: Only this chain, for example "Ethereum", "Arbitrum" or "Solana".
+          schema: {type: string}
+        - name: project
+          in: query
+          description: Only this protocol, for example "aave-v3".
+          schema: {type: string}
+        - name: stable
+          in: query
+          description: true for stablecoin pools only, false for the others.
+          schema: {type: boolean}
+        - name: min_tvl
+          in: query
+          description: Smallest pool size in USD, for example 1000000.
+          schema: {type: number, minimum: 0}
+        - name: min_apy
+          in: query
+          description: Smallest APY in percent.
+          schema: {type: number, minimum: 0}
+        - name: max_apy
+          in: query
+          description: Largest APY in percent.
+          schema: {type: number, minimum: 0}
+      responses:
+        '200':
+          description: Yield pools
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  type: object
+                  properties:
+                    pool: {type: string}
+                    chain: {type: string}
+                    project: {type: string}
+                    symbol: {type: string}
+                    tvlUsd: {type: number}
+                    apy: {type: number, description: Total APY in percent}
+                    apyBase: {type: [number, 'null']}
+                    apyReward: {type: [number, 'null']}
+                    stablecoin: {type: boolean}
+                    ilRisk: {type: string, description: '"yes" when impermanent loss is possible'}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '402': {$ref: '#/components/responses/PaymentRequired'}
+        '429': {$ref: '#/components/responses/RateLimited'}
+  /api/l2:
+    get:
+      operationId: getL2Data
+      summary: Get Layer 2 data
+      description: Ethereum Layer 2 networks with TVL, market share, type and risk level.
+      responses:
+        '200':
+          description: Layer 2 networks
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  totalTvl: {type: number}
+                  totalProjects: {type: integer}
+                  dominance:
+                    type: object
+                    description: Share of the total TVL in percent, keyed by network name
+                    additionalProperties: {type: number}
+                  topProjects:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        id: {type: string}
+                        name: {type: string}
+                        category: {type: string}
+                        stage: {type: string}
+                        riskLevel: {type: string}
+                        tvl: {type: number}
+                  timestamp: {type: string}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '402': {$ref: '#/components/responses/PaymentRequired'}
+        '429': {$ref: '#/components/responses/RateLimited'}
+  /api/whales:
+    get:
+      operationId: getWhaleAlerts
+      summary: Get whale transactions
+      description: Recent large transfers on Bitcoin and Ethereum, with the exchange or wallet on each side. The list is empty when none was found.
+      parameters:
+        - name: limit
+          in: query
+          description: Number of transfers, 1 to 100.
+          schema: {type: integer, minimum: 1, maximum: 100, default: 10}
+        - name: min_usd
+          in: query
+          description: Smallest transfer value in USD.
+          schema: {type: number, minimum: 0, default: 1000000}
+      responses:
+        '200':
+          description: Whale transactions
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  alerts:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        hash: {type: string}
+                        blockchain: {type: string}
+                        symbol: {type: string}
+                        amount: {type: number}
+                        usd_value: {type: number}
+                        from: {type: string}
+                        to: {type: string}
+                        type: {type: string}
+                        significance: {type: string}
+                        timestamp: {type: integer, description: Unix time in milliseconds}
+                  summary:
+                    type: object
+                    properties:
+                      totalTransactions: {type: integer}
+                      totalValueUsd: {type: number}
+                      exchangeDeposits: {type: integer}
+                      exchangeWithdrawals: {type: integer}
+                  min_usd: {type: number}
+                  timestamp: {type: string}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '402': {$ref: '#/components/responses/PaymentRequired'}
+        '429': {$ref: '#/components/responses/RateLimited'}
+  /api/nft:
+    get:
+      operationId: getNftData
+      summary: Get NFT news and market data
+      description: NFT news, market totals and trending collections with floor price and volume. Amounts are in ETH unless the field name says USD.
+      parameters:
+        - name: limit
+          in: query
+          description: Number of articles, 1 to 50.
+          schema: {type: integer, minimum: 1, maximum: 50, default: 10}
+      responses:
+        '200':
+          description: NFT data
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  articles:
+                    type: array
+                    items: {$ref: '#/components/schemas/NewsArticle'}
+                  market:
+                    type: object
+                    properties:
+                      totalVolume24h: {type: number}
+                      totalVolume7d: {type: number}
+                      totalSales24h: {type: number}
+                      totalVolume24hUsd: {type: number}
+                      currency: {type: string}
+                  trending:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        rank: {type: integer}
+                        collection:
+                          type: object
+                          properties:
+                            name: {type: string}
+                            slug: {type: string}
+                            chain: {type: string}
+                            stats:
+                              type: object
+                              properties:
+                                floorPrice: {type: number}
+                                volume24h: {type: number}
+                                floorPriceChange24h: {type: number}
+                                sales24h: {type: number}
+                        volumeChange: {type: number}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '402': {$ref: '#/components/responses/PaymentRequired'}
+        '429': {$ref: '#/components/responses/RateLimited'}
+  /api/airdrops:
+    get:
+      operationId: getAirdrops
+      summary: Get airdrops
+      description: Curated crypto airdrops with status, chain, eligibility notes and links.
+      parameters:
+        - name: status
+          in: query
+          description: Only airdrops with this status. Omit for all.
+          schema: {type: string, enum: [active, upcoming, expired]}
+        - name: limit
+          in: query
+          description: Number of airdrops, 1 to 200.
+          schema: {type: integer, minimum: 1, maximum: 200, default: 50}
+      responses:
+        '200':
+          description: Airdrops
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  airdrops:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        id: {type: string}
+                        name: {type: string}
+                        token: {type: string}
+                        chain: {type: string}
+                        status: {type: string}
+                        estimatedValue: {type: string}
+                        description: {type: string}
+                        registrationDeadline: {type: string}
+                        registrationOpen: {type: boolean}
+                        link: {type: string}
+                        source: {type: string}
+                        lastVerified: {type: string}
+                  total: {type: integer}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '402': {$ref: '#/components/responses/PaymentRequired'}
+        '429': {$ref: '#/components/responses/RateLimited'}
+  /api/predictions:
+    get:
+      operationId: getPredictionMarkets
+      summary: Get prediction markets
+      description: Open crypto prediction markets from Polymarket with the probability the market gives each outcome. These are market odds, not a price forecast by this API.
+      parameters:
+        - name: asset
+          in: query
+          description: Only markets about this coin, by ticker, for example BTC.
+          schema: {type: string}
+        - name: query
+          in: query
+          description: Only markets whose question contains these words.
+          schema: {type: string}
+        - name: timeframe
+          in: query
+          description: Only markets that settle within this time.
+          schema: {type: string, enum: [24h, 7d, 30d, 90d]}
+        - name: limit
+          in: query
+          description: Number of markets, 1 to 100. Use 20 or fewer to keep the answer short.
+          schema: {type: integer, minimum: 1, maximum: 100, default: 50}
+      responses:
+        '200':
+          description: Prediction markets
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success: {type: boolean}
+                  data:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        id: {type: string}
+                        question: {type: string}
+                        asset: {type: [string, 'null']}
+                        targetDate: {type: string}
+                        probability: {type: [number, 'null'], description: 'From 0 to 1, for the first outcome'}
+                        outcomes:
+                          type: array
+                          items:
+                            type: object
+                            properties:
+                              name: {type: string}
+                              probability: {type: number}
+                        volumeUsd: {type: number}
+                        volume24hUsd: {type: number}
+                        url: {type: string}
+                  meta:
+                    type: object
+                    properties:
+                      source: {type: string}
+                      count: {type: integer}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '402': {$ref: '#/components/responses/PaymentRequired'}
+        '429': {$ref: '#/components/responses/RateLimited'}
+  /api/events:
+    get:
+      operationId: getEventsCalendar
+      summary: Get the crypto events calendar
+      description: Upcoming conferences, network upgrades, macro dates, halvings and token unlocks.
+      parameters:
+        - name: days
+          in: query
+          description: Days to look ahead, 1 to 1095. Omit for no limit.
+          schema: {type: integer, minimum: 1, maximum: 1095}
+        - name: category
+          in: query
+          description: Only this kind of event.
+          schema: {type: string, enum: [conference, upgrade, macro, halving, unlock]}
+        - name: importance
+          in: query
+          description: Only events of this importance.
+          schema: {type: string, enum: [critical, high, medium, low]}
+        - name: limit
+          in: query
+          description: Number of events, 1 to 200. Use 30 or fewer to keep the answer short.
+          schema: {type: integer, minimum: 1, maximum: 200, default: 100}
+      responses:
+        '200':
+          description: Events
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  events:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        id: {type: string}
+                        title: {type: string}
+                        date: {type: string, description: YYYY-MM-DD}
+                        endDate: {type: string}
+                        category: {type: string}
+                        importance: {type: string}
+                        location: {type: string}
+                        tags:
+                          type: array
+                          items: {type: string}
+                        link: {type: string}
+                  total: {type: integer}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '402': {$ref: '#/components/responses/PaymentRequired'}
+        '429': {$ref: '#/components/responses/RateLimited'}
+  /api/macro:
+    get:
+      operationId: getMacroData
+      summary: Get macroeconomic indicators
+      description: Macro indicators that move crypto, such as the federal funds rate, US Treasury yields and the dollar index, and a risk appetite score.
+      responses:
+        '200':
+          description: Macro indicators
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  indicators:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        id: {type: string}
+                        name: {type: string}
+                        value: {type: number}
+                        previousValue: {type: number}
+                        change: {type: number}
+                        changePercent: {type: number}
+                        unit: {type: string}
+                        source: {type: string}
+                        timestamp: {type: string}
+                  riskAppetite:
+                    type: object
+                    properties:
+                      score: {type: number, description: From 0 to 100}
+                      label: {type: string}
+                  timestamp: {type: string}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '402': {$ref: '#/components/responses/PaymentRequired'}
+        '429': {$ref: '#/components/responses/RateLimited'}
   /api/glossary:
     get:
       operationId: getCryptoGlossary
-      summary: Get crypto glossary
-      description: Get definitions of crypto terminology. Search for specific terms or browse the full glossary.
+      summary: Look up crypto terms
+      description: Definitions of common crypto terms. The best match for "term" comes first.
       parameters:
         - name: term
           in: query
-          description: Search for a specific term (e.g., "DeFi", "staking", "halving")
-          schema:
-            type: string
+          description: Term to look up, for example "staking" or "impermanent loss".
+          schema: {type: string}
         - name: category
           in: query
-          description: Filter by category
-          schema:
-            type: string
-            enum: [trading, defi, blockchain, mining, nft, general]
+          description: Only this category.
+          schema: {type: string, enum: [basics, blockchain, culture, defi, governance, mining, nfts, security, trading]}
+        - name: limit
+          in: query
+          description: Number of terms, 1 to 1000. Use 5 when looking up one term.
+          schema: {type: integer, minimum: 1, maximum: 1000, default: 100}
       responses:
         '200':
-          description: Glossary entries
+          description: Glossary terms
           content:
             application/json:
               schema:
@@ -1020,22 +1226,22 @@ paths:
                     items:
                       type: object
                       properties:
-                        term:
-                          type: string
-                        definition:
-                          type: string
-                        category:
-                          type: string
-                        relatedTerms:
-                          type: array
-                          items:
-                            type: string
-
+                        term: {type: string}
+                        definition: {type: string}
+                        category: {type: string}
+                  total: {type: integer}
+                  categories:
+                    type: array
+                    items: {type: string}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '402': {$ref: '#/components/responses/PaymentRequired'}
+        '429': {$ref: '#/components/responses/RateLimited'}
   /api/ask:
     post:
       operationId: askCryptoQuestion
-      summary: Ask a question about crypto
-      description: Natural language Q&A over the crypto news corpus. Ask anything about current events, market conditions, or crypto topics. Returns an AI-generated answer with supporting sources.
+      summary: Ask a question about crypto news
+      description: Answers a question from recent crypto news and cites the articles. "mode" is "ai" for a written answer, or "extractive_fallback" when AI was unavailable and the answer quotes matching articles.
+      x-openai-isConsequential: false
       requestBody:
         required: true
         content:
@@ -1043,121 +1249,132 @@ paths:
             schema:
               type: object
               properties:
-                question:
-                  type: string
-                  description: Natural language question (e.g., "What happened to Bitcoin this week?")
-                context:
-                  type: string
-                  description: Optional context to refine the answer
-              required:
-                - question
+                question: {type: string, description: 'Question, for example "What happened to Bitcoin this week?"', maxLength: 2000}
+                context: {type: string, description: Earlier conversation that the question refers to}
+              required: [question]
       responses:
         '200':
-          description: AI-generated answer with supporting articles
+          description: Answer with citations
           content:
             application/json:
               schema:
                 type: object
                 properties:
-                  answer:
-                    type: string
-                  sources:
+                  question: {type: string}
+                  answer: {type: string}
+                  mode: {type: string, enum: [ai, extractive_fallback]}
+                  citations:
                     type: array
                     items:
-                      $ref: '#/components/schemas/NewsArticle'
-                  confidence:
-                    type: number
-                    description: Confidence score 0-1
-
+                      type: object
+                      properties:
+                        title: {type: string}
+                        source: {type: string}
+                        link: {type: string}
+                        publishedAt: {type: string}
+                  sourcesUsed: {type: integer}
+                  answeredAt: {type: string}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '402': {$ref: '#/components/responses/PaymentRequired'}
+        '429': {$ref: '#/components/responses/RateLimited'}
 components:
+  securitySchemes:
+    ApiKeyAuth: {type: apiKey, in: header, name: X-API-Key, description: Optional.}
+  responses:
+    BadRequest:
+      description: A parameter is missing or not valid. The body says which one.
+      content:
+        application/json:
+          schema:
+            type: object
+            properties:
+              error: {type: string}
+              code: {type: string}
+              validationErrors:
+                type: array
+                items:
+                  type: object
+                  properties:
+                    field: {type: string}
+                    message: {type: string}
+    PaymentRequired:
+      description: This endpoint needs an API key or a pay-per-request payment (x402). Tell the user that an API key is needed.
+      content:
+        application/json:
+          schema:
+            type: object
+            properties:
+              error: {type: string}
+    RateLimited:
+      description: Rate limit reached. Tell the user when to try again and do not repeat the request.
+      content:
+        application/json:
+          schema:
+            type: object
+            properties:
+              error: {type: string}
+              code: {type: string}
+              retryAfter: {type: number, description: Seconds until requests are accepted again}
   schemas:
     NewsArticle:
       type: object
       properties:
-        title:
-          type: string
-          description: Article headline
-        link:
-          type: string
-          format: uri
-          description: URL to full article
-        description:
-          type: string
-          description: Article summary (max 200 chars)
-        pubDate:
-          type: string
-          format: date-time
-          description: Publication timestamp
-        source:
-          type: string
-          description: Source name (e.g., "CoinDesk")
-        sourceKey:
-          type: string
-          description: Source identifier
-        category:
-          type: string
-          enum: [general, bitcoin, ethereum, defi, nft, regulation, altcoins]
-        timeAgo:
-          type: string
-          description: Human-readable time (e.g., "2h ago")
-        sentiment:
-          type: string
-          enum: [bullish, bearish, neutral]
-
+        title: {type: string}
+        link: {type: string, description: URL of the article}
+        description: {type: [string, 'null']}
+        pubDate: {type: string, description: ISO 8601}
+        timeAgo: {type: string, description: For example "2h ago"}
+        source: {type: string}
+        sourceKey: {type: string}
+        category: {type: string}
+        contentType: {type: string}
     NewsResponse:
       type: object
       properties:
         articles:
           type: array
-          items:
-            $ref: '#/components/schemas/NewsArticle'
-        totalCount:
-          type: integer
-        sources:
-          type: array
-          items:
-            type: string
-        fetchedAt:
-          type: string
-          format: date-time
-
+          items: {$ref: '#/components/schemas/NewsArticle'}
+        totalCount: {type: integer, description: 'Articles that match, which can be more than were returned'}
+        fetchedAt: {type: string}
+        match: {type: string, description: 'searchNews only: "exact" or "relaxed"'}
+        limited: {type: boolean, description: 'getLatestNews only: true when the answer was cut short because no API key was sent'}
     CoinPrice:
       type: object
       properties:
-        name:
-          type: string
-        symbol:
-          type: string
-        current_price:
-          type: number
-        market_cap:
-          type: number
-        total_volume:
-          type: number
-        price_change_percentage_24h:
-          type: number
-        market_cap_rank:
-          type: integer
-
-    SourceInfo:
+        usd: {type: number}
+        usd_market_cap: {type: number}
+        usd_24h_vol: {type: number}
+        usd_24h_change: {type: number, description: Percent}
+    MarketCoin:
       type: object
       properties:
-        key:
-          type: string
-        name:
-          type: string
-        url:
-          type: string
-        category:
-          type: string
-        status:
-          type: string
-          enum: [active, unavailable]
-
-    SourcesResponse:
+        id: {type: string, description: CoinGecko id}
+        symbol: {type: string}
+        name: {type: string}
+        current_price: {type: number, description: USD}
+        market_cap: {type: number}
+        market_cap_rank: {type: [integer, 'null']}
+        total_volume: {type: number}
+        price_change_percentage_24h: {type: [number, 'null']}
+        price_change_percentage_7d_in_currency: {type: [number, 'null']}
+        price_change_percentage_30d_in_currency: {type: [number, 'null']}
+        ath: {type: [number, 'null']}
+        ath_change_percentage: {type: [number, 'null']}
+    GasCost:
       type: object
       properties:
-        sources:
-          type: array
-          items:
-            $ref: '#/components/schemas/SourceInfo'
+        gwei: {type: number}
+        usd: {type: [number, 'null']}
+    FundingRate:
+      type: object
+      properties:
+        symbol: {type: string}
+        baseAsset: {type: string}
+        exchange: {type: string}
+        fundingRate: {type: number, description: Percent per funding interval}
+        fundingRate8h: {type: number, description: 'Percent per 8 hours, comparable between exchanges'}
+        fundingRateAnnualized: {type: number, description: Percent per year}
+        fundingInterval: {type: number, description: Hours}
+        markPrice: {type: number}
+        nextFundingTime: {type: integer, description: Unix time in milliseconds}
+        openInterest: {type: number}

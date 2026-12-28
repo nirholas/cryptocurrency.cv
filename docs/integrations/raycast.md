@@ -1,28 +1,10 @@
 # Raycast Extension
 
-The Free Crypto News Raycast extension provides quick access to crypto news from your Mac.
-
-## Features
-
-- 📰 Latest news with rich previews
-- 🔥 Breaking news alerts
-- ₿ Bitcoin-specific news
-- 🔷 DeFi-specific news
-- 🔍 Instant search
-- 📊 Trending topics
+Crypto news, prices, gas fees, the Fear & Greed Index and a portfolio tracker in [Raycast](https://www.raycast.com/).
 
 ## Installation
 
-### From Raycast Store
-
-1. Open Raycast
-2. Type `Store`
-3. Search for `Crypto News`
-4. Click **Install**
-
-*(Coming soon to the official store)*
-
-### Manual Installation
+The extension is not in the Raycast Store. Run it from a clone:
 
 ```bash
 git clone https://github.com/nirholas/cryptocurrency.cv.git
@@ -31,174 +13,76 @@ npm install
 npm run dev
 ```
 
+`npm run dev` adds the commands to Raycast. They stay available after you stop it.
+
 ## Commands
 
-| Command | Description | Shortcut |
+| Command | Description | Endpoint |
 |---------|-------------|----------|
-| **Latest News** | Get latest crypto headlines | `⌘⇧N` |
-| **Breaking News** | Breaking news (last 2 hours) | - |
-| **Bitcoin News** | Bitcoin-specific news | - |
-| **DeFi News** | DeFi-specific news | - |
-| **Search News** | Search crypto news | - |
-| **Trending Topics** | See trending topics | - |
+| **Latest News** | Latest crypto headlines | `/api/news` |
+| **Breaking News** | News from the last two hours | `/api/breaking` |
+| **Search News** | Search recent articles | `/api/search` |
+| **Crypto Prices** | Top 20 coins by market cap with 24h change | `/api/market/coins` |
+| **Fear & Greed Index** | Current value, trend and the last 7 days | `/api/fear-greed` |
+| **Ethereum Gas** | Gas prices with the USD cost of a transfer | `/api/gas` |
+| **Trending** | Most mentioned topics in the last 24 hours | `/api/trending` |
+| **Portfolio** | Your holdings with live valuations | `/api/market/search`, `/api/market/compare` |
 
-### Latest News
+To open a command with a keyboard shortcut, assign one in Raycast Settings → Extensions.
 
-Open Raycast and type:
-```
-Latest News
-```
+## Actions
 
-or use the shortcut (configurable):
-```
-⌘ + Shift + N
-```
+| Where | Action | Shortcut |
+|-------|--------|----------|
+| All | Open in browser | `↵` |
+| All except Search News | Refresh | `⌘R` |
+| News | Copy link / title / summary | `⌘C` / `⌘⇧C` / `⌘⌥C` |
+| Prices, Fear & Greed, Gas | Copy value | `⌘C` |
+| Trending | Copy topic / recent headlines | `⌘C` / `⌘⇧C` |
+| Portfolio | Add / remove holding | `⌘N` / `⌃X` |
 
-### Search News
+## Portfolio
 
-```
-Search News [query]
-```
-
-Type your query to search across all sources.
-
-## List Actions
-
-### On News Items
-
-| Action | Shortcut |
-|--------|----------|
-| Open in Browser | `↵` |
-| Copy Link | `⌘C` |
-| Copy Title | `⌘⇧C` |
-| Add to Favorites | `⌘D` |
-| Open Source Site | `⌘O` |
-
-### On Price Items
-
-| Action | Shortcut |
-|--------|----------|
-| View Details | `↵` |
-| Copy Price | `⌘C` |
-| Open CoinGecko | `⌘O` |
-| Add to Watchlist | `⌘D` |
+Add a coin by symbol or name (`btc`, `bitcoin`) and an amount. Holdings are kept in Raycast's local storage on your Mac. Only the coin ids are sent to the API to get their prices. It holds up to 25 coins.
 
 ## Preferences
 
-Open Raycast Preferences → Extensions → Crypto News:
+Open Raycast Settings → Extensions → Free Crypto News:
 
-| Setting | Options | Default |
-|---------|---------|---------|
-| News Limit | 5-50 | 10 |
-| Default Category | All categories | All |
-| Show Descriptions | On/Off | On |
-| Price Coins | Comma-separated | BTC,ETH,SOL |
-| Refresh Interval | 1-60 min | 5 min |
+| Preference | Default | Description |
+|------------|---------|-------------|
+| API Base URL | `https://cryptocurrency.cv/api` | Base URL of the API |
+| API Key | empty | Optional, sent in the `X-API-Key` header |
 
-## Category Filters
+Without an API key, each IP address gets 120 requests per hour for Latest News, Crypto Prices, Fear & Greed Index, Trending and Portfolio, and 20 per hour for Breaking News, Search News and Ethereum Gas. Latest News then shows up to 3 articles.
 
-Filter news by category in the search bar:
-
-```
-#defi          → DeFi news only
-#bitcoin       → Bitcoin news only
-#institutional → VC/Institutional news
-#etf           → ETF news
-```
-
-Or use the dropdown filter in the action panel.
-
-## Detail View
-
-Press `→` on any article to see:
-
-- Full article preview
-- Related articles
-- Source information
-- Share options
-
-## Favorites
-
-Save articles for later:
-
-1. Select an article
-2. Press `⌘D` or choose **Add to Favorites**
-3. Access via **Crypto News Favorites** command
-
-## Widgets
-
-### Menu Bar Widget
-
-Show a live ticker in your menu bar:
-
-1. Open Raycast Preferences
-2. Go to Extensions → Crypto News
-3. Enable **Menu Bar Prices**
-4. Select coins to display
-
-### Quick Links
-
-Add to Raycast Quick Links:
-- Latest News: `raycast://extensions/fcn/latest`
-- Search: `raycast://extensions/fcn/search`
-- Prices: `raycast://extensions/fcn/prices`
-
-## Development
-
-### Build from Source
-
-```bash
-cd raycast
-npm install
-npm run build
-```
-
-### Development Mode
-
-```bash
-npm run dev
-```
-
-Changes reload automatically in Raycast.
-
-### Project Structure
+## Project Structure
 
 ```
 raycast/
-├── package.json
-├── src/
-│   ├── latest.tsx      # Latest news command
-│   ├── search.tsx      # Search command
-│   ├── prices.tsx      # Prices command
-│   ├── fear-greed.tsx  # Fear & Greed command
-│   └── components/     # Shared components
-└── assets/
-    └── icons/          # Command icons
+├── package.json          # Commands and preferences
+├── assets/
+│   └── extension-icon.png
+└── src/
+    ├── api.tsx           # Requests, error messages and shared views
+    ├── latest.tsx
+    ├── breaking.tsx
+    ├── search-news.tsx
+    ├── prices.tsx
+    ├── fear-greed.tsx
+    ├── gas.tsx
+    ├── trending.tsx
+    └── portfolio.tsx
 ```
+
+`npm run dev` reloads the extension on every change. `npm run build` type-checks and builds it.
 
 ## Troubleshooting
 
-### Extension Not Loading
-
-1. Reinstall the extension
-2. Restart Raycast (`⌘Q` then reopen)
-3. Check Raycast logs
-
-### Slow Performance
-
-1. Reduce news limit in preferences
-2. Check network connection
-3. Disable unnecessary features
-
-### No Results
-
-1. Check API status:
-   ```bash
-   curl https://cryptocurrency.cv/api/health
-   ```
-2. Clear Raycast cache
-3. Restart extension
+- **Rate limit reached**: wait for the time shown, or add an API key in the preferences.
+- **This command needs an API key**: the endpoint asked for a payment (HTTP 402). Add a key in the preferences.
+- **Nothing loads**: check the API with `curl https://cryptocurrency.cv/api/health`.
 
 ## Source Code
 
-View the Raycast extension source: [raycast/](https://github.com/nirholas/cryptocurrency.cv/tree/main/raycast)
+[raycast/](https://github.com/nirholas/cryptocurrency.cv/tree/main/raycast)

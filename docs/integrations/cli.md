@@ -1,323 +1,87 @@
 # Command Line Interface (CLI)
 
-Get crypto news directly in your terminal with the Free Crypto News CLI.
+`fcn` prints crypto news, prices and market data in your terminal. It has no dependencies and needs Node 22.20+ or 24.5+.
 
-## Features
-
-- ⚡ Fast, lightweight news fetching
-- 🔍 Search by keywords
-- 📊 Trending topics
-- 🔥 Breaking news alerts
-- 📰 Multiple output formats (table, JSON)
-- 🎨 Colorful terminal output
-- 🔗 Pipe-friendly for scripting
+For a live full-screen view, see the [Terminal Dashboard](terminal.md).
 
 ## Installation
 
-### From the repository
-
-The CLI lives in the `cli/` directory of the repository and is not published to npm yet:
-
-```bash
-git clone https://github.com/nirholas/cryptocurrency.cv.git
-cd cryptocurrency.cv/cli && npm install
-node index.js
-```
-
-### From Source
+The CLI is in the `cli/` folder of the repository. It is not on npm yet.
 
 ```bash
 git clone https://github.com/nirholas/cryptocurrency.cv.git
 cd cryptocurrency.cv/cli
-npm install
 npm link
+fcn --version
 ```
 
-## Quick Start
+To run it without installing, use `node index.js` in place of `fcn`.
+
+## Commands
 
 ```bash
-# Get latest 10 news articles
-crypto-news
-
-# Get top 5 articles
-crypto-news -n 5
-
-# Search for specific topics
-crypto-news -s "bitcoin etf"
-
-# Bitcoin-only news
-crypto-news --bitcoin
-
-# Breaking news (last 2 hours)
-crypto-news --breaking
-
-# Trending topics
-crypto-news --trending
+fcn news                                  # latest headlines
+fcn news --limit 5 --category bitcoin     # one category
+fcn search "bitcoin etf"                  # full-text search
+fcn prices --limit 25                     # top coins by market cap
+fcn market                                # total market cap, volume, dominance
+fcn fear-greed                            # Fear & Greed Index
+fcn gas                                   # Ethereum gas prices
+fcn trending                              # trending topics
+fcn sources                               # news sources
+fcn ask "Why did Bitcoin move today?"     # answer from current news
+fcn watch eth                             # one coin's price, updated every minute
 ```
+
+`watch` takes a symbol, a name or a CoinGecko id.
 
 ## Options
 
-| Option | Alias | Description | Default |
-|--------|-------|-------------|---------|
-| `--help` | `-h` | Show help message | |
-| `--version` | `-v` | Show version number | |
-| `--limit <n>` | `-n` | Number of articles | 10 |
-| `--search <query>` | `-s` | Search for keywords | |
-| `--bitcoin` | | Bitcoin news only | |
-| `--ethereum` | | Ethereum news only | |
-| `--defi` | | DeFi news only | |
-| `--breaking` | | Breaking news (< 2h) | |
-| `--trending` | | Show trending topics | |
-| `--sources` | | List all sources | |
-| `--json` | | Output as JSON | |
-| `--no-color` | | Disable colors | |
+| Option | Meaning | Default |
+|--------|---------|---------|
+| `--limit`, `-l` | Number of results, for `news`, `search`, `prices` and `trending` | `10` |
+| `--category` | News category, for `news` | |
+| `--format` | `table`, `json` or `csv` | `table` |
+| `--no-color` | Plain output. Setting `NO_COLOR` does the same | |
+| `--help`, `-h` | Show help | |
+| `--version` | Show the version | |
 
-## Usage Examples
+Categories are listed at [`/api/news/categories`](https://cryptocurrency.cv/api/news/categories).
 
-### Daily Workflow
+## Scripting
+
+`json` and `csv` print only data to standard output, so you can pipe them. Progress and errors go to standard error.
 
 ```bash
-# Morning routine - catch up on overnight news
-crypto-news --breaking
-crypto-news --trending
-crypto-news -n 20
+# Headlines with links
+fcn search "bitcoin etf" --limit 5 --format json | jq -r '.articles[] | "\(.title)\n  \(.link)"'
 
-# Quick Bitcoin check
-crypto-news --bitcoin -n 5
+# Prices as a spreadsheet
+fcn prices --limit 100 --format csv > prices.csv
+
+# Coins up more than 5% today
+fcn prices --limit 100 --format json | jq -r '.coins[] | select(.price_change_percentage_24h > 5) | .name'
+
+# Fear & Greed Index
+fcn fear-greed --format json | jq -r '.current | "\(.value) (\(.valueClassification))"'
 ```
 
-### Research
+The JSON is the API's own response, so its fields are the ones in the [API Reference](../API.md).
+
+A daily snapshot with cron (use the full path that `which fcn` prints):
 
 ```bash
-# Deep dive into a topic
-crypto-news -s "SEC regulation" -n 30
-
-# Export to file
-crypto-news -s "ethereum upgrade" --json > eth-news.json
-
-# Multiple topics
-crypto-news -s "bitcoin OR ethereum" -n 20
-```
-
-### Integration with Other Tools
-
-```bash
-# Pipe to jq for JSON processing
-crypto-news --json | jq '.articles[0].title'
-
-# Count articles by source
-crypto-news --json -n 50 | jq -r '.articles[].source' | sort | uniq -c | sort -rn
-
-# Watch for breaking news every minute
-watch -n 60 crypto-news --breaking -n 3
-
-# Send to Slack webhook
-crypto-news --json -n 1 | \
-  jq -r '.articles[0] | "📰 \(.title)\n\(.source) • \(.timeAgo)\n\(.link)"' | \
-  curl -X POST -d @- "$SLACK_WEBHOOK"
-
-# Desktop notification (macOS)
-crypto-news --breaking --json | \
-  jq -r '.articles[0].title' | \
-  xargs -I {} osascript -e 'display notification "{}" with title "Breaking Crypto News"'
-
-# Desktop notification (Linux)
-crypto-news --breaking --json | \
-  jq -r '.articles[0].title' | \
-  xargs notify-send "Breaking Crypto News"
-```
-
-### Scripting
-
-```bash
-#!/bin/bash
-# daily-digest.sh - Send daily crypto digest
-
-ARTICLES=$(crypto-news -n 10 --json)
-COUNT=$(echo "$ARTICLES" | jq '.articles | length')
-
-echo "📰 Daily Crypto Digest - $(date +%Y-%m-%d)"
-echo "================================"
-echo ""
-echo "$ARTICLES" | jq -r '.articles[] | "• \(.title)\n  \(.source) • \(.timeAgo)\n"'
-echo ""
-echo "Total: $COUNT articles"
-```
-
-## Output Formats
-
-### Default (Table)
-
-```
-📰 Latest Crypto News
-
-1. Bitcoin Surges Past $100K as ETF Inflows Hit Record
-   CoinDesk • 2 hours ago
-   Institutional demand continues to drive the rally...
-
-2. Ethereum Dencun Upgrade Goes Live
-   The Block • 4 hours ago
-   Major scalability improvements for Layer 2...
-
-3. SEC Approves First Spot Ethereum ETF
-   Reuters • 5 hours ago
-   Historic decision opens institutional access...
-```
-
-### JSON Output
-
-```bash
-crypto-news --json
-```
-
-```json
-{
-  "articles": [
-    {
-      "title": "Bitcoin Surges Past $100K as ETF Inflows Hit Record",
-      "link": "https://coindesk.com/...",
-      "description": "Institutional demand continues...",
-      "pubDate": "2026-02-02T10:00:00Z",
-      "source": "CoinDesk",
-      "timeAgo": "2 hours ago"
-    }
-  ],
-  "totalCount": 150,
-  "fetchedAt": "2026-02-02T12:00:00Z"
-}
-```
-
-## Configuration
-
-### Environment Variables
-
-| Variable | Description | Default |
-|----------|-------------|---------|
-| `FCN_BASE_URL` | API base URL | `https://cryptocurrency.cv` |
-| `FCN_API_KEY` | API key (optional) | |
-| `NO_COLOR` | Disable colors | |
-
-```bash
-# Use custom API endpoint
-export FCN_BASE_URL="https://your-instance.com"
-crypto-news
-
-# Disable colors
-NO_COLOR=1 crypto-news
-```
-
-### Aliases
-
-Add to your shell profile (`~/.bashrc`, `~/.zshrc`):
-
-```bash
-# Quick aliases
-alias cn="crypto-news"
-alias btcnews="crypto-news --bitcoin"
-alias ethnews="crypto-news --ethereum"
-alias defi="crypto-news --defi"
-alias breaking="crypto-news --breaking"
-alias trending="crypto-news --trending"
-
-# Functions
-cryptosearch() {
-  crypto-news -s "$1" -n "${2:-10}"
-}
-```
-
-## Advanced Usage
-
-### Cron Jobs
-
-```bash
-# Add to crontab
-crontab -e
-
-# Check breaking news every 15 minutes
-*/15 * * * * /usr/local/bin/crypto-news --breaking --json >> /var/log/crypto-breaking.log
-
-# Daily digest at 8 AM
-0 8 * * * /usr/local/bin/crypto-news -n 20 | mail -s "Daily Crypto Digest" you@email.com
-```
-
-### Docker
-
-```dockerfile
-FROM node:20-alpine
-COPY cli/ /cli
-RUN cd /cli && npm install
-ENTRYPOINT ["crypto-news"]
-```
-
-```bash
-docker build -t crypto-news .
-docker run crypto-news --trending
-```
-
-### GitHub Actions
-
-```yaml
-name: Crypto News Alert
-on:
-  schedule:
-    - cron: '0 */4 * * *'  # Every 4 hours
-
-jobs:
-  alert:
-    runs-on: ubuntu-latest
-    steps:
-      - name: Install CLI
-        run: cd cli && npm install
-      
-      - name: Check Breaking News
-        run: |
-          NEWS=$(crypto-news --breaking --json)
-          COUNT=$(echo "$NEWS" | jq '.articles | length')
-          if [ "$COUNT" -gt 0 ]; then
-            echo "🔥 $COUNT breaking articles found"
-            echo "$NEWS" | jq -r '.articles[].title'
-          fi
+0 9 * * * /usr/local/bin/fcn trending --format csv > "$HOME/crypto-trending.csv"
 ```
 
 ## Troubleshooting
 
-### No Results
+**`fcn: command not found`.** Run `npm link` again inside `cli/`, and check that the `bin` folder under `npm prefix -g` is on your `PATH`.
 
-1. Check internet connection
-2. Verify API is accessible:
-   ```bash
-   curl https://cryptocurrency.cv/api/health
-   ```
-3. Try with `--json` flag to see raw response
+**Rate limited (HTTP 429).** The CLI sends no API key, so it shares the anonymous limit of your IP: 120 requests an hour for `news`, `prices`, `fear-greed`, `sources`, `trending` and `watch`, and 20 for `search`, `market`, `gas` and `ask`. `news` prints at most 3 articles for the same reason; `search` is not capped. With an API key, call the API directly with `curl -H "X-API-Key: your-key"`.
 
-### Slow Response
+## Related
 
-1. The API caches results, first request may be slower
-2. Use `--limit` to reduce data transferred
-3. Check your network latency
-
-### Colors Not Working
-
-1. Some terminals don't support ANSI colors
-2. Use `--no-color` flag
-3. Set `NO_COLOR=1` environment variable
-
-## API Endpoints Used
-
-| Command | Endpoint |
-|---------|----------|
-| `crypto-news` | `GET /api/news` |
-| `--breaking` | `GET /api/breaking` |
-| `--trending` | `GET /api/trending` |
-| `--bitcoin` | `GET /api/news?ticker=BTC` |
-| `--defi` | `GET /api/defi` |
-| `-s <query>` | `GET /api/search?q=<query>` |
-| `--sources` | `GET /api/sources` |
-
-## Contributing
-
-Found a bug or want a feature? [Open an issue](https://github.com/nirholas/cryptocurrency.cv/issues)!
-
-## License
-
-Source-available, all rights reserved; the hosted API is free to use. See LICENSE.
+- [Terminal Dashboard](terminal.md)
+- [API Reference](../API.md)
+- [Source code](https://github.com/nirholas/cryptocurrency.cv/tree/main/cli)

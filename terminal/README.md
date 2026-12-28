@@ -1,99 +1,38 @@
-# 🖥️ Crypto News Terminal Dashboard
+# Crypto News Terminal Dashboard
 
-Real-time crypto news in your terminal with live updates, price charts, sentiment analysis, and more.
+A full-screen dashboard with news, prices, Fear & Greed, sentiment and trending topics from [cryptocurrency.cv](https://cryptocurrency.cv).
 
-![Terminal Dashboard](../docs/assets/terminal-dashboard.png)
+## Install
 
-## Quick Start
-
-```bash
-npx crypto-news-cli
-```
-
-## Installation
+It is not on npm. It needs Node 22.20+ or 24.5+.
 
 ```bash
-npm install -g crypto-news-cli
+git clone https://github.com/nirholas/cryptocurrency.cv.git
+cd cryptocurrency.cv/terminal
+npm install
+node index.js
 ```
 
-## Usage
-
-```bash
-# Full dashboard
-crypto-news
-
-# Watch mode with live updates
-crypto-news --watch
-
-# Minimal mode - just headlines
-crypto-news --minimal
-
-# Filter by ticker
-crypto-news --ticker BTC
-
-# Filter by source
-crypto-news --source coindesk
-
-# Custom limit
-crypto-news --limit 50
-```
-
-## Dashboard Features
-
-```
-┌─────────────────────────────────────────────────────────────────┐
-│ 🆓 FREE CRYPTO NEWS          | Press q to quit | r to refresh  │
-├─────────────────────────────────────────┬───────────────────────┤
-│ 📰 Latest News                          │ 😱 Fear & Greed: 72  │
-│                                         │ ████████████░░░ 72%  │
-│ 🟢 Bitcoin Surges Past $100K           ├───────────────────────┤
-│   CoinDesk • 2 min ago                  │ 🔥 Trending          │
-│                                         │ • Bitcoin (45)       │
-│ 🔴 SEC Delays ETF Decision             │ • ETF (32)           │
-│   The Block • 15 min ago                │ • Ethereum (28)      │
-│                                         ├───────────────────────┤
-│ ⚪ New DeFi Protocol Launches           │ 💰 Prices            │
-│   Decrypt • 1 hour ago                  │ BTC  $98,500  +2.3%  │
-│                                         │ ETH  $3,250   +1.8%  │
-│                                         │ SOL  $145     +5.2%  │
-├─────────────────────────────────────────┴───────────────────────┤
-│ 📊 Sentiment    │ 📡 Sources      │ ℹ️ Status                  │
-│  ██ Bullish 65% │ █████ CoinDesk │ Last update: 12:30:00      │
-│  ░░ Bearish 35% │ ████  TheBlock │ 🔴 LIVE                    │
-└─────────────────┴─────────────────┴─────────────────────────────┘
-```
+`npm link` in the same folder adds a `crypto-news` command.
 
 ## Options
 
 | Option | Description |
 |--------|-------------|
-| `-w, --watch` | Enable real-time updates via SSE |
-| `-t, --ticker <symbol>` | Filter by ticker (BTC, ETH, etc.) |
-| `-l, --limit <number>` | Number of articles (default: 20) |
-| `-s, --source <source>` | Filter by source |
-| `--sentiment` | Show sentiment analysis |
-| `--fear-greed` | Show Fear & Greed Index |
-| `--minimal` | Minimal mode - just headlines |
+| `-w, --watch` | Update when news arrives, over the live event stream |
+| `-t, --ticker <symbol>` | Only news and sentiment about one coin (BTC, ETH, etc.) |
+| `-l, --limit <number>` | Number of articles (default 20) |
+| `-s, --source <source>` | One news source, by its key from `/api/sources` |
+| `--minimal` | Print headlines and exit |
 
-## Keyboard Shortcuts
+Press `r` to refresh and `q`, `Esc` or `Ctrl+C` to quit. Without `--watch` the news and prices refresh every 5 minutes.
 
-| Key | Action |
-|-----|--------|
-| `q` / `Esc` | Quit |
-| `r` | Refresh |
-| `↑` / `↓` | Scroll news |
+## Limits
 
-## API
+Without a key the API returns at most 3 articles for the latest news and allows 120 requests an hour for news and prices, 20 for search and sentiment. Set `CRYPTO_NEWS_API_KEY` to a [key](https://cryptocurrency.cv/keys) to raise that.
 
-Uses the free [Free Crypto News API](https://cryptocurrency.cv):
-
-- `/api/news` - Latest news
-- `/api/sentiment` - AI sentiment analysis
-- `/api/fear-greed` - Fear & Greed Index
-- `/api/trending` - Trending topics
-- `/api/sse` - Real-time updates
+More: [terminal dashboard guide](../docs/integrations/terminal.md).
 
 ## License
 
-MIT
-
+Source-available, all rights reserved. See [LICENSE](../LICENSE).

@@ -1,280 +1,87 @@
-# 🤖 AI Platform Integration Examples
+# AI Platform Integration Examples
 
-Complete tutorials for using Free Crypto News API with various AI assistants and platforms.
+How to give an AI assistant, editor or agent framework live crypto news and market data from [cryptocurrency.cv](https://cryptocurrency.cv).
 
-## Supported Platforms
-
-| Platform | Type | Integration Method | Tutorial |
-|----------|------|-------------------|----------|
-| [ChatGPT](#chatgpt) | OpenAI | Custom GPT / Plugin / Developer Mode | [chatgpt.md](chatgpt.md) |
-| [Claude](#claude) | Anthropic | MCP Server (stdio) | [claude.md](claude.md) |
-| [LobeHub](#lobehub) | Open Source | Plugin System | [lobehub.md](lobehub.md) |
-| [OpenWebUI](#openwebui) | Open Source | Tools / Functions | [openwebui.md](openwebui.md) |
-| [Cursor](#cursor) | AI IDE | MCP / Direct API | [cursor.md](cursor.md) |
-| [Windsurf](#windsurf) | AI IDE | MCP / Context | [windsurf.md](windsurf.md) |
-| [Continue.dev](#continuedev) | VSCode Extension | Context Provider | [continue.md](continue.md) |
-| [LangChain](#langchain) | Framework | Custom Tool | [langchain.md](langchain.md) |
-| [AutoGPT](#autogpt) | Agent | Plugin | [autogpt.md](autogpt.md) |
-| [CrewAI](#crewai) | Agent Framework | Tool | [crewai.md](crewai.md) |
-
----
-
-## Quick Comparison
-
-| Platform | Best For | Setup Complexity | Real-time | MCP Support |
-|----------|----------|------------------|-----------|-------------|
-| ChatGPT | General users | ⭐ Easy | ❌ | ✅ via SSE |
-| Claude | Power users | ⭐⭐ Medium | ✅ | ✅ Native |
-| LobeHub | Self-hosted | ⭐⭐ Medium | ✅ | ✅ Gateway |
-| OpenWebUI | Local LLMs | ⭐⭐ Medium | ✅ | ❌ |
-| Cursor | Developers | ⭐ Easy | ✅ | ✅ Native |
-| Windsurf | Developers | ⭐ Easy | ✅ | ✅ Native |
-| Continue.dev | VSCode users | ⭐⭐ Medium | ✅ | ✅ Native |
-| LangChain | Python/JS devs | ⭐⭐⭐ Advanced | ✅ | ❌ |
-| AutoGPT | Autonomous agents | ⭐⭐⭐ Advanced | ✅ | ❌ |
-| CrewAI | Multi-agent teams | ⭐⭐⭐ Advanced | ✅ | ❌ |
-
----
-
-## ChatGPT
-
-### Method 1: Custom GPT (Easiest)
-
-1. Go to [ChatGPT GPT Builder](https://chat.openai.com/gpts/editor)
-2. Create a new GPT
-3. Add this to the Instructions:
+Almost every platform here speaks MCP, so the setup is usually one URL:
 
 ```
-You are a crypto news expert. Use the Free Crypto News API to fetch real-time cryptocurrency news.
-
-API Base: https://cryptocurrency.cv
-
-Available endpoints:
-- GET /api/news - Latest news
-- GET /api/search?q={query} - Search news
-- GET /api/ai/sentiment?asset={symbol} - Get sentiment
-- GET /api/market/fear-greed - Fear & Greed Index
-- GET /api/trending - Trending topics
+https://cryptocurrency.cv/api/mcp
 ```
 
-4. Under "Actions", add the OpenAPI schema from:
-   `https://cryptocurrency.cv/chatgpt/openapi.yaml`
+It is a hosted Streamable HTTP server. There is nothing to install and no key is needed to start.
 
-### Method 2: Developer Mode (Advanced)
+| Platform | Setup | Guide |
+|----------|-------|-------|
+| ChatGPT | Custom MCP server | [chatgpt.md](chatgpt.md) |
+| Claude (Code, Desktop, claude.ai, API) | MCP | [claude.md](claude.md) |
+| Cursor | `.cursor/mcp.json` | [cursor.md](cursor.md) |
+| Windsurf (now Devin Desktop) | `.devin/mcp_config.json` | [windsurf.md](windsurf.md) |
+| Continue | `.continue/mcpServers/*.yaml` | [continue.md](continue.md) |
+| LobeHub | Connector (MCP) | [lobehub.md](lobehub.md) |
+| Open WebUI | MCP connection or Python tool | [openwebui.md](openwebui.md) |
+| LangChain | MCP adapter or custom tools | [langchain.md](langchain.md) |
+| CrewAI | `mcps` field or custom tools | [crewai.md](crewai.md) |
+| AutoGPT | MCP Tool block | [autogpt.md](autogpt.md) |
 
-See [chatgpt.md](chatgpt.md) for full MCP/SSE integration.
+## Local server
 
----
+For clients that only run local (stdio) servers, use the npm package. It needs Node 22.20+ or 24.5+.
 
-## Claude
-
-### Claude Desktop Integration
-
-1. Install the MCP server:
-```bash
-git clone https://github.com/nirholas/free-crypto-news.git
-cd free-crypto-news/mcp
-npm install
-```
-
-2. Add to Claude config (`~/Library/Application Support/Claude/claude_desktop_config.json`):
 ```json
 {
   "mcpServers": {
     "crypto-news": {
-      "command": "node",
-      "args": ["/path/to/free-crypto-news/mcp/index.js"]
+      "command": "npx",
+      "args": ["-y", "@nirholas/free-crypto-news-mcp"]
     }
   }
 }
 ```
 
-3. Restart Claude Desktop
+Optional environment variables: `CRYPTO_NEWS_API_KEY`, `CRYPTO_NEWS_API_BASE`, `CRYPTO_NEWS_TIMEOUT_MS`.
 
-4. Try: "Get me the latest Bitcoin news with sentiment analysis"
+The hosted server and the package offer nearly the same data under partly different tool names (`get_crypto_news` hosted, `get_latest_news` in the package). The package's tools are listed in [mcp/README.md](../../mcp/README.md#tools); on either server, `list_endpoints` returns the live list.
 
----
+## Limits
 
-## LobeHub
+| Caller | Allowance |
+|--------|-----------|
+| No key: news, prices, `/api/market/*`, fear-greed, trending, signals, archive, exchanges, unlocks, sources, RSS | 120 requests per hour per IP |
+| No key: other routes | 20 requests per hour per IP. Send `Accept: application/json`; without it, clients the API does not recognise get 10 |
+| `X-API-Key` header | Set by plan, see [pricing](https://cryptocurrency.cv/pricing) |
 
-See [lobehub.md](lobehub.md) for full setup with plugin manifest and agent configuration.
+- `/api/news` returns at most 3 articles per request without a key.
+- `/api/premium/*` and `/api/v1/*` need a key or an [x402](../../docs/X402.md) payment. If any other route answers `402`, the response body states the price.
+- A `429` carries `Retry-After`. Ten of them within ten minutes blocks the IP for an hour, so back off instead of retrying.
 
----
+## REST quick reference
 
-## OpenWebUI
+For platforms where you call the API yourself. Coin ids are CoinGecko ids (`bitcoin`); `asset` and `ticker` take symbols (`BTC`).
 
-OpenWebUI supports custom tools/functions that can call our API:
+| Request | Fields to read |
+|---------|----------------|
+| `GET /api/news?limit=10&category=bitcoin&source=coindesk` | `articles[]`: `title`, `link`, `description`, `source`, `pubDate`, `timeAgo` |
+| `GET /api/search?q=bitcoin+etf&limit=10` | `articles[]`, same shape |
+| `GET /api/breaking?limit=5` | `articles[]`, same shape |
+| `GET /api/trending?limit=10&hours=24` | `trending[]`: `topic`, `count`, `sentiment` |
+| `GET /api/sentiment?asset=BTC` | `market`: `overall`, `score` (-100 to 100), `confidence` (0 to 100), `summary` |
+| `GET /api/fear-greed` | `current`: `value`, `valueClassification` |
+| `GET /api/prices?coins=bitcoin,ethereum` | object keyed by coin id: `usd`, `usd_24h_change` |
+| `GET /api/market/coins?limit=20` | `coins[]`: `symbol`, `current_price`, `price_change_percentage_24h` |
+| `GET /api/ohlc?coinId=bitcoin&days=7` | array of `timestamp`, `open`, `high`, `low`, `close` |
+| `GET /api/whales?min_usd=1000000&limit=10` | `alerts[]`: `symbol`, `usd_value`, `from`, `to` |
+| `GET /api/trading/arbitrage?minSpread=0.5&limit=10` | `data.opportunities[]`: `symbol`, `buyExchange`, `sellExchange`, `netProfitPercent` |
+| `GET /api/gas` | `slow`, `standard`, `fast` (gwei) |
+| `GET /api/defi/summary` | `totalTvl`, `topProtocols[]` |
+| `GET /api/ask?q=why+did+bitcoin+move+today` | `answer`, `citations[]` |
 
-1. Open **Workspace** → **Tools** → **Create Tool**
-2. Paste the Python tool code from [openwebui.md](openwebui.md)
-3. Save and use in any chat
+`category` must be one of: `general`, `bitcoin`, `ethereum`, `solana`, `defi`, `nft`, `etf`, `macro`, `derivatives`, `onchain`, `institutional`, `research`, `quant`, `journalism`, `asia`, `tradfi`, `mainstream`, `mining`, `gaming`, `altl1`, `stablecoin`, `geopolitical`, `security`, `developer`, `layer2`, `trading`. Anything else is a `400`. For other topics such as regulation, use `/api/search`.
 
-See [openwebui.md](openwebui.md) for complete tool implementations.
-
----
-
-## Cursor
-
-Cursor AI supports MCP servers natively:
-
-1. Open Settings → Features → MCP
-2. Add the crypto-news server configuration
-3. Use tools in Chat or Composer
-
-See [cursor.md](cursor.md) for full tutorial with code generation examples.
-
----
-
-## Windsurf
-
-Windsurf supports MCP and Cascade for autonomous coding:
-
-1. Configure MCP in `~/.codeium/windsurf/mcp_config.json`
-2. Use Memories for persistent API context
-3. Let Cascade build complete features
-
-See [windsurf.md](windsurf.md) for complete integration guide.
-
----
-
-## Continue.dev
-
-Continue.dev VSCode extension supports MCP and custom context providers:
-
-1. Add MCP server to `~/.continue/config.json`
-2. Create slash commands for common tasks
-3. Use @docs for API reference
-
-See [continue.md](continue.md) for full configuration examples.
-
----
-
-## LangChain
-
-LangChain integration for Python and JavaScript:
-
-```python
-from langchain.tools import tool
-import requests
-
-@tool
-def get_crypto_news(limit: int = 10) -> str:
-    """Get latest crypto news."""
-    response = requests.get(
-        "https://cryptocurrency.cv/api/news",
-        params={"limit": limit}
-    )
-    return response.json()
-```
-
-See [langchain.md](langchain.md) for complete toolkit, agents, and RAG examples.
-
----
-
-## AutoGPT
-
-AutoGPT plugin for autonomous crypto research:
-
-1. Clone the plugin to `autogpt/plugins/crypto_news_plugin`
-2. Add to `ALLOWLISTED_PLUGINS` in `.env`
-3. Use commands like `crypto_news`, `crypto_sentiment`
-
-See [autogpt.md](autogpt.md) for full plugin implementation.
-
----
-
-## CrewAI
-
-CrewAI multi-agent integration for collaborative research:
-
-```python
-from crewai import Agent, Crew
-from crypto_tools import CRYPTO_TOOLS
-
-analyst = Agent(
-    role="Crypto Analyst",
-    tools=CRYPTO_TOOLS
-)
-
-crew = Crew(agents=[analyst], tasks=[...])
-crew.kickoff()
-```
-
-See [crewai.md](crewai.md) for complete crew implementations.
-
----
-
-## Getting Started
-
-1. Choose your platform from the list above
-2. Follow the step-by-step tutorial
-3. Start asking about crypto news!
-
-**No API key required** for basic usage.
-
----
-
-## All Tutorials
-
-| Tutorial | Lines | Description |
-|----------|-------|-------------|
-| [chatgpt.md](chatgpt.md) | ~400 | Custom GPT, Plugin, Developer Mode MCP |
-| [claude.md](claude.md) | ~450 | MCP Server, Projects, API examples |
-| [lobehub.md](lobehub.md) | ~500 | Plugin manifest, Agent, MCP Gateway |
-| [openwebui.md](openwebui.md) | ~500 | Tools/Functions, Model Files, RAG |
-| [cursor.md](cursor.md) | ~450 | MCP, Docs, Notepads, Rules |
-| [windsurf.md](windsurf.md) | ~400 | MCP, Memories, Cascade |
-| [continue.md](continue.md) | ~400 | MCP, Context Providers, Slash Commands |
-| [langchain.md](langchain.md) | ~600 | Tools, Agents, LangGraph, RAG |
-| [autogpt.md](autogpt.md) | ~500 | Plugin, Commands, Agent Goals |
-| [crewai.md](crewai.md) | ~600 | Tools, Crews, Hierarchical Agents |
-
-**Total: ~4,800 lines of tutorials across 10 platforms**
-
----
-
-## API Quick Reference
-
-```bash
-# Latest news
-curl https://cryptocurrency.cv/api/news?limit=10
-
-# Search
-curl "https://cryptocurrency.cv/api/search?q=bitcoin+etf"
-
-# Sentiment
-curl https://cryptocurrency.cv/api/ai/sentiment?asset=BTC
-
-# Fear & Greed
-curl https://cryptocurrency.cv/api/market/fear-greed
-
-# Trending
-curl https://cryptocurrency.cv/api/trending
-```
-
----
-
-## MCP Server
-
-For Claude, Cursor, Windsurf, Continue.dev, and other MCP-compatible tools:
-
-**Local (stdio):**
-```bash
-git clone https://github.com/nirholas/free-crypto-news.git
-cd free-crypto-news/mcp && npm install
-```
-
-**Remote (SSE):**
-```
-https://plugins.support/sse
-```
-
----
+`/api/news` ignores parameters it does not know, so `?ticker=BTC` or `?search=etf` returns unfiltered news. Use `category` or `/api/search`.
 
 ## Links
 
-- **API Documentation:** https://cryptocurrency.cv/docs/api
-- **MCP Server:** /mcp/ in this repository
-- **OpenAPI Schema:** https://cryptocurrency.cv/chatgpt/openapi.yaml
-- **Code Examples:** ../python/, ../javascript/, ../typescript/
-- **GitHub:** https://github.com/nirholas/free-crypto-news
+- API docs: <https://cryptocurrency.cv/developers>
+- OpenAPI: <https://cryptocurrency.cv/api/openapi.json>
+- MCP reference: [docs/integrations/mcp.md](../../docs/integrations/mcp.md)
+- Repository: <https://github.com/nirholas/cryptocurrency.cv>

@@ -176,7 +176,7 @@ curl -O https://cryptocurrency.cv/widget/ticker.js
 curl -O https://cryptocurrency.cv/widget/carousel.js
 ```
 
-`ticker.js` and `carousel.js` call `https://cryptocurrency.cv/api/news` (and `/api/<category>`) directly, which allows cross-origin requests. `embed.js` frames `https://cryptocurrency.cv/embed/*`; if you run your own deployment, change the `BASE_URL` constant at the top of the file.
+`ticker.js` and `carousel.js` call `https://cryptocurrency.cv/api/news` (or `/api/bitcoin`, `/api/defi` and similar) directly, which allows cross-origin requests. `embed.js` frames `https://cryptocurrency.cv/embed/*`; if you run your own deployment, change the `BASE_URL` constant at the top of the file.
 
 ## Source code
 

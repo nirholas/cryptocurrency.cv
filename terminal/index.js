@@ -14,13 +14,14 @@
 /**
  * 🆓 Free Crypto News - Terminal Dashboard
  * 
- * Real-time crypto news in your terminal with live updates,
- * price charts, sentiment analysis, and more.
- * 
+ * Crypto news, prices, sentiment and trending topics in your terminal.
+ *
  * Usage:
- *   npx crypto-news-cli
- *   npx crypto-news-cli --watch
- *   npx crypto-news-cli --ticker BTC
+ *   node index.js
+ *   node index.js --watch
+ *   node index.js --ticker BTC
+ *
+ * CRYPTO_NEWS_API_KEY (optional) is sent as X-API-Key.
  */
 
 import blessed from 'blessed';
@@ -39,11 +40,9 @@ program
   .description('Real-time crypto news dashboard in your terminal')
   .version('1.0.0')
   .option('-w, --watch', 'Enable real-time updates via SSE')
-  .option('-t, --ticker <symbol>', 'Filter by ticker (BTC, ETH, etc.)')
+  .option('-t, --ticker <symbol>', 'Only news and sentiment about one coin (BTC, ETH, etc.)')
   .option('-l, --limit <number>', 'Number of articles', '20')
   .option('-s, --source <source>', 'Filter by source')
-  .option('--sentiment', 'Show sentiment analysis')
-  .option('--fear-greed', 'Show Fear & Greed Index')
   .option('--minimal', 'Minimal mode - just headlines')
   .parse();
 
@@ -54,43 +53,36 @@ const colors = {
   bullish: chalk.green,
   bearish: chalk.red,
   neutral: chalk.gray,
-  breaking: chalk.bgRed.white.bold,
   source: chalk.cyan,
   time: chalk.dim,
   title: chalk.white.bold,
 };
 
+const headers = process.env.CRYPTO_NEWS_API_KEY ? { 'X-API-Key': process.env.CRYPTO_NEWS_API_KEY } : {};
+
 // Fetch data from API
-async function fetchNews(opts = {}) {
-  const params = new URLSearchParams({
-    limit: opts.limit || options.limit,
-    ...(opts.source && { source: opts.source }),
-    ...(options.source && { source: options.source }),
-  });
-  
-  const response = await fetch(`${API_BASE}/news?${params}`);
+async function get(path) {
+  const response = await fetch(`${API_BASE}${path}`, { headers });
+  if (response.status === 429) throw new Error('Rate limit reached, try again later');
+  if (!response.ok) throw new Error(`${path.split('?')[0]} answered ${response.status}`);
   return response.json();
 }
 
-async function fetchSentiment() {
-  const response = await fetch(`${API_BASE}/sentiment?limit=10`);
-  return response.json();
+async function fetchNews() {
+  if (options.ticker) {
+    const params = new URLSearchParams({ q: options.ticker, type: 'news', limit: options.limit });
+    return get(`/search?${params}`);
+  }
+  const params = new URLSearchParams({ limit: options.limit });
+  if (options.source) params.set('source', options.source);
+  return get(`/news?${params}`);
 }
 
-async function fetchFearGreed() {
-  const response = await fetch(`${API_BASE}/fear-greed`);
-  return response.json();
-}
-
-async function fetchTrending() {
-  const response = await fetch(`${API_BASE}/trending?limit=5`);
-  return response.json();
-}
-
-async function fetchPrices() {
-  const response = await fetch(`${API_BASE}/market/coins?ids=bitcoin,ethereum,solana,cardano,dogecoin&vs_currency=usd`);
-  return response.json();
-}
+const fetchSentiment = () =>
+  get(options.ticker ? `/sentiment?asset=${encodeURIComponent(options.ticker)}` : '/sentiment');
+const fetchFearGreed = async () => (await get('/fear-greed?days=1')).current;
+const fetchTrending = async () => (await get('/trending?limit=5')).trending;
+const fetchPrices = async () => (await get('/market/coins?limit=5')).coins;
 
 // Minimal mode - just print headlines
 async function runMinimal() {
@@ -100,17 +92,8 @@ async function runMinimal() {
   const { articles } = await fetchNews();
   
   articles.forEach((article, i) => {
-    const sentiment = article.sentiment || 'neutral';
-    const sentimentIcon = sentiment === 'bullish' ? '🟢' : sentiment === 'bearish' ? '🔴' : '⚪';
-    const isBreaking = article.isBreaking ? colors.breaking(' BREAKING ') + ' ' : '';
-    
-    console.log(
-      chalk.dim(`${String(i + 1).padStart(2, '0')}.`) +
-      ` ${isBreaking}${colors.title(article.title)}`
-    );
-    console.log(
-      `    ${sentimentIcon} ${colors.source(article.source)} • ${colors.time(article.timeAgo)}`
-    );
+    console.log(chalk.dim(`${String(i + 1).padStart(2, '0')}.`) + ` ${colors.title(article.title)}`);
+    console.log(`    ${colors.source(article.source)} • ${colors.time(article.timeAgo)}`);
     console.log();
   });
   
@@ -204,21 +187,13 @@ async function runDashboard() {
   async function updateNews() {
     try {
       const { articles } = await fetchNews();
-      newsList.setContent('');
-      
-      articles.forEach((article, i) => {
-        const sentiment = article.sentiment || 'neutral';
-        const sentimentIcon = sentiment === 'bullish' ? '🟢' : sentiment === 'bearish' ? '🔴' : '⚪';
-        const isBreaking = article.isBreaking ? chalk.bgRed.white(' BREAKING ') + ' ' : '';
-        
-        newsList.log(
-          `${isBreaking}${chalk.white.bold(article.title)}`
-        );
-        newsList.log(
-          `  ${sentimentIcon} ${chalk.cyan(article.source)} • ${chalk.dim(article.timeAgo)}`
-        );
+      newsList.logLines = [];
+      articles.forEach((article) => {
+        newsList.log(chalk.white.bold(article.title));
+        newsList.log(`  ${chalk.cyan(article.source)} • ${chalk.dim(article.timeAgo)}`);
         newsList.log('');
       });
+      showSources(articles);
     } catch (e) {
       newsList.log(chalk.red(`Error: ${e.message}`));
     }
@@ -226,81 +201,68 @@ async function runDashboard() {
 
   async function updateFearGreed() {
     try {
-      const data = await fetchFearGreed();
-      fearGreedGauge.setPercent(data.value);
-      fearGreedGauge.setLabel(` 😱 Fear & Greed: ${data.value} (${data.classification}) `);
-      
-      // Color based on value
-      if (data.value < 25) fearGreedGauge.setOptions({ stroke: 'red' });
-      else if (data.value < 50) fearGreedGauge.setOptions({ stroke: 'yellow' });
-      else if (data.value < 75) fearGreedGauge.setOptions({ stroke: 'green' });
-      else fearGreedGauge.setOptions({ stroke: 'cyan' });
-    } catch (e) {
-      // Ignore errors
+      const { value, valueClassification } = await fetchFearGreed();
+      fearGreedGauge.setLabel(` 😱 Fear & Greed: ${value} (${valueClassification}) `);
+      const stroke = value < 25 ? 'red' : value < 50 ? 'yellow' : value < 75 ? 'green' : 'cyan';
+      fearGreedGauge.setOptions({ stroke });
+      fearGreedGauge.setPercent(value);
+    } catch {
+      fearGreedGauge.setLabel(' 😱 Fear & Greed: no data ');
     }
   }
 
   async function updateTrending() {
     try {
-      const data = await fetchTrending();
-      const items = data.topics?.map(t => `${t.topic} (${t.count})`) || ['No data'];
-      trendingBox.setItems(items);
-    } catch (e) {
+      const topics = await fetchTrending();
+      trendingBox.setItems(topics.length ? topics.map((t) => `${t.topic} (${t.count})`) : ['No data']);
+    } catch {
       trendingBox.setItems(['Error loading']);
     }
   }
 
   async function updatePrices() {
     try {
-      const data = await fetchPrices();
-      const coins = data.coins || data || [];
-      const tableData = coins.slice(0, 5).map(coin => [
-        coin.symbol?.toUpperCase() || 'N/A',
-        `$${(coin.current_price || coin.price || 0).toLocaleString()}`,
-        `${(coin.price_change_percentage_24h || 0).toFixed(1)}%`,
-      ]);
+      const coins = await fetchPrices();
       pricesTable.setData({
         headers: ['Coin', 'Price', '24h'],
-        data: tableData,
+        data: coins.map((coin) => [
+          coin.symbol.toUpperCase(),
+          `$${coin.current_price.toLocaleString()}`,
+          `${(coin.price_change_percentage_24h ?? 0).toFixed(1)}%`,
+        ]),
       });
-    } catch (e) {
-      // Ignore
+    } catch {
+      pricesTable.setLabel(' 💰 Prices: no data ');
     }
   }
 
   async function updateSentiment() {
     try {
-      const data = await fetchSentiment();
-      const market = data.market || {};
-      
-      sentimentDonut.setData([
-        { label: 'Bullish', percent: market.score || 50, color: 'green' },
-        { label: 'Bearish', percent: 100 - (market.score || 50), color: 'red' },
-      ]);
-    } catch (e) {
-      // Ignore
+      const { distribution: d } = await fetchSentiment();
+      const counts = [
+        ['Bullish', d.very_bullish + d.bullish, 'green'],
+        ['Neutral', d.neutral, 'yellow'],
+        ['Bearish', d.very_bearish + d.bearish, 'red'],
+      ];
+      const total = counts.reduce((sum, [, count]) => sum + count, 0) || 1;
+      sentimentDonut.setData(
+        counts.map(([label, count, color]) => ({ label, percent: Math.round((count / total) * 100), color })),
+      );
+    } catch {
+      sentimentDonut.setLabel(' 📊 Market Sentiment: no data ');
     }
   }
 
-  async function updateSources() {
-    try {
-      const { articles } = await fetchNews({ limit: 50 });
-      const sourceCounts = {};
-      articles.forEach(a => {
-        sourceCounts[a.sourceKey || a.source] = (sourceCounts[a.sourceKey || a.source] || 0) + 1;
-      });
-      
-      const sorted = Object.entries(sourceCounts)
-        .sort((a, b) => b[1] - a[1])
-        .slice(0, 5);
-      
-      sourcesBar.setData({
-        titles: sorted.map(s => s[0].slice(0, 6)),
-        data: sorted.map(s => s[1]),
-      });
-    } catch (e) {
-      // Ignore
-    }
+  function showSources(articles) {
+    const counts = {};
+    articles.forEach(({ sourceKey, source }) => {
+      const key = sourceKey || source;
+      counts[key] = (counts[key] || 0) + 1;
+    });
+    const top = Object.entries(counts)
+      .sort((a, b) => b[1] - a[1])
+      .slice(0, 5);
+    sourcesBar.setData({ titles: top.map(([name]) => name.slice(0, 6)), data: top.map(([, count]) => count) });
   }
 
   function updateStatus(message) {
@@ -325,7 +287,6 @@ async function runDashboard() {
       updateTrending(),
       updatePrices(),
       updateSentiment(),
-      updateSources(),
     ]);
     
     updateStatus('Ready');
@@ -346,11 +307,12 @@ async function runDashboard() {
     });
     
     es.addEventListener('breaking', (event) => {
-      const article = JSON.parse(event.data);
-      newsList.log(chalk.bgRed.white.bold(' 🚨 BREAKING '));
-      newsList.log(chalk.white.bold(article.title));
-      newsList.log(`  ${chalk.cyan(article.source)}`);
-      newsList.log('');
+      for (const article of JSON.parse(event.data).articles) {
+        newsList.log(chalk.bgRed.white.bold(' 🚨 BREAKING '));
+        newsList.log(chalk.white.bold(article.title));
+        newsList.log(`  ${chalk.cyan(article.source)}`);
+        newsList.log('');
+      }
       screen.render();
     });
     
@@ -368,7 +330,7 @@ async function runDashboard() {
     await initialLoad();
   });
 
-  // Auto refresh every 60s
+  // Auto refresh every 5 minutes: 24 requests an hour of the 120 an address gets
   setInterval(async () => {
     if (!options.watch) {
       await updateNews();
@@ -376,7 +338,7 @@ async function runDashboard() {
       updateStatus('Auto-refreshed');
       screen.render();
     }
-  }, 60000);
+  }, 300000);
 
   // Start
   await initialLoad();

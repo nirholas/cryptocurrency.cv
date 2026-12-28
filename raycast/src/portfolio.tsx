@@ -1,7 +1,7 @@
 /**
  * @copyright 2024-2026 nirholas. All rights reserved.
  * @license SPDX-License-Identifier: SEE LICENSE IN LICENSE
- * @see https://github.com/nirholas/free-crypto-news
+ * @see https://github.com/nirholas/cryptocurrency.cv
  *
  * This file is part of free-crypto-news.
  * Unauthorized copying, modification, or distribution is strictly prohibited.
@@ -9,206 +9,203 @@
  */
 
 import { useEffect, useState } from "react";
-import {
-  Detail,
-  List,
-  ActionPanel,
-  Action,
-  Icon,
-  Color,
-  LocalStorage,
-  showToast,
-  Toast,
-  Form,
-  useNavigation,
-  getPreferenceValues,
-} from "@raycast/api";
-
-const API_BASE =
-  (getPreferenceValues<{ apiBaseUrl?: string }>().apiBaseUrl as string) ||
-  "https://cryptocurrency.cv/api";
+import { Action, ActionPanel, Color, Form, Icon, List, LocalStorage, Toast, showToast, useNavigation } from "@raycast/api";
+import { EmptyState, SITE, fetchApi, formatPercent, formatUsd, useApi } from "./api";
 
 const STORAGE_KEY = "crypto-portfolio";
+/** What /market/compare takes in one request. */
+const MAX_COINS = 25;
 
-interface Holding {
+interface Coin {
+  /** CoinGecko id, which is what the price endpoints take. */
+  id: string;
   symbol: string;
+  name: string;
+}
+
+interface Holding extends Coin {
   amount: number;
 }
 
-interface PriceEntry {
-  usd: number;
-  change24h: number;
+/** Holdings saved by version 1 have a ticker and no id. */
+type StoredHolding = Partial<Coin> & { symbol: string; amount: number };
+
+interface CoinSearchResponse {
+  coins: (Coin & { market_cap_rank: number | null })[];
 }
 
-// ---------------------------------------------------------------------------
-// Add holding form
-// ---------------------------------------------------------------------------
+/** /market/compare leaves out the ids it does not know. */
+interface CompareResponse {
+  coins: { id: string; current_price: number; price_change_percentage_24h: number | null }[];
+}
 
-function AddHoldingForm(props: { onAdd: (h: Holding) => void }) {
+/** Finds the coin meant by a ticker, name or id. Among equal tickers the largest coin wins. */
+async function findCoin(text: string): Promise<Coin> {
+  const wanted = text.trim().replace(/^\$/, "").toLowerCase();
+  if (wanted.length < 2) throw new Error("Enter a coin symbol or name.");
+  const { coins } = await fetchApi<CoinSearchResponse>("/market/search", { q: wanted });
+  const rank = (coin: { market_cap_rank: number | null }) => coin.market_cap_rank ?? Infinity;
+  const match = coins
+    .filter((coin) => [coin.id, coin.symbol, coin.name].some((value) => value.toLowerCase() === wanted))
+    .sort((a, b) => rank(a) - rank(b))[0];
+  if (!match) throw new Error(`No coin has the symbol or name "${text.trim()}".`);
+  return { id: match.id, symbol: match.symbol, name: match.name };
+}
+
+function mergeHolding(holdings: Holding[], added: Holding): Holding[] {
+  return holdings.some((h) => h.id === added.id)
+    ? holdings.map((h) => (h.id === added.id ? { ...h, amount: h.amount + added.amount } : h))
+    : [...holdings, added];
+}
+
+async function loadHoldings(): Promise<Holding[]> {
+  const raw = await LocalStorage.getItem<string>(STORAGE_KEY);
+  if (!raw) return [];
+  const saved = JSON.parse(raw) as StoredHolding[];
+  let holdings: Holding[] = [];
+  for (const stored of saved) {
+    const coin: Coin = stored.id ? (stored as Holding) : await findCoin(stored.symbol);
+    holdings = mergeHolding(holdings, { id: coin.id, symbol: coin.symbol, name: coin.name, amount: stored.amount });
+  }
+  if (saved.some((stored) => !stored.id)) await LocalStorage.setItem(STORAGE_KEY, JSON.stringify(holdings));
+  return holdings;
+}
+
+function AddHoldingForm(props: { onAdd: (holding: Holding) => Promise<void> }) {
   const { pop } = useNavigation();
+  const [isLoading, setIsLoading] = useState(false);
+
+  async function submit(values: { coin: string; amount: string }) {
+    const amount = Number(values.amount.trim().replace(",", "."));
+    if (!(amount > 0) || !Number.isFinite(amount)) {
+      await showToast(Toast.Style.Failure, "Invalid amount", "Enter a number above zero, for example 0.5");
+      return;
+    }
+    setIsLoading(true);
+    try {
+      const coin = await findCoin(values.coin);
+      await props.onAdd({ ...coin, amount });
+      await showToast(Toast.Style.Success, `Added ${amount} ${coin.symbol.toUpperCase()}`, coin.name);
+      pop();
+    } catch (error) {
+      await showToast(Toast.Style.Failure, "Could not add the coin", (error as Error).message);
+    } finally {
+      setIsLoading(false);
+    }
+  }
+
   return (
     <Form
+      isLoading={isLoading}
       actions={
         <ActionPanel>
-          <Action.SubmitForm
-            title="Add Holding"
-            onSubmit={(values: Form.Values) => {
-              const symbol = (values.symbol as string).trim().toLowerCase();
-              const amount = parseFloat(values.amount as string);
-              if (!symbol || isNaN(amount) || amount <= 0) {
-                showToast(Toast.Style.Failure, "Invalid input");
-                return;
-              }
-              props.onAdd({ symbol, amount });
-              pop();
-            }}
-          />
+          <Action.SubmitForm title="Add Holding" onSubmit={submit} />
         </ActionPanel>
       }
     >
-      <Form.TextField id="symbol" title="Coin Symbol" placeholder="e.g. btc" />
+      <Form.TextField id="coin" title="Coin" placeholder="Symbol or name, e.g. btc or bitcoin" />
       <Form.TextField id="amount" title="Amount" placeholder="e.g. 0.5" />
     </Form>
   );
 }
 
-// ---------------------------------------------------------------------------
-// Main component
-// ---------------------------------------------------------------------------
-
 export default function Portfolio() {
-  const [holdings, setHoldings] = useState<Holding[] | null>(null);
-  const [prices, setPrices] = useState<Record<string, PriceEntry>>({});
-  const [isLoading, setIsLoading] = useState(true);
-  const { push } = useNavigation();
+  const [holdings, setHoldings] = useState<Holding[]>([]);
+  const [loadError, setLoadError] = useState<Error>();
+  const [isReading, setIsReading] = useState(true);
 
-  // Load holdings from local storage
   useEffect(() => {
-    (async () => {
-      const raw = await LocalStorage.getItem<string>(STORAGE_KEY);
-      if (raw) {
-        try {
-          setHoldings(JSON.parse(raw));
-        } catch {
-          setHoldings([]);
-        }
-      } else {
-        setHoldings([]);
-      }
-    })();
+    loadHoldings()
+      .then(setHoldings, setLoadError)
+      .finally(() => setIsReading(false));
   }, []);
 
-  // Fetch prices when holdings change
-  useEffect(() => {
-    if (!holdings || holdings.length === 0) {
-      setIsLoading(false);
-      return;
-    }
-    (async () => {
-      setIsLoading(true);
-      try {
-        const symbols = holdings.map((h) => h.symbol).join(",");
-        const res = await fetch(`${API_BASE}/prices?coins=${encodeURIComponent(symbols)}`);
-        if (res.ok) {
-          const data = (await res.json()) as { prices?: Record<string, PriceEntry> };
-          setPrices(data.prices || {});
-        }
-      } catch {
-        // silently fail — prices just won't show
-      } finally {
-        setIsLoading(false);
-      }
-    })();
-  }, [holdings]);
+  const ids = holdings
+    .map((h) => h.id)
+    .sort()
+    .slice(0, MAX_COINS)
+    .join(",");
+  const { data, isLoading: isPricing, revalidate } = useApi<CompareResponse>("/market/compare", { ids }, ids !== "");
+  const prices = new Map(data?.coins?.map((coin) => [coin.id, coin]));
+  const isLoading = isReading || isPricing;
 
-  const saveHoldings = async (next: Holding[]) => {
-    setHoldings(next);
+  const save = async (next: Holding[]) => {
     await LocalStorage.setItem(STORAGE_KEY, JSON.stringify(next));
+    setHoldings(next);
   };
 
-  const addHolding = (h: Holding) => {
-    const next = [...(holdings || [])];
-    const existing = next.find((x) => x.symbol === h.symbol);
-    if (existing) {
-      existing.amount += h.amount;
-    } else {
-      next.push(h);
-    }
-    saveHoldings(next);
-  };
+  // Holdings that could not be read are still in storage, so nothing may overwrite them.
+  const addAction = !loadError && !isReading && holdings.length < MAX_COINS && (
+    <Action.Push
+      title="Add Holding"
+      icon={Icon.Plus}
+      shortcut={{ modifiers: ["cmd"], key: "n" }}
+      target={<AddHoldingForm onAdd={(holding) => save(mergeHolding(holdings, holding))} />}
+    />
+  );
 
-  const removeHolding = (symbol: string) => {
-    saveHoldings((holdings || []).filter((h) => h.symbol !== symbol));
-  };
-
-  // Empty state
-  if (holdings !== null && holdings.length === 0) {
+  if (holdings.length === 0) {
     return (
-      <Detail
-        isLoading={isLoading}
-        markdown={`# 📂 Portfolio\n\nNo holdings yet.\n\nPress **⌘ N** to add your first coin.`}
-        actions={
-          <ActionPanel>
-            <Action
-              title="Add Holding"
-              icon={Icon.Plus}
-              shortcut={{ modifiers: ["cmd"], key: "n" }}
-              onAction={() => push(<AddHoldingForm onAdd={addHolding} />)}
-            />
-          </ActionPanel>
-        }
-      />
+      <List isLoading={isLoading}>
+        {loadError ? (
+          <EmptyState error={loadError} title="Could not read the portfolio" />
+        ) : (
+          <List.EmptyView
+            icon={Icon.Coins}
+            title={isReading ? "Loading portfolio…" : "No holdings yet"}
+            description={isReading ? undefined : "Press ⌘N to add your first coin."}
+            actions={<ActionPanel>{addAction}</ActionPanel>}
+          />
+        )}
+      </List>
     );
   }
 
-  // Compute totals
-  let totalValue = 0;
-  const rows = (holdings || []).map((h) => {
-    const p = prices[h.symbol] || prices[h.symbol.toUpperCase()];
-    const value = p ? h.amount * p.usd : 0;
-    totalValue += value;
-    return { ...h, price: p, value };
-  });
+  const rows = holdings
+    .map((holding) => {
+      const price = prices.get(holding.id);
+      return { ...holding, price, value: price && holding.amount * price.current_price };
+    })
+    .sort((a, b) => (b.value ?? -1) - (a.value ?? -1));
+  const total = rows.reduce((sum, row) => sum + (row.value ?? 0), 0);
+  const unpriced = rows.filter((row) => row.value === undefined).length;
 
   return (
     <List isLoading={isLoading} searchBarPlaceholder="Filter holdings…">
-      <List.Section title={`Portfolio — $${totalValue.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`}>
-        {rows.map((row, i) => {
-          const change = row.price?.change24h ?? 0;
-          const positive = change >= 0;
+      <List.Section
+        title={`Portfolio: ${unpriced === rows.length ? "N/A" : formatUsd(total)}`}
+        subtitle={unpriced > 0 && !isLoading ? `${unpriced} without a price` : undefined}
+      >
+        {rows.map((row) => {
+          const change = row.price?.price_change_percentage_24h;
           return (
             <List.Item
-              key={i}
+              key={row.id}
               icon={Icon.Coins}
-              title={row.symbol.toUpperCase()}
-              subtitle={`${row.amount} coins`}
+              title={row.name}
+              subtitle={`${row.amount} ${row.symbol.toUpperCase()}`}
               accessories={[
-                { text: `$${row.value.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}` },
-                {
-                  tag: {
-                    value: `${positive ? "+" : ""}${change.toFixed(2)}%`,
-                    color: positive ? Color.Green : Color.Red,
-                  },
-                },
+                { text: formatUsd(row.value) },
+                ...(change == null
+                  ? []
+                  : [{ tag: { value: formatPercent(change), color: change >= 0 ? Color.Green : Color.Red } }]),
               ]}
               actions={
                 <ActionPanel>
-                  <Action
-                    title="Add Holding"
-                    icon={Icon.Plus}
-                    shortcut={{ modifiers: ["cmd"], key: "n" }}
-                    onAction={() => push(<AddHoldingForm onAdd={addHolding} />)}
-                  />
+                  <Action.OpenInBrowser title="View Coin" url={`${SITE}/coin/${encodeURIComponent(row.id)}`} />
+                  {addAction}
                   <Action
                     title="Remove Holding"
                     icon={Icon.Trash}
                     style={Action.Style.Destructive}
-                    shortcut={{ modifiers: ["cmd"], key: "backspace" }}
-                    onAction={() => removeHolding(row.symbol)}
+                    shortcut={{ modifiers: ["ctrl"], key: "x" }}
+                    onAction={() => save(holdings.filter((h) => h.id !== row.id))}
                   />
-                  <Action.OpenInBrowser
-                    title="View Coin"
-                    url={`https://cryptocurrency.cv/coin/${row.symbol}`}
+                  <Action
+                    title="Refresh Prices"
+                    icon={Icon.ArrowClockwise}
+                    shortcut={{ modifiers: ["cmd"], key: "r" }}
+                    onAction={revalidate}
                   />
                 </ActionPanel>
               }

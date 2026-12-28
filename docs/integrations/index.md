@@ -1,114 +1,59 @@
 # Integrations Overview
 
-Connect Free Crypto News to your favorite tools and platforms. **100% FREE** - no API keys required!
+Connect Free Crypto News to your tools. You can start with any of these without an API key.
 
-## Integration Summary
+| Category | Integrations |
+|----------|--------------|
+| **AI assistants** | [MCP Server](mcp.md), [ChatGPT](chatgpt.md), [GitHub Copilot](copilot-extension.md), [more platforms](../examples/ai-platforms.md) |
+| **Desktop** | [Raycast](raycast.md), [Alfred](alfred.md) |
+| **Terminal** | [CLI](cli.md), [Terminal Dashboard](terminal.md) |
+| **Browser** | [Browser Extension](extension.md) |
+| **Websites** | [Widgets](widgets.md) |
+| **Mobile** | [Mobile App](mobile.md) |
+| **API testing** | [Postman](postman.md) |
+| **Web3** | [Nostr, IPFS, Farcaster](web3.md), [Smart Contracts](smart-contracts.md) |
 
-| Category | Integrations | Description |
-|----------|--------------|-------------|
-| **AI Assistants** | MCP Server, ChatGPT Plugin | 69 hosted / 59 local tools for Claude, Cursor and ChatGPT |
-| **SDKs** | 8 languages | Python, JS, TS, Go, Rust, Ruby, PHP, React |
-| **Desktop** | Raycast, Alfred | macOS productivity tools |
-| **Browser** | Chrome Extension | News in your browser toolbar |
-| **Widgets** | 4 widgets | Ticker, Carousel, Feed, Price |
-| **CLI** | Command-line | Terminal access to news |
-| **Web3** | Nostr, IPFS, Chainlink | Decentralized integrations |
-| **Bot Examples** | 3 platforms | Discord, Slack, Telegram |
+Without a key, each IP address gets 120 requests per hour on the free-tier routes (news, prices, market and a few more) and 20 per hour on the others, and `/api/news` returns at most 3 articles per request. An `X-API-Key` raises the limits; see [pricing](https://cryptocurrency.cv/pricing).
 
-## Data APIs
+## AI assistants
 
-| Integration | Description | Cost |
-|-------------|-------------|------|
-| [Data APIs](data-apis.md) | 10+ professional data sources | Free - $299/mo |
+The fastest way in is the hosted MCP server. In Claude Code:
 
-Access DeFi TVL, on-chain metrics, social sentiment, NFT data, and more from DefiLlama, Glassnode, LunarCrush, The Graph, and others.
+```bash
+claude mcp add --transport http crypto-news https://cryptocurrency.cv/api/mcp
+```
 
-## AI Assistants
+The same URL works in Claude Desktop, ChatGPT, Cursor, VS Code and other MCP clients. See [MCP Server](mcp.md) for each client's configuration, and for the local npm version.
 
-| Integration | Description | Tools | Setup Time |
-|-------------|-------------|-------|------------|
-| [MCP Server](mcp.md) | Hosted Streamable HTTP, or local stdio | 69 hosted / 59 local | 1 min |
-| [ChatGPT Plugin](chatgpt.md) | ChatGPT Actions/Plugin | 6 endpoints | 10 min |
+## SDKs
 
-## SDKs (8 Languages)
+| Language | Install |
+|----------|---------|
+| [TypeScript](https://github.com/nirholas/cryptocurrency.cv/tree/main/sdk/typescript) | `npm install @nirholas/crypto-news` |
+| [JavaScript](https://github.com/nirholas/cryptocurrency.cv/tree/main/sdk/javascript) | Copy `crypto-news.js` |
+| [Python](https://github.com/nirholas/cryptocurrency.cv/tree/main/sdk/python) | Copy `crypto_news.py` |
+| [Go](https://github.com/nirholas/cryptocurrency.cv/tree/main/sdk/go) | `go get github.com/nirholas/cryptocurrency.cv/sdk/go` |
+| [PHP](https://github.com/nirholas/cryptocurrency.cv/tree/main/sdk/php) | Copy `CryptoNews.php` |
 
-| SDK | Install | Features |
-|-----|---------|----------|
-| [Python](https://github.com/nirholas/cryptocurrency.cv/tree/main/sdk/python) | Copy `crypto_news.py` | Zero dependencies |
-| [JavaScript](https://github.com/nirholas/cryptocurrency.cv/tree/main/sdk/javascript) | Copy `crypto-news.js` | Browser & Node.js |
-| [TypeScript](https://github.com/nirholas/cryptocurrency.cv/tree/main/sdk/typescript) | `npm install @nirholas/crypto-news` | Full type safety |
-| [Go](https://github.com/nirholas/cryptocurrency.cv/tree/main/sdk/go) | `go get github.com/nirholas/...` | Standard library |
-| [Rust](https://github.com/nirholas/cryptocurrency.cv/tree/main/sdk/rust) | `cargo add fcn-sdk` | Async/WebSocket |
-| [Ruby](https://github.com/nirholas/cryptocurrency.cv/tree/main/sdk/ruby) | `gem install fcn-sdk` | Thread-safe |
-| [PHP](https://github.com/nirholas/cryptocurrency.cv/tree/main/sdk/php) | Copy `CryptoNews.php` | Zero dependencies |
-| [React](https://github.com/nirholas/cryptocurrency.cv/tree/main/sdk/react) | `npm install @nirholas/react-crypto-news` | Hooks & components |
+These are not in a package registry yet, so use them from a clone of the repository: [React](https://github.com/nirholas/cryptocurrency.cv/tree/main/sdk/react), [Rust](https://github.com/nirholas/cryptocurrency.cv/tree/main/sdk/rust), [Ruby](https://github.com/nirholas/cryptocurrency.cv/tree/main/sdk/ruby), [Java](https://github.com/nirholas/cryptocurrency.cv/tree/main/sdk/java), [Kotlin](https://github.com/nirholas/cryptocurrency.cv/tree/main/sdk/kotlin), [C#](https://github.com/nirholas/cryptocurrency.cv/tree/main/sdk/csharp), [Swift](https://github.com/nirholas/cryptocurrency.cv/tree/main/sdk/swift) and [R](https://github.com/nirholas/cryptocurrency.cv/tree/main/sdk/r).
 
-## Browser & Desktop
+## Widgets
 
-| Integration | Description | Setup Time |
-|-------------|-------------|------------|
-| [Browser Extension](extension.md) | Chrome/Firefox extension | 2 min |
-| [Alfred Workflow](alfred.md) | macOS Alfred integration | 2 min |
-| [Raycast](raycast.md) | macOS Raycast commands | 2 min |
-| [CLI](cli.md) | Terminal interface | 1 min |
-| [Postman](postman.md) | API testing collection | 2 min |
-| [Mobile App](mobile.md) | React Native iOS/Android app | 10 min |
+| Loader | What it adds |
+|--------|--------------|
+| [`embed.js`](widgets.md#iframe-loader-embedjs) | Ticker, news list, coin card, market table, Fear & Greed gauge or chart, in an iframe |
+| [`ticker.js`](widgets.md#headline-ticker-tickerjs) | Scrolling headlines, directly in your page |
+| [`carousel.js`](widgets.md#news-carousel-carouseljs) | Rotating news cards, directly in your page |
 
-## Web3 & Blockchain
+## Bot examples
 
-| Integration | Description | Setup Time |
-|-------------|-------------|------------|
-| [Web3 APIs](web3.md) | Nostr, IPFS, Farcaster Frames | 5 min |
-| [Smart Contracts](smart-contracts.md) | Chainlink Oracle integration | 15 min |
+Source code to copy and run with your own bot tokens:
 
-## Embeddable Widgets
+- [Discord](https://github.com/nirholas/cryptocurrency.cv/blob/main/examples/discord-bot.js) (JavaScript)
+- [Slack](https://github.com/nirholas/cryptocurrency.cv/blob/main/examples/slack-bot.js) (JavaScript)
+- [Telegram](https://github.com/nirholas/cryptocurrency.cv/blob/main/examples/telegram-bot.py) (Python)
+- [AI agents](../examples/agents.md) (Python)
 
-| Widget | Description | Setup Time |
-|--------|-------------|------------|
-| [News Ticker](widgets.md#news-ticker-widget) | Horizontal scrolling headlines | 1 min |
-| [News Carousel](widgets.md#news-carousel-widget) | Rotating news cards | 1 min |
-| [News Feed](widgets.md#news-feed-widget) | Scrolling article list | 1 min |
-| [Price Ticker](widgets.md#price-ticker-widget) | Live crypto prices | 1 min |
+## Other data sources
 
-## Bot Examples
-
-| Platform | Description | Code |
-|----------|-------------|------|
-| [Discord](https://github.com/nirholas/cryptocurrency.cv/tree/main/examples/discord-bot.js) | News embeds & commands | JavaScript |
-| [Slack](https://github.com/nirholas/cryptocurrency.cv/tree/main/examples/slack-bot.js) | Webhook integration | JavaScript |
-| [Telegram](https://github.com/nirholas/cryptocurrency.cv/tree/main/examples/telegram-bot.py) | Bot commands | Python |
-| [LangChain](https://github.com/nirholas/cryptocurrency.cv/tree/main/examples/langchain-tool.py) | AI agent tools | Python |
-
-## Quick Links
-
-<div class="grid" markdown>
-
-<div class="card" markdown>
-### :bar_chart: Data APIs
-Access 10+ professional crypto data sources.
-
-[:material-arrow-right: API Guide](data-apis.md)
-</div>
-
-<div class="card" markdown>
-### :robot: MCP Server40
-Connect Claude Desktop to real-time crypto news with 69 hosted tools.
-
-[:material-arrow-right: Setup Guide](mcp.md)
-</div>
-
-<div class="card" markdown>
-### :fontawesome-brands-chrome: Browser Extension
-Get news alerts right in your browser.
-
-[:material-arrow-right: Install](extension.md)
-</div>
-
-<div class="card" markdown>
-### :material-widgets: Widgets
-Embed news feeds on your website.
-
-[:material-arrow-right: Get Widget Code](widgets.md)
-</div>
-
-</div>
+[Data APIs](data-apis.md) describes the outside providers this project reads from, such as DefiLlama and Glassnode, and their client modules. It is for people who run or change the project itself.

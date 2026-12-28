@@ -1,755 +1,191 @@
-# LangChain Integration Guide
+# LangChain
 
-Complete guide for using Free Crypto News with LangChain (Python & JavaScript).
+Give a LangChain agent live crypto news and market data. Python and JavaScript.
 
-## What is LangChain?
+The examples use `create_agent` / `createAgent` from LangChain 1.x. `AgentExecutor`, `initialize_agent`, `RetrievalQA` and `LLMChain` from older tutorials are no longer in the `langchain` package. Any model LangChain supports works; change the model string and install its provider package.
 
-[LangChain](https://langchain.com) is a framework for developing applications powered by language models, with tools, chains, agents, and memory.
+## Python: MCP tools
 
----
-
-## Integration Methods
-
-| Method | Difficulty | Features | Best For |
-|--------|------------|----------|----------|
-| Custom Tool | ⭐⭐ Medium | Full API access | Agents |
-| API Chain | ⭐ Easy | Simple requests | Chains |
-| Document Loader | ⭐⭐ Medium | RAG | Knowledge base |
-| Toolkit | ⭐⭐⭐ Advanced | Multiple tools | Complex agents |
-
----
-
-## Method 1: Custom Tools (Python)
-
-### Installation
+`langchain.mcp` is in beta and needs `langchain[mcp]` 1.4 or later.
 
 ```bash
-pip install langchain langchain-openai langchain-anthropic requests
+pip install "langchain[mcp]>=1.4.0" langchain-anthropic
+export ANTHROPIC_API_KEY=...
 ```
 
-### Basic Tool
+```python
+import asyncio
+
+from langchain.agents import create_agent
+from langchain.mcp import MCPAdapter
+
+# The server has many tools. A short list costs fewer tokens and is easier to choose from.
+WANTED = {"get_crypto_news", "search_crypto_news", "get_crypto_prices", "get_fear_greed_index", "get_ai_sentiment"}
+
+
+async def main():
+    async with MCPAdapter("https://cryptocurrency.cv/api/mcp") as adapter:
+        tools = [tool for tool in await adapter.list_tools() if tool.name in WANTED]
+        agent = create_agent(
+            "anthropic:claude-sonnet-5-6",
+            tools,
+            system_prompt="You are a crypto news analyst. Cite links. Do not give financial advice.",
+        )
+        result = await agent.ainvoke(
+            {"messages": [{"role": "user", "content": "How is the market feeling about Bitcoin, and why?"}]}
+        )
+        print(result["messages"][-1].text)
+
+
+asyncio.run(main())
+```
+
+## Python: your own tools
+
+Use this when you want to control exactly what the model sees. Save it as `crypto_tools.py`:
 
 ```python
-"""
-Free Crypto News LangChain Tools
-"""
-
-from typing import Optional
-from langchain.tools import BaseTool, tool
-from langchain.pydantic_v1 import BaseModel, Field
 import requests
-
+from langchain.tools import tool
 
 API_BASE = "https://cryptocurrency.cv"
 
 
-class NewsInput(BaseModel):
-    """Input for the news tool."""
-    limit: int = Field(default=10, description="Number of articles (1-50)")
-    category: Optional[str] = Field(default=None, description="Category: bitcoin, ethereum, defi, nft, regulation")
+def fetch(path: str, **params) -> dict:
+    response = requests.get(f"{API_BASE}{path}", params=params, timeout=30)
+    if response.ok:
+        return response.json()
+    return {"error": f"{path} returned HTTP {response.status_code}"}
 
 
-class SearchInput(BaseModel):
-    """Input for the search tool."""
-    query: str = Field(description="Search query")
-    limit: int = Field(default=10, description="Number of results (1-50)")
-
-
-class SentimentInput(BaseModel):
-    """Input for sentiment analysis."""
-    asset: str = Field(description="Asset symbol (e.g., BTC, ETH, SOL)")
+def format_articles(data: dict) -> str:
+    if "error" in data:
+        return data["error"]
+    lines = [f"- {a['title']} ({a['source']}, {a['timeAgo']}) {a['link']}" for a in data["articles"]]
+    return "\n".join(lines) or "No articles found."
 
 
 @tool
-def get_crypto_news(limit: int = 10, category: Optional[str] = None) -> str:
-    """
-    Get the latest cryptocurrency news articles.
-    
-    Args:
-        limit: Number of articles to fetch (1-50)
-        category: Filter by category (bitcoin, ethereum, defi, nft, regulation)
-    
-    Returns:
-        Formatted news articles
-    """
-    params = {"limit": min(limit, 50)}
-    if category:
-        params["category"] = category
-    
-    try:
-        response = requests.get(f"{API_BASE}/api/news", params=params, timeout=10)
-        data = response.json()
-        
-        articles = data.get("articles", [])
-        if not articles:
-            return "No news articles found."
-        
-        result = []
-        for i, article in enumerate(articles, 1):
-            result.append(f"{i}. {article.get('title', 'No title')}")
-            result.append(f"   Source: {article.get('source', 'Unknown')}")
-            result.append(f"   Date: {article.get('publishedAt', 'Unknown')}")
-            result.append(f"   Summary: {article.get('description', 'No description')[:200]}")
-            result.append("")
-        
-        return "\n".join(result)
-    except Exception as e:
-        return f"Error fetching news: {str(e)}"
+def latest_crypto_news(limit: int = 10) -> str:
+    """Get the latest crypto headlines."""
+    return format_articles(fetch("/api/news", limit=limit))
 
 
 @tool
 def search_crypto_news(query: str, limit: int = 10) -> str:
-    """
-    Search cryptocurrency news by keywords.
-    
-    Args:
-        query: Search query (e.g., "bitcoin etf", "ethereum upgrade")
-        limit: Number of results (1-50)
-    
-    Returns:
-        Search results
-    """
-    try:
-        response = requests.get(
-            f"{API_BASE}/api/search",
-            params={"q": query, "limit": min(limit, 50)},
-            timeout=10
-        )
-        data = response.json()
-        
-        articles = data.get("articles", [])
-        if not articles:
-            return f"No results found for '{query}'."
-        
-        result = [f"Search results for '{query}':", ""]
-        for i, article in enumerate(articles, 1):
-            result.append(f"{i}. {article.get('title', 'No title')}")
-            result.append(f"   Source: {article.get('source', 'Unknown')}")
-            result.append("")
-        
-        return "\n".join(result)
-    except Exception as e:
-        return f"Error searching news: {str(e)}"
+    """Search crypto news for a coin, company or topic, for example "ethereum etf"."""
+    return format_articles(fetch("/api/search", q=query, limit=limit))
 
 
 @tool
-def get_crypto_sentiment(asset: str) -> str:
-    """
-    Get AI sentiment analysis for a cryptocurrency.
-    
-    Args:
-        asset: Asset symbol (e.g., BTC, ETH, SOL, XRP, DOGE)
-    
-    Returns:
-        Sentiment analysis with score and confidence
-    """
-    try:
-        response = requests.get(
-            f"{API_BASE}/api/ai/sentiment",
-            params={"asset": asset.upper()},
-            timeout=10
-        )
-        data = response.json()
-        
-        score = data.get("score", 0)
-        label = data.get("label", "neutral")
-        confidence = data.get("confidence", 0)
-        
-        return f"""
-Sentiment Analysis for {asset.upper()}:
-- Label: {label.title()}
-- Score: {score:.2f} (range: -1 to 1)
-- Confidence: {confidence:.1%}
-- Interpretation: {"Bullish signal" if score > 0.3 else "Bearish signal" if score < -0.3 else "Neutral/mixed signal"}
-"""
-    except Exception as e:
-        return f"Error getting sentiment: {str(e)}"
+def crypto_prices(coins: str = "bitcoin,ethereum") -> str:
+    """Get USD prices and 24h change. coins is a comma-separated list of CoinGecko ids."""
+    data = fetch("/api/prices", coins=coins)
+    if "error" in data:
+        return data["error"]
+    return "\n".join(f"{c}: ${p['usd']:,.6g} ({p.get('usd_24h_change') or 0:+.2f}%)" for c, p in data.items())
 
 
 @tool
-def get_fear_greed_index() -> str:
-    """
-    Get the Crypto Fear & Greed Index.
-    
-    Returns:
-        Current Fear & Greed Index value and interpretation
-    """
-    try:
-        response = requests.get(f"{API_BASE}/api/market/fear-greed", timeout=10)
-        data = response.json()
-        
-        value = data.get("value", 50)
-        classification = data.get("classification", "Neutral")
-        
-        interpretation = ""
-        if value <= 25:
-            interpretation = "Extreme fear often indicates a potential buying opportunity as investors are overly pessimistic."
-        elif value <= 45:
-            interpretation = "Fear in the market. Prices may be undervalued."
-        elif value <= 55:
-            interpretation = "Neutral sentiment. Market is balanced."
-        elif value <= 75:
-            interpretation = "Greed in the market. Exercise caution."
-        else:
-            interpretation = "Extreme greed. Market may be overvalued and due for a correction."
-        
-        return f"""
-Fear & Greed Index:
-- Value: {value}/100
-- Classification: {classification}
-- Interpretation: {interpretation}
-"""
-    except Exception as e:
-        return f"Error getting Fear & Greed: {str(e)}"
+def fear_greed_index() -> str:
+    """Get the Crypto Fear & Greed Index, from 0 (extreme fear) to 100 (extreme greed)."""
+    data = fetch("/api/fear-greed", days=1)
+    if "error" in data:
+        return data["error"]
+    return f"{data['current']['value']}/100 ({data['current']['valueClassification']})"
 
 
 @tool
-def get_trending_crypto() -> str:
-    """
-    Get trending cryptocurrency topics and hashtags.
-    
-    Returns:
-        List of trending topics with mention counts and sentiment
-    """
-    try:
-        response = requests.get(f"{API_BASE}/api/trending", timeout=10)
-        data = response.json()
-        
-        topics = data.get("topics", [])
-        if not topics:
-            return "No trending topics found."
-        
-        result = ["Trending Crypto Topics:", ""]
-        for topic in topics[:10]:
-            name = topic.get("name", "Unknown")
-            mentions = topic.get("mentions", 0)
-            sentiment = topic.get("sentiment", "neutral")
-            emoji = "🟢" if sentiment == "bullish" else "🔴" if sentiment == "bearish" else "🟡"
-            result.append(f"{emoji} {name}: {mentions:,} mentions ({sentiment})")
-        
-        return "\n".join(result)
-    except Exception as e:
-        return f"Error getting trending: {str(e)}"
+def crypto_sentiment(asset: str) -> str:
+    """Get news sentiment for one asset by symbol, for example BTC."""
+    data = fetch("/api/sentiment", asset=asset.upper())
+    if "error" in data:
+        return data["error"]
+    m = data["market"]
+    return f"{asset.upper()}: {m['overall']}, score {m['score']} (-100 to 100), confidence {m['confidence']}%. {m['summary']}"
 
 
-@tool
-def get_crypto_prices(limit: int = 10) -> str:
-    """
-    Get current cryptocurrency prices.
-    
-    Args:
-        limit: Number of coins to fetch (1-100)
-    
-    Returns:
-        Price list with 24h changes
-    """
-    try:
-        response = requests.get(
-            f"{API_BASE}/api/coins",
-            params={"limit": min(limit, 100)},
-            timeout=10
-        )
-        data = response.json()
-        
-        coins = data.get("coins", [])
-        if not coins:
-            return "No price data available."
-        
-        result = ["Cryptocurrency Prices:", ""]
-        for coin in coins[:limit]:
-            symbol = coin.get("symbol", "???").upper()
-            price = coin.get("price", 0)
-            change = coin.get("priceChange24h", 0)
-            emoji = "📈" if change >= 0 else "📉"
-            result.append(f"{symbol}: ${price:,.2f} {emoji} {change:+.2f}%")
-        
-        return "\n".join(result)
-    except Exception as e:
-        return f"Error getting prices: {str(e)}"
-
-
-@tool
-def get_whale_alerts(min_value: int = 1000000) -> str:
-    """
-    Get recent whale (large) transaction alerts.
-    
-    Args:
-        min_value: Minimum USD value for transactions (default: 1,000,000)
-    
-    Returns:
-        Recent whale movements
-    """
-    try:
-        response = requests.get(
-            f"{API_BASE}/api/trading/whales",
-            params={"minValue": min_value},
-            timeout=10
-        )
-        data = response.json()
-        
-        alerts = data.get("alerts", [])
-        if not alerts:
-            return "No recent whale movements detected."
-        
-        result = [f"Whale Alerts (>= ${min_value:,}):", ""]
-        for alert in alerts[:10]:
-            token = alert.get("token", "???")
-            amount = alert.get("amountUSD", 0)
-            from_addr = alert.get("from", "Unknown")[:10]
-            to_addr = alert.get("to", "Unknown")[:10]
-            result.append(f"🐋 {token}: ${amount:,.0f}")
-            result.append(f"   {from_addr}... → {to_addr}...")
-            result.append("")
-        
-        return "\n".join(result)
-    except Exception as e:
-        return f"Error getting whale alerts: {str(e)}"
-
-
-@tool
-def get_arbitrage_opportunities() -> str:
-    """
-    Get cross-exchange arbitrage opportunities.
-    
-    Returns:
-        Current arbitrage opportunities with spreads
-    """
-    try:
-        response = requests.get(f"{API_BASE}/api/trading/arbitrage", timeout=10)
-        data = response.json()
-        
-        opportunities = data.get("opportunities", [])
-        if not opportunities:
-            return "No significant arbitrage opportunities found."
-        
-        result = ["Arbitrage Opportunities:", ""]
-        for opp in opportunities[:10]:
-            pair = opp.get("pair", "???")
-            buy = opp.get("buyExchange", "???")
-            sell = opp.get("sellExchange", "???")
-            spread = opp.get("spreadPercent", 0)
-            result.append(f"💱 {pair}: {spread:.2f}%")
-            result.append(f"   Buy @ {buy} → Sell @ {sell}")
-            result.append("")
-        
-        result.append("⚠️ Note: Spreads don't account for fees. Verify before trading.")
-        return "\n".join(result)
-    except Exception as e:
-        return f"Error getting arbitrage: {str(e)}"
-
-
-# Collect all tools
-CRYPTO_TOOLS = [
-    get_crypto_news,
-    search_crypto_news,
-    get_crypto_sentiment,
-    get_fear_greed_index,
-    get_trending_crypto,
-    get_crypto_prices,
-    get_whale_alerts,
-    get_arbitrage_opportunities,
-]
+CRYPTO_TOOLS = [latest_crypto_news, search_crypto_news, crypto_prices, fear_greed_index, crypto_sentiment]
 ```
-
-### Using with LangChain Agent
 
 ```python
-from langchain_openai import ChatOpenAI
-from langchain.agents import create_tool_calling_agent, AgentExecutor
-from langchain_core.prompts import ChatPromptTemplate
+from langchain.agents import create_agent
 
-# Import the tools
 from crypto_tools import CRYPTO_TOOLS
 
-# Initialize LLM
-llm = ChatOpenAI(model="gpt-4o", temperature=0)
-
-# Create prompt
-prompt = ChatPromptTemplate.from_messages([
-    ("system", """You are a cryptocurrency market analyst assistant.
-You have access to real-time crypto news, sentiment analysis, and market data.
-Always provide balanced analysis and never give financial advice.
-When asked about the market, use multiple tools to give comprehensive answers."""),
-    ("human", "{input}"),
-    ("placeholder", "{agent_scratchpad}"),
-])
-
-# Create agent
-agent = create_tool_calling_agent(llm, CRYPTO_TOOLS, prompt)
-agent_executor = AgentExecutor(agent=agent, tools=CRYPTO_TOOLS, verbose=True)
-
-# Run queries
-result = agent_executor.invoke({
-    "input": "Give me a complete market overview with sentiment analysis for BTC and ETH"
-})
-print(result["output"])
+agent = create_agent("anthropic:claude-sonnet-5-6", CRYPTO_TOOLS)
+result = agent.invoke({"messages": [{"role": "user", "content": "Any Ethereum ETF news today?"}]})
+print(result["messages"][-1].text)
 ```
 
----
+## Python: news as documents for RAG
 
-## Method 2: LangChain.js (JavaScript/TypeScript)
-
-### Installation
+`/api/search` returns up to 100 articles without a key. `/api/news` returns 3.
 
 ```bash
-npm install langchain @langchain/openai @langchain/core
+pip install langchain langchain-openai requests
 ```
-
-### Tools in JavaScript
-
-```typescript
-// crypto-tools.ts
-import { DynamicStructuredTool } from "@langchain/core/tools";
-import { z } from "zod";
-
-const API_BASE = "https://cryptocurrency.cv";
-
-async function fetchApi(endpoint: string, params: Record<string, any> = {}) {
-  const url = new URL(`${API_BASE}${endpoint}`);
-  Object.entries(params).forEach(([k, v]) => {
-    if (v !== undefined) url.searchParams.set(k, String(v));
-  });
-  
-  const response = await fetch(url, { signal: AbortSignal.timeout(10000) });
-  if (!response.ok) throw new Error(`API error: ${response.status}`);
-  return response.json();
-}
-
-export const getCryptoNews = new DynamicStructuredTool({
-  name: "get_crypto_news",
-  description: "Get the latest cryptocurrency news articles",
-  schema: z.object({
-    limit: z.number().min(1).max(50).default(10).describe("Number of articles"),
-    category: z.string().optional().describe("Category: bitcoin, ethereum, defi, nft, regulation"),
-  }),
-  func: async ({ limit, category }) => {
-    const data = await fetchApi("/api/news", { limit, category });
-    return data.articles
-      .map((a: any, i: number) => `${i + 1}. ${a.title} (${a.source})`)
-      .join("\n");
-  },
-});
-
-export const searchCryptoNews = new DynamicStructuredTool({
-  name: "search_crypto_news",
-  description: "Search cryptocurrency news by keywords",
-  schema: z.object({
-    query: z.string().describe("Search query"),
-    limit: z.number().min(1).max(50).default(10),
-  }),
-  func: async ({ query, limit }) => {
-    const data = await fetchApi("/api/search", { q: query, limit });
-    return data.articles
-      .map((a: any, i: number) => `${i + 1}. ${a.title}`)
-      .join("\n");
-  },
-});
-
-export const getCryptoSentiment = new DynamicStructuredTool({
-  name: "get_crypto_sentiment",
-  description: "Get AI sentiment analysis for a cryptocurrency",
-  schema: z.object({
-    asset: z.string().describe("Asset symbol (BTC, ETH, SOL, etc.)"),
-  }),
-  func: async ({ asset }) => {
-    const data = await fetchApi("/api/ai/sentiment", { asset: asset.toUpperCase() });
-    return `${asset.toUpperCase()} Sentiment: ${data.label} (score: ${data.score.toFixed(2)}, confidence: ${(data.confidence * 100).toFixed(0)}%)`;
-  },
-});
-
-export const getFearGreedIndex = new DynamicStructuredTool({
-  name: "get_fear_greed_index",
-  description: "Get the Crypto Fear & Greed Index",
-  schema: z.object({}),
-  func: async () => {
-    const data = await fetchApi("/api/market/fear-greed");
-    return `Fear & Greed Index: ${data.value}/100 (${data.classification})`;
-  },
-});
-
-export const getTrendingCrypto = new DynamicStructuredTool({
-  name: "get_trending_crypto",
-  description: "Get trending cryptocurrency topics",
-  schema: z.object({}),
-  func: async () => {
-    const data = await fetchApi("/api/trending");
-    return data.topics
-      .slice(0, 10)
-      .map((t: any) => `${t.name}: ${t.mentions} mentions (${t.sentiment})`)
-      .join("\n");
-  },
-});
-
-export const getCryptoPrices = new DynamicStructuredTool({
-  name: "get_crypto_prices",
-  description: "Get current cryptocurrency prices",
-  schema: z.object({
-    limit: z.number().min(1).max(100).default(10),
-  }),
-  func: async ({ limit }) => {
-    const data = await fetchApi("/api/coins", { limit });
-    return data.coins
-      .map((c: any) => `${c.symbol}: $${c.price.toLocaleString()} (${c.priceChange24h >= 0 ? '+' : ''}${c.priceChange24h.toFixed(2)}%)`)
-      .join("\n");
-  },
-});
-
-export const CRYPTO_TOOLS = [
-  getCryptoNews,
-  searchCryptoNews,
-  getCryptoSentiment,
-  getFearGreedIndex,
-  getTrendingCrypto,
-  getCryptoPrices,
-];
-```
-
-### Agent with JavaScript
-
-```typescript
-// agent.ts
-import { ChatOpenAI } from "@langchain/openai";
-import { createToolCallingAgent, AgentExecutor } from "langchain/agents";
-import { ChatPromptTemplate } from "@langchain/core/prompts";
-import { CRYPTO_TOOLS } from "./crypto-tools";
-
-const llm = new ChatOpenAI({
-  model: "gpt-4o",
-  temperature: 0,
-});
-
-const prompt = ChatPromptTemplate.fromMessages([
-  ["system", `You are a cryptocurrency analyst with access to real-time market data.
-Use the tools to provide accurate, up-to-date information.
-Never give financial advice. Always cite data sources.`],
-  ["human", "{input}"],
-  ["placeholder", "{agent_scratchpad}"],
-]);
-
-const agent = createToolCallingAgent({
-  llm,
-  tools: CRYPTO_TOOLS,
-  prompt,
-});
-
-const executor = new AgentExecutor({
-  agent,
-  tools: CRYPTO_TOOLS,
-  verbose: true,
-});
-
-// Run
-const result = await executor.invoke({
-  input: "What's the current market sentiment and any breaking news about Bitcoin?",
-});
-
-console.log(result.output);
-```
-
----
-
-## Method 3: LangGraph Agent
-
-For more complex, stateful agents:
 
 ```python
-from typing import Annotated, Sequence, TypedDict
-from langchain_core.messages import BaseMessage
-from langgraph.graph import StateGraph, END
-from langgraph.prebuilt import ToolNode
-from langchain_openai import ChatOpenAI
-
-from crypto_tools import CRYPTO_TOOLS
-
-# Define state
-class AgentState(TypedDict):
-    messages: Annotated[Sequence[BaseMessage], "The messages in the conversation"]
-
-# Create LLM with tools
-llm = ChatOpenAI(model="gpt-4o").bind_tools(CRYPTO_TOOLS)
-
-# Define agent node
-def agent(state: AgentState):
-    response = llm.invoke(state["messages"])
-    return {"messages": [response]}
-
-# Define should_continue
-def should_continue(state: AgentState):
-    last_message = state["messages"][-1]
-    if last_message.tool_calls:
-        return "tools"
-    return END
-
-# Build graph
-workflow = StateGraph(AgentState)
-workflow.add_node("agent", agent)
-workflow.add_node("tools", ToolNode(CRYPTO_TOOLS))
-workflow.set_entry_point("agent")
-workflow.add_conditional_edges("agent", should_continue)
-workflow.add_edge("tools", "agent")
-
-# Compile
-app = workflow.compile()
-
-# Run
-from langchain_core.messages import HumanMessage
-
-result = app.invoke({
-    "messages": [HumanMessage(content="Analyze the current crypto market conditions")]
-})
-
-print(result["messages"][-1].content)
-```
-
----
-
-## Method 4: Document Loader for RAG
-
-```python
-from langchain.document_loaders.base import BaseLoader
-from langchain.schema import Document
 import requests
-from typing import List
-
-class CryptoNewsLoader(BaseLoader):
-    """Load crypto news as documents for RAG."""
-    
-    def __init__(
-        self,
-        query: str = None,
-        category: str = None,
-        limit: int = 50,
-        api_base: str = "https://cryptocurrency.cv"
-    ):
-        self.query = query
-        self.category = category
-        self.limit = limit
-        self.api_base = api_base
-    
-    def load(self) -> List[Document]:
-        """Load news articles as documents."""
-        if self.query:
-            endpoint = "/api/search"
-            params = {"q": self.query, "limit": self.limit}
-        else:
-            endpoint = "/api/news"
-            params = {"limit": self.limit}
-            if self.category:
-                params["category"] = self.category
-        
-        response = requests.get(f"{self.api_base}{endpoint}", params=params)
-        data = response.json()
-        
-        documents = []
-        for article in data.get("articles", []):
-            content = f"{article.get('title', '')}\n\n{article.get('description', '')}"
-            metadata = {
-                "source": article.get("source", "unknown"),
-                "url": article.get("url", ""),
-                "published_at": article.get("publishedAt", ""),
-                "category": article.get("category", ""),
-            }
-            documents.append(Document(page_content=content, metadata=metadata))
-        
-        return documents
-
-
-# Usage with RAG
+from langchain_core.documents import Document
+from langchain_core.vectorstores import InMemoryVectorStore
 from langchain_openai import OpenAIEmbeddings
-from langchain_community.vectorstores import FAISS
-from langchain.chains import RetrievalQA
 
-# Load documents
-loader = CryptoNewsLoader(limit=100)
-documents = loader.load()
 
-# Create vector store
-embeddings = OpenAIEmbeddings()
-vectorstore = FAISS.from_documents(documents, embeddings)
+def load_news(query: str, limit: int = 50) -> list[Document]:
+    response = requests.get(
+        "https://cryptocurrency.cv/api/search", params={"q": query, "limit": limit}, timeout=30
+    )
+    response.raise_for_status()
+    return [
+        Document(
+            page_content=f"{a['title']}\n\n{a.get('description') or ''}",
+            metadata={"source": a["source"], "url": a["link"], "published": a["pubDate"]},
+        )
+        for a in response.json()["articles"]
+    ]
 
-# Create retrieval chain
-qa_chain = RetrievalQA.from_chain_type(
-    llm=ChatOpenAI(model="gpt-4o"),
-    retriever=vectorstore.as_retriever(search_kwargs={"k": 5}),
-)
 
-# Query
-result = qa_chain.invoke("What are the latest developments in Ethereum?")
-print(result["result"])
+store = InMemoryVectorStore(OpenAIEmbeddings(model="text-embedding-3-small"))
+store.add_documents(load_news("ethereum"))
+
+for doc in store.similarity_search("What is changing in Ethereum staking?", k=5):
+    print(doc.metadata["published"], doc.page_content.splitlines()[0], doc.metadata["url"])
 ```
 
----
+If you do not need your own index, `GET /api/ask?q=...` answers a question from current articles and returns `citations`.
 
-## Method 5: Toolkit
+## JavaScript
 
-Bundle all tools into a reusable toolkit:
-
-```python
-from langchain.agents import AgentType, initialize_agent
-from langchain_core.tools import BaseToolkit
-from typing import List
-from langchain_core.tools import BaseTool
-
-class CryptoNewsToolkit(BaseToolkit):
-    """Toolkit for Free Crypto News API."""
-    
-    api_base: str = "https://cryptocurrency.cv"
-    
-    def get_tools(self) -> List[BaseTool]:
-        """Get all crypto tools."""
-        # Import tools with the correct API base
-        from crypto_tools import CRYPTO_TOOLS
-        return CRYPTO_TOOLS
-
-# Usage
-toolkit = CryptoNewsToolkit()
-tools = toolkit.get_tools()
-
-agent = initialize_agent(
-    tools=tools,
-    llm=ChatOpenAI(model="gpt-4o"),
-    agent=AgentType.STRUCTURED_CHAT_ZERO_SHOT_REACT_DESCRIPTION,
-    verbose=True,
-)
-
-agent.run("What's the current Fear & Greed Index and what does it mean?")
+```bash
+npm install langchain @langchain/core @langchain/langgraph @langchain/anthropic "@langchain/mcp-adapters@^2.0.0"
 ```
 
----
+```typescript
+import { MCPAdapter } from "@langchain/mcp-adapters";
+import { createAgent } from "langchain";
 
-## Example Conversations
+const adapter = new MCPAdapter({
+  servers: { crypto: { url: "https://cryptocurrency.cv/api/mcp" } },
+});
 
-### Market Analysis Agent
+// The adapter prefixes tool names with the server name.
+const wanted = new Set(["crypto_get_crypto_news", "crypto_search_crypto_news", "crypto_get_fear_greed_index"]);
 
-```python
-agent_executor.invoke({
-    "input": """Perform a complete market analysis:
-    1. Get the Fear & Greed Index
-    2. Check sentiment for BTC, ETH, and SOL
-    3. Look for any breaking news
-    4. Identify trending topics
-    5. Summarize the overall market conditions"""
-})
+try {
+  const tools = (await adapter.listTools()).filter((tool) => wanted.has(tool.name));
+  const agent = createAgent({ model: "anthropic:claude-sonnet-5-6", tools });
+  const result = await agent.invoke({
+    messages: [{ role: "user", content: "What is the latest crypto news?" }],
+  });
+  console.log(result.messages.at(-1)?.text);
+} finally {
+  await adapter.close();
+}
 ```
-
-### Trading Signal Bot
-
-```python
-agent_executor.invoke({
-    "input": """Check for trading opportunities:
-    1. Find any arbitrage opportunities
-    2. Check whale movements
-    3. Analyze sentiment for top 3 coins
-    4. Provide a risk assessment"""
-})
-```
-
----
 
 ## Links
 
-- **LangChain Python:** https://python.langchain.com
-- **LangChain JS:** https://js.langchain.com
-- **LangGraph:** https://langchain-ai.github.io/langgraph/
-- **LangSmith:** https://smith.langchain.com
-- **Free Crypto News API:** https://cryptocurrency.cv
+- [LangChain MCP docs](https://docs.langchain.com/oss/python/langchain/mcp)
+- [Limits and REST fields](README.md#limits)

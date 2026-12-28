@@ -18,54 +18,38 @@ An intelligent trading signal generator that combines:
 - Risk management and position sizing
 
 Features:
-- Multi-source news aggregation (130+ sources)
+- Multi-source news aggregation (300+ sources)
 - Sentiment scoring with confidence levels
 - Bullish/Bearish/Neutral signals with explanations
 - Configurable risk parameters
-- Backtesting mode for strategy validation
 
 Usage:
-    python trading-bot.py                           # Interactive mode
-    python trading-bot.py --coins BTC,ETH,SOL       # Specific coins
+    python trading-bot.py                           # BTC, ETH and SOL
+    python trading-bot.py --coins BTC,ETH           # Specific coins
     python trading-bot.py --strategy conservative   # Risk level
-    python trading-bot.py --backtest 30d            # Backtest mode
+    python trading-bot.py --scan                    # Every coin in COINS
+    python trading-bot.py --json                    # JSON only, for piping
 
 Requirements:
-    pip install langchain langchain-openai requests pandas
+    pip install requests rich
+    pip install langchain-openai        # or langchain-anthropic, for AI reasoning
 
 Author: Free Crypto News
-License: MIT
 """
 
 import argparse
 import json
 import os
 import sys
-from datetime import datetime, timedelta
-from typing import Optional
+from datetime import datetime
 
 import requests
-
-# LangChain imports
-try:
-    from langchain.tools import tool
-    from langchain_openai import ChatOpenAI
-    from langchain_anthropic import ChatAnthropic
-    from langchain.agents import AgentExecutor, create_openai_functions_agent
-    from langchain.prompts import ChatPromptTemplate, MessagesPlaceholder
-    from langchain.schema import HumanMessage, SystemMessage
-    LANGCHAIN_AVAILABLE = True
-except ImportError:
-    LANGCHAIN_AVAILABLE = False
-    print("Note: LangChain not installed. Using direct API mode.")
-    print("Install with: pip install langchain langchain-openai langchain-anthropic")
 
 # Rich console for pretty output
 try:
     from rich.console import Console
     from rich.table import Table
     from rich.panel import Panel
-    from rich.live import Live
     console = Console()
     RICH_AVAILABLE = True
 except ImportError:
@@ -78,6 +62,45 @@ except ImportError:
 # =============================================================================
 
 API_BASE = "https://cryptocurrency.cv"
+
+HEADERS = {"Accept": "application/json"}
+if os.environ.get("CRYPTO_NEWS_API_KEY"):
+    HEADERS["X-API-Key"] = os.environ["CRYPTO_NEWS_API_KEY"]
+
+
+def api_get(path: str, **params) -> dict:
+    """GET an API route. Returns {} on an error.
+
+    Stops the script when the rate limit is reached, because the API blocks
+    an address that keeps calling after a 429.
+    """
+    try:
+        response = requests.get(f"{API_BASE}{path}", params=params, headers=HEADERS, timeout=20)
+        if response.status_code == 429:
+            wait = response.headers.get("Retry-After", "3600")
+            sys.exit(f"Rate limit reached. Try again in {wait} seconds, or set CRYPTO_NEWS_API_KEY.")
+        response.raise_for_status()
+        return response.json()
+    except requests.RequestException as e:
+        print(f"{path}: {e}", file=sys.stderr)
+        return {}
+
+
+def create_llm(provider: str):
+    """Create the chat model, or return None when its key or package is missing."""
+    key = "ANTHROPIC_API_KEY" if provider == "anthropic" else "OPENAI_API_KEY"
+    if not os.environ.get(key):
+        print(f"{key} is not set, so AI text is off.", file=sys.stderr)
+        return None
+    try:
+        if provider == "anthropic":
+            from langchain_anthropic import ChatAnthropic
+            return ChatAnthropic(model="claude-sonnet-5-6", max_tokens=4096)
+        from langchain_openai import ChatOpenAI
+        return ChatOpenAI(model="gpt-6.3-astra")
+    except ImportError:
+        print(f"langchain-{provider} is not installed, so AI text is off.", file=sys.stderr)
+        return None
 
 # Trading strategies with risk parameters
 STRATEGIES = {
@@ -129,101 +152,13 @@ COINS = {
 def fetch_news(coin: str, limit: int = 20) -> list:
     """Fetch news for a specific coin."""
     keywords = COINS.get(coin, {}).get("keywords", [coin.lower()])
-    query = ",".join(keywords)
-    
-    try:
-        response = requests.get(
-            f"{API_BASE}/api/search",
-            params={"q": query, "limit": limit},
-            timeout=10
-        )
-        response.raise_for_status()
-        return response.json().get("articles", [])
-    except Exception as e:
-        print(f"Error fetching news for {coin}: {e}")
-        return []
+    return api_get("/api/search", q=",".join(keywords), limit=limit).get("articles", [])
 
 
 def fetch_sentiment(coin: str) -> dict:
-    """Fetch sentiment data from API."""
-    try:
-        response = requests.get(
-            f"{API_BASE}/api/ai/sentiment",
-            params={"coin": coin},
-            timeout=10
-        )
-        response.raise_for_status()
-        return response.json()
-    except Exception:
-        return {"sentiment": "neutral", "score": 0, "confidence": 0.5}
-
-
-def fetch_trending() -> list:
-    """Fetch trending coins."""
-    try:
-        response = requests.get(f"{API_BASE}/api/trending", timeout=10)
-        response.raise_for_status()
-        return response.json().get("articles", [])[:10]
-    except Exception:
-        return []
-
-
-def fetch_breaking() -> list:
-    """Fetch breaking news."""
-    try:
-        response = requests.get(f"{API_BASE}/api/breaking", timeout=10)
-        response.raise_for_status()
-        return response.json().get("articles", [])
-    except Exception:
-        return []
-
-
-# =============================================================================
-# LANGCHAIN TOOLS
-# =============================================================================
-
-if LANGCHAIN_AVAILABLE:
-    @tool
-    def get_coin_news(coin: str) -> str:
-        """Get recent news for a cryptocurrency. Use coin symbol like BTC, ETH, SOL."""
-        articles = fetch_news(coin.upper(), limit=10)
-        if not articles:
-            return f"No recent news found for {coin}"
-        
-        result = [f"📰 Recent {coin.upper()} News:"]
-        for i, article in enumerate(articles[:10], 1):
-            result.append(f"{i}. {article['title']} ({article['source']}, {article['timeAgo']})")
-        return "\n".join(result)
-
-    @tool
-    def get_coin_sentiment(coin: str) -> str:
-        """Get sentiment analysis for a cryptocurrency."""
-        sentiment = fetch_sentiment(coin.upper())
-        return json.dumps(sentiment, indent=2)
-
-    @tool
-    def get_breaking_news() -> str:
-        """Get breaking crypto news from the last 2 hours."""
-        articles = fetch_breaking()
-        if not articles:
-            return "No breaking news in the last 2 hours."
-        
-        result = ["🚨 Breaking News:"]
-        for article in articles[:5]:
-            result.append(f"• {article['title']} ({article['timeAgo']})")
-        return "\n".join(result)
-
-    @tool
-    def get_trending_topics() -> str:
-        """Get trending crypto topics and coins."""
-        articles = fetch_trending()
-        if not articles:
-            return "No trending topics available."
-        
-        result = ["🔥 Trending:"]
-        for article in articles[:5]:
-            result.append(f"• {article['title']} ({article['source']})")
-        return "\n".join(result)
+    """Fetch the API's news sentiment for a coin, with the score scaled to -1..1."""
+    market = api_get("/api/sentiment", asset=coin).get("market") or {}
+    return {"sentiment": market.get("overall", "neutral"), "score": market.get("score", 0) / 100}
 
 
 # =============================================================================
@@ -239,14 +174,7 @@ class TradingSignalGenerator:
         self.llm_provider = llm_provider
         self.signals_history = []
         
-        # Initialize LLM
-        if LANGCHAIN_AVAILABLE:
-            if llm_provider == "anthropic":
-                self.llm = ChatAnthropic(model="claude-3-opus-20240229", temperature=0.1)
-            else:
-                self.llm = ChatOpenAI(model="gpt-4-turbo-preview", temperature=0.1)
-        else:
-            self.llm = None
+        self.llm = create_llm(llm_provider)
     
     def analyze_news_sentiment(self, articles: list) -> dict:
         """Analyze sentiment from news articles."""
@@ -262,7 +190,7 @@ class TradingSignalGenerator:
         neutral_count = 0
         
         for article in articles:
-            text = (article.get("title", "") + " " + article.get("description", "")).lower()
+            text = f"{article.get('title') or ''} {article.get('description') or ''}".lower()
             
             has_bullish = any(kw in text for kw in bullish_keywords)
             has_bearish = any(kw in text for kw in bearish_keywords)
@@ -353,7 +281,7 @@ class TradingSignalGenerator:
     
     def _generate_reasoning(self, coin: str, articles: list, sentiment: dict, signal: str) -> str:
         """Generate AI reasoning for the signal."""
-        if not self.llm or not LANGCHAIN_AVAILABLE:
+        if not self.llm:
             return f"Based on {sentiment['article_count']} articles: {sentiment['bullish']:.0f}% bullish, {sentiment['bearish']:.0f}% bearish"
         
         # Get top 5 headlines for context
@@ -373,8 +301,8 @@ Recent Headlines:
 Provide a brief, actionable reasoning for this {signal} signal. Focus on the key news drivers."""
 
         try:
-            response = self.llm.invoke([HumanMessage(content=prompt)])
-            return response.content.strip()
+            response = self.llm.invoke(prompt)
+            return response.text.strip()
         except Exception as e:
             return f"AI reasoning unavailable: {e}"
     
@@ -421,7 +349,7 @@ def print_signal(signal: dict):
         console.print(table)
         
         if signal.get("reasoning"):
-            console.print(Panel(signal["reasoning"], title="💡 AI Reasoning", border_style="blue"))
+            console.print(Panel(signal["reasoning"], title="💡 Reasoning", border_style="blue"))
     else:
         print(f"\n{'='*50}")
         print(f"📊 {signal['coin']} Trading Signal")
@@ -486,23 +414,22 @@ def main():
                         choices=["openai", "anthropic"],
                         help="LLM provider")
     parser.add_argument("--scan", action="store_true",
-                        help="Scan all coins")
+                        help="Scan every coin in COINS (ignores --coins)")
     parser.add_argument("--json", action="store_true",
-                        help="Output as JSON")
+                        help="Print only a JSON array")
     
     args = parser.parse_args()
     
     # Parse coins
     coins = [c.strip().upper() for c in args.coins.split(",")]
     
-    # Check for API keys
-    if args.provider == "openai" and not os.environ.get("OPENAI_API_KEY"):
-        print("⚠️  OPENAI_API_KEY not set. AI reasoning will be limited.")
-    elif args.provider == "anthropic" and not os.environ.get("ANTHROPIC_API_KEY"):
-        print("⚠️  ANTHROPIC_API_KEY not set. AI reasoning will be limited.")
-    
     # Create generator
     generator = TradingSignalGenerator(strategy=args.strategy, llm_provider=args.provider)
+    
+    if args.json:
+        signals = generator.scan_market(None if args.scan else coins)
+        print(json.dumps(signals, indent=2))
+        return
     
     if RICH_AVAILABLE:
         console.print(f"\n[bold cyan]🤖 AI Trading Bot[/] - Strategy: [bold]{args.strategy.title()}[/]\n")
@@ -510,20 +437,10 @@ def main():
         print(f"\n🤖 AI Trading Bot - Strategy: {args.strategy.title()}\n")
     
     if args.scan:
-        # Scan all coins
-        signals = generator.scan_market()
-        if args.json:
-            print(json.dumps(signals, indent=2))
-        else:
-            print_market_scan(signals)
+        print_market_scan(generator.scan_market())
     else:
-        # Analyze specific coins
         for coin in coins:
-            signal = generator.generate_signal(coin)
-            if args.json:
-                print(json.dumps(signal, indent=2))
-            else:
-                print_signal(signal)
+            print_signal(generator.generate_signal(coin))
 
 
 if __name__ == "__main__":

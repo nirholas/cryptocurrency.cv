@@ -1,337 +1,137 @@
 # Postman Collection
 
-Import our Postman collection to explore and test the Free Crypto News API interactively.
+Explore the Free Crypto News API in Postman with ready-made requests.
 
-## Features
+## Import
 
-- 📋 **105 pre-configured requests** covering the main API surface
-- 🔄 **Environment variables** for easy configuration
-- 📝 **Request examples** with sample responses
-- 🧪 **Test scripts** for validation
-- 📚 **Full documentation** embedded in collection
+1. In Postman, click **Import**.
+2. Paste this URL:
 
-## Quick Import
+    ```
+    https://raw.githubusercontent.com/nirholas/cryptocurrency.cv/main/postman/Free_Crypto_News_API.postman_collection.json
+    ```
 
-### Option 1: One-Click Import
+Or download the file and drag it into the import window:
 
-[![Run in Postman](https://run.pstmn.io/button.svg)](https://app.getpostman.com/run-collection/your-collection-id)
-
-### Option 2: Import from URL
-
-1. Open Postman
-2. Click **Import** (top left)
-3. Select **Link** tab
-4. Paste this URL:
-
-```
-https://raw.githubusercontent.com/nirholas/cryptocurrency.cv/main/postman/Free_Crypto_News_API.postman_collection.json
+```bash
+curl -O https://raw.githubusercontent.com/nirholas/cryptocurrency.cv/main/postman/Free_Crypto_News_API.postman_collection.json
 ```
 
-5. Click **Import**
+## What is inside
 
-### Option 3: Import from File
+| Folder | Covers |
+|--------|--------|
+| News | Latest, search, breaking, trending, categories, tags, sources, archive |
+| Markets | Coins, prices, OHLC, Fear & Greed, global data, gainers and losers, exchanges |
+| DeFi | TVL, yields, DEX volumes, bridges, stablecoins |
+| Blockchain | Bitcoin network, Ethereum gas, layer 2, Solana, NFTs, airdrops, token unlocks |
+| Social | Social and market sentiment, influencers, narratives, events |
+| Trading | Arbitrage, signals, funding, options, liquidations, whale alerts, order books |
+| Tools | AI answers and briefs, fact checks, entities, regulation, macro, glossary |
+| Feeds | RSS, Atom, OPML, export, OpenAPI, health |
 
-1. Download the collection:
-   ```bash
-   curl -O https://raw.githubusercontent.com/nirholas/cryptocurrency.cv/main/postman/Free_Crypto_News_API.postman_collection.json
-   ```
-2. Open Postman → **Import** → Drag the file
+## Variables
 
-## Collection Structure
+Both are collection variables. Select the collection and open **Variables** to change them.
 
-### 📰 News Endpoints
+| Variable | Default | Use |
+|----------|---------|-----|
+| `baseUrl` | `https://cryptocurrency.cv` | Change it to test your own deployment, for example `http://localhost:3000` |
+| `apiKey` | empty | Your API key. It is sent with every request as the `X-API-Key` header |
 
-| Request | Method | Endpoint | Description |
-|---------|--------|----------|-------------|
-| Get Latest News | GET | `/api/news` | Latest articles with pagination |
-| Search News | GET | `/api/search` | Full-text search |
-| Get Breaking News | GET | `/api/breaking` | News from last 2 hours |
-| Get Trending | GET | `/api/trending` | Trending topics |
-| Get Bitcoin News | GET | `/api/news?ticker=BTC` | Bitcoin-specific news |
-| Get DeFi News | GET | `/api/defi` | DeFi-specific news |
-| Get International | GET | `/api/news/international` | Multi-language news |
+Most requests work without a key. The anonymous limits are 120 requests an hour per IP on the free-tier routes and 20 on the others, and `/api/news` returns at most 3 articles. See the [free tier](../X402.md#free-tier-no-payment-required) and [pricing](https://cryptocurrency.cv/pricing).
 
-### 🤖 AI Endpoints
+## Requests worth knowing
 
-| Request | Method | Endpoint | Description |
-|---------|--------|----------|-------------|
-| Ask Question | GET | `/api/ask` | Natural language Q&A |
-| Get Summary | GET | `/api/summarize` | AI-powered summarization |
-| Get Digest | GET | `/api/digest` | Daily news digest |
-| Get Sentiment | GET | `/api/sentiment` | Market sentiment analysis |
-| Get Entities | GET | `/api/entities` | Named entity recognition |
-| Fact Check | GET | `/api/factcheck` | Claim verification |
-| Clickbait Detection | GET | `/api/clickbait` | Clickbait scoring |
-
-### 📊 Market Data
-
-| Request | Method | Endpoint | Description |
-|---------|--------|----------|-------------|
-| Get Market Overview | GET | `/api/market/coins` | Top cryptocurrencies |
-| Get OHLCV | GET | `/api/market/ohlc` | Candlestick data |
-| Fear & Greed Index | GET | `/api/fear-greed` | Market sentiment index |
-| Get Funding Rates | GET | `/api/funding` | Perpetual funding rates |
-| Get Liquidations | GET | `/api/liquidations` | Recent liquidations |
-| Whale Alerts | GET | `/api/whale-alerts` | Large transactions |
-
-### 📈 Trading & Signals
-
-| Request | Method | Endpoint | Description |
-|---------|--------|----------|-------------|
-| Get Arbitrage | GET | `/api/arbitrage` | Arbitrage opportunities |
-| Get Signals | GET | `/api/signals` | Trading signals |
-| Options Flow | GET | `/api/options` | Options market activity |
-| Order Book | GET | `/api/orderbook` | Aggregated order book |
-
-### 🔗 DeFi & NFT
-
-| Request | Method | Endpoint | Description |
-|---------|--------|----------|-------------|
-| Get DeFi TVL | GET | `/api/defi` | DeFi protocol data |
-| Get Yields | GET | `/api/defi/yields` | Yield farming rates |
-| Get NFT Data | GET | `/api/nft` | NFT market data |
-| Get Collections | GET | `/api/nft/collections` | NFT collections |
-
-### 📡 Real-time & Feeds
-
-| Request | Method | Endpoint | Description |
-|---------|--------|----------|-------------|
-| RSS Feed | GET | `/api/rss` | RSS 2.0 feed |
-| Atom Feed | GET | `/api/atom` | Atom feed |
-| OPML Export | GET | `/api/opml` | OPML for feed readers |
-| SSE Stream | GET | `/api/sse` | Server-Sent Events |
-
-### 🔐 Premium
-
-| Request | Method | Endpoint | Description |
-|---------|--------|----------|-------------|
-| Premium Status | GET | `/api/premium/status` | Check premium status |
-
-### 🛠️ Utility
-
-| Request | Method | Endpoint | Description |
-|---------|--------|----------|-------------|
-| Health Check | GET | `/api/health` | API status |
-| List Sources | GET | `/api/sources` | Available sources |
-| Get Categories | GET | `/api/news/categories` | News categories |
-| OpenAPI Spec | GET | `/api/openapi.json` | OpenAPI specification |
-
-## Environment Variables
-
-The collection uses these variables:
-
-| Variable | Default Value | Description |
-|----------|---------------|-------------|
-| `baseUrl` | `https://cryptocurrency.cv` | API base URL |
-| `apiKey` | (empty) | Optional API key |
-
-### Setting Variables
-
-1. Click the **Environments** tab (left sidebar)
-2. Click **+** to create new environment
-3. Add variables:
-   - `baseUrl`: Your API URL
-   - `apiKey`: Your API key (if using premium)
-4. Select the environment from dropdown
-
-### Self-Hosted Instance
-
-Change `baseUrl` to test against your own deployment:
-
-```
-baseUrl = https://your-instance.vercel.app
-```
-
-## No Authentication Required! 🆓
-
-Free-tier and exempt endpoints work without API keys. Premium endpoints require an `X-API-Key` or an x402 payment header. See the access model in [API Reference](../API.md#access-model).
-
-## Example Requests
-
-### Get Latest News
+The API skips query parameters it does not know, so a misspelled name gives you unfiltered results instead of an error.
 
 ```http
-GET {{baseUrl}}/api/news?limit=10
+GET {{baseUrl}}/api/news?limit=10&category=bitcoin
+GET {{baseUrl}}/api/search?q=ethereum%20upgrade&limit=10
+GET {{baseUrl}}/api/trending?limit=10&hours=24
+GET {{baseUrl}}/api/news/international?language=ko&limit=10
+GET {{baseUrl}}/api/prices?coins=bitcoin,ethereum
+GET {{baseUrl}}/api/ohlc?coinId=bitcoin&days=7
+GET {{baseUrl}}/api/sentiment?asset=BTC
+GET {{baseUrl}}/api/signals?ticker=BTC
+GET {{baseUrl}}/api/arbitrage?minSpread=0.5&limit=10
+GET {{baseUrl}}/api/options?underlying=BTC
+GET {{baseUrl}}/api/whale-alerts?minValue=5000000&blockchain=ethereum
+GET {{baseUrl}}/api/archive?start_date=2025-01-01&end_date=2025-01-31&ticker=BTC
+GET {{baseUrl}}/api/digest?period=24h
+GET {{baseUrl}}/api/defi/summary
+GET {{baseUrl}}/api/defi/yields?stable=true&limit=10
+GET {{baseUrl}}/api/ask?q=What%20is%20happening%20with%20Bitcoin
 ```
 
-**Response:**
+In the collection, unticked parameters are optional ones you can switch on.
+
+`/api/defi` returns DeFi news. Total value locked is in `/api/defi/summary`.
+
+A news response looks like this:
+
 ```json
 {
   "articles": [
     {
-      "title": "Bitcoin Surges Past $100K",
-      "link": "https://coindesk.com/...",
-      "description": "Institutional demand...",
-      "pubDate": "2026-02-02T12:00:00Z",
+      "title": "Example headline",
+      "link": "https://example.com/story",
+      "description": "First lines of the story",
+      "pubDate": "2026-12-28T09:30:00.000Z",
       "source": "CoinDesk",
-      "timeAgo": "2 hours ago"
+      "sourceKey": "coindesk",
+      "category": "general",
+      "timeAgo": "12m ago"
     }
   ],
-  "totalCount": 150,
-  "fetchedAt": "2026-02-02T14:00:00Z"
+  "totalCount": 1,
+  "fetchedAt": "2026-12-28T09:42:00.000Z"
 }
 ```
 
-### Search News
+`description` can be missing. Use `link` to identify an article; news articles have no `id`.
 
-```http
-GET {{baseUrl}}/api/search?q=ethereum%20upgrade&limit=10
-```
+## Tests
 
-### Get AI Summary
-
-```http
-GET {{baseUrl}}/api/summarize?style=bullet&limit=10
-```
-
-### Ask a Question
-
-```http
-GET {{baseUrl}}/api/ask?q=What%20is%20happening%20with%20Bitcoin%20today
-```
-
-## Test Scripts
-
-The collection includes test scripts to validate responses:
+One collection-level script checks every response for status 200, a response time under ten seconds and a `Content-Type`. To check the body as well, add this under **Scripts > Post-response** of a news request:
 
 ```javascript
-// Validate status code
-pm.test("Status code is 200", function () {
-    pm.response.to.have.status(200);
-});
-
-// Validate response structure
-pm.test("Response has articles array", function () {
-    var jsonData = pm.response.json();
-    pm.expect(jsonData).to.have.property('articles');
-    pm.expect(jsonData.articles).to.be.an('array');
-});
-
-// Validate article structure
-pm.test("Articles have required fields", function () {
-    var jsonData = pm.response.json();
-    if (jsonData.articles.length > 0) {
-        var article = jsonData.articles[0];
-        pm.expect(article).to.have.property('title');
-        pm.expect(article).to.have.property('link');
-        pm.expect(article).to.have.property('source');
-    }
+pm.test("Articles have a title, link and source", function () {
+    const { articles } = pm.response.json();
+    pm.expect(articles).to.be.an("array");
+    articles.forEach(function (article) {
+        pm.expect(article).to.include.keys("title", "link", "source");
+    });
 });
 ```
 
-## Running Collection
-
-### In Postman
-
-1. Select the collection
-2. Click **Run** (top right)
-3. Configure iterations and delay
-4. Click **Run Free Crypto News API**
-
-### With Newman (CLI)
+## Running it with Newman
 
 ```bash
-# Install Newman
 npm install -g newman
-
-# Run collection
-newman run Free_Crypto_News_API.postman_collection.json
-
-# Run with environment
-newman run Free_Crypto_News_API.postman_collection.json \
-  -e your-environment.json
-
-# Export results
-newman run Free_Crypto_News_API.postman_collection.json \
-  -r html,json \
-  --reporter-html-export results.html
+newman run Free_Crypto_News_API.postman_collection.json --folder Feeds
 ```
 
-### In CI/CD
+Run one folder at a time. The whole collection is larger than an hour's anonymous allowance, and repeated `429` answers block your IP for an hour. Against your own deployment, override the base URL:
+
+```bash
+newman run Free_Crypto_News_API.postman_collection.json --env-var "baseUrl=http://localhost:3000"
+```
+
+In GitHub Actions, from a checkout of the repository:
 
 ```yaml
-# GitHub Actions
-- name: Run API Tests
-  run: |
-    npm install -g newman
-    newman run postman/Free_Crypto_News_API.postman_collection.json
+- name: Check the API
+  run: npx newman run postman/Free_Crypto_News_API.postman_collection.json --folder Feeds
 ```
-
-## Exporting
-
-### Export Collection
-
-1. Right-click collection → **Export**
-2. Select format (Collection v2.1 recommended)
-3. Save file
-
-### Export Environment
-
-1. Click environment → **...** → **Export**
-2. Save file
-
-## Tips
-
-### Pre-request Scripts
-
-Set dynamic values before requests:
-
-```javascript
-// Set timestamp
-pm.environment.set("timestamp", new Date().toISOString());
-
-// Generate random limit
-pm.environment.set("randomLimit", Math.floor(Math.random() * 20) + 1);
-```
-
-### Chained Requests
-
-Use response data in subsequent requests:
-
-```javascript
-// Save article ID from response
-var jsonData = pm.response.json();
-if (jsonData.articles.length > 0) {
-    pm.environment.set("articleId", jsonData.articles[0].id);
-}
-```
-
-### Monitoring
-
-Set up monitors for uptime testing:
-
-1. Click collection → **Monitors** tab
-2. **Create Monitor**
-3. Configure schedule (e.g., every 5 minutes)
-4. Select requests to run
-5. Set up alerts
 
 ## Troubleshooting
 
-### Import Fails
+- **401 or 402:** the route needs a key or an [x402](../X402.md) payment. The body states the price.
+- **429:** wait for the number of seconds in the `Retry-After` header.
+- **Anything else:** check that `baseUrl` has no trailing slash, then try `GET {{baseUrl}}/api/health`.
 
-- Ensure you're using Postman v10+
-- Try importing from URL instead of file
-- Check JSON file for corruption
+## Related
 
-### Requests Fail
-
-1. Verify `baseUrl` variable is set correctly
-2. Check internet connection
-3. Test API health: `GET {{baseUrl}}/api/health`
-
-### Variables Not Resolving
-
-1. Ensure environment is selected (top right dropdown)
-2. Check variable names match exactly (case-sensitive)
-3. Look for typos in `{{variable}}` syntax
-
-## Resources
-
-- [Collection JSON](https://github.com/nirholas/cryptocurrency.cv/blob/main/postman/Free_Crypto_News_API.postman_collection.json)
-- [API Documentation](../API.md)
-- [Tutorials](../tutorials/index.md)
-
-## License
-
-Source-available, all rights reserved; the hosted API is free to use. See LICENSE.
+- [Collection file](https://github.com/nirholas/cryptocurrency.cv/blob/main/postman/Free_Crypto_News_API.postman_collection.json)
+- [API Reference](../API.md)

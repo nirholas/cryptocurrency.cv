@@ -2,39 +2,210 @@
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
-    <key>bundleid</key>
-    <string>com.free-crypto-news.alfred</string>
-    <key>category</key>
-    <string>News</string>
-    <key>createdby</key>
-    <string>Free Crypto News</string>
-    <key>description</key>
-    <string>Get real-time crypto news from 130+ trusted sources</string>
-    <key>name</key>
-    <string>Free Crypto News</string>
-    <key>readme</key>
-    <string>
-# Free Crypto News Alfred Workflow
+	<key>bundleid</key>
+	<string>com.free-crypto-news.alfred</string>
+	<key>category</key>
+	<string>News</string>
+	<key>connections</key>
+	<dict>
+		<key>6D1F4B0A-52C3-4C1E-9B7A-1E0C7D5A9F01</key>
+		<array>
+			<dict>
+				<key>destinationuid</key>
+				<string>6D1F4B0A-52C3-4C1E-9B7A-1E0C7D5A9F02</string>
+				<key>modifiers</key>
+				<integer>0</integer>
+				<key>modifiersubtext</key>
+				<string></string>
+				<key>vitoclose</key>
+				<false/>
+			</dict>
+			<dict>
+				<key>destinationuid</key>
+				<string>6D1F4B0A-52C3-4C1E-9B7A-1E0C7D5A9F02</string>
+				<key>modifiers</key>
+				<integer>1048576</integer>
+				<key>modifiersubtext</key>
+				<string>Find on cryptocurrency.cv</string>
+				<key>vitoclose</key>
+				<false/>
+			</dict>
+		</array>
+	</dict>
+	<key>createdby</key>
+	<string>Free Crypto News</string>
+	<key>description</key>
+	<string>Crypto news from 300+ sources</string>
+	<key>disabled</key>
+	<false/>
+	<key>name</key>
+	<string>Free Crypto News</string>
+	<key>objects</key>
+	<array>
+		<dict>
+			<key>config</key>
+			<dict>
+				<key>alfredfiltersresults</key>
+				<false/>
+				<key>alfredfiltersresultsmatchmode</key>
+				<integer>0</integer>
+				<key>argumenttreatemptyqueryasnil</key>
+				<false/>
+				<key>argumenttrimmode</key>
+				<integer>0</integer>
+				<key>argumenttype</key>
+				<integer>1</integer>
+				<key>escaping</key>
+				<integer>102</integer>
+				<key>keyword</key>
+				<string>cn</string>
+				<key>queuedelaycustom</key>
+				<integer>5</integer>
+				<key>queuedelayimmediatelyinitially</key>
+				<false/>
+				<key>queuedelaymode</key>
+				<integer>1</integer>
+				<key>queuemode</key>
+				<integer>2</integer>
+				<key>runningsubtext</key>
+				<string>Loading…</string>
+				<key>script</key>
+				<string>/bin/bash ./crypto-news.sh "$1"</string>
+				<key>scriptargtype</key>
+				<integer>1</integer>
+				<key>scriptfile</key>
+				<string></string>
+				<key>subtext</key>
+				<string>breaking, bitcoin, defi, trending or search &lt;query&gt;</string>
+				<key>title</key>
+				<string>Crypto news</string>
+				<key>type</key>
+				<integer>0</integer>
+				<key>withspace</key>
+				<true/>
+			</dict>
+			<key>type</key>
+			<string>alfred.workflow.input.scriptfilter</string>
+			<key>uid</key>
+			<string>6D1F4B0A-52C3-4C1E-9B7A-1E0C7D5A9F01</string>
+			<key>version</key>
+			<integer>3</integer>
+		</dict>
+		<dict>
+			<key>config</key>
+			<dict>
+				<key>browser</key>
+				<string></string>
+				<key>skipqueryencode</key>
+				<true/>
+				<key>skipvarencode</key>
+				<false/>
+				<key>spaces</key>
+				<string></string>
+				<key>url</key>
+				<string>{query}</string>
+			</dict>
+			<key>type</key>
+			<string>alfred.workflow.action.openurl</string>
+			<key>uid</key>
+			<string>6D1F4B0A-52C3-4C1E-9B7A-1E0C7D5A9F02</string>
+			<key>version</key>
+			<integer>1</integer>
+		</dict>
+	</array>
+	<key>readme</key>
+	<string># Free Crypto News Alfred Workflow
 
-Get crypto news directly from Alfred.
+Crypto news from cryptocurrency.cv in Alfred.
 
 ## Keywords
 
 - `cn` - Latest news
-- `cn breaking` - Breaking news
+- `cn breaking` - News from the last two hours
 - `cn bitcoin` - Bitcoin news
 - `cn defi` - DeFi news
-- `cn search [query]` - Search news
-- `cn trending` - Trending topics
+- `cn search [query]` - Search recent articles
+- `cn trending` - Most mentioned topics
 
 ## Actions
 
-- Press Enter to open in browser
-- Press Cmd+C to copy link
-    </string>
-    <key>version</key>
-    <string>1.0.0</string>
-    <key>webaddress</key>
-    <string>https://github.com/nirholas/cryptocurrency.cv</string>
+- Enter opens the article in the browser
+- Cmd+C copies its link
+- Cmd+Enter looks the headline up on cryptocurrency.cv
+
+## Limits
+
+No API key is needed. Without one, each IP address gets 120 requests per hour for latest news and trending topics, 20 per hour for the rest, and up to 3 articles for latest news. Add a key in the workflow configuration to raise the limits.
+</string>
+	<key>uidata</key>
+	<dict>
+		<key>6D1F4B0A-52C3-4C1E-9B7A-1E0C7D5A9F01</key>
+		<dict>
+			<key>xpos</key>
+			<real>60.0</real>
+			<key>ypos</key>
+			<real>60.0</real>
+		</dict>
+		<key>6D1F4B0A-52C3-4C1E-9B7A-1E0C7D5A9F02</key>
+		<dict>
+			<key>xpos</key>
+			<real>320.0</real>
+			<key>ypos</key>
+			<real>60.0</real>
+		</dict>
+	</dict>
+	<key>userconfigurationconfig</key>
+	<array>
+		<dict>
+			<key>config</key>
+			<dict>
+				<key>default</key>
+				<string></string>
+				<key>placeholder</key>
+				<string></string>
+				<key>required</key>
+				<false/>
+				<key>trim</key>
+				<true/>
+			</dict>
+			<key>description</key>
+			<string>Optional. Raises the rate limits.</string>
+			<key>label</key>
+			<string>API key</string>
+			<key>type</key>
+			<string>textfield</string>
+			<key>variable</key>
+			<string>api_key</string>
+		</dict>
+		<dict>
+			<key>config</key>
+			<dict>
+				<key>default</key>
+				<string>10</string>
+				<key>placeholder</key>
+				<string>10</string>
+				<key>required</key>
+				<false/>
+				<key>trim</key>
+				<true/>
+			</dict>
+			<key>description</key>
+			<string>Number of results to ask for (1-50).</string>
+			<key>label</key>
+			<string>Results</string>
+			<key>type</key>
+			<string>textfield</string>
+			<key>variable</key>
+			<string>news_limit</string>
+		</dict>
+	</array>
+	<key>variablesdontexport</key>
+	<array>
+		<string>api_key</string>
+	</array>
+	<key>version</key>
+	<string>1.1.0</string>
+	<key>webaddress</key>
+	<string>https://github.com/nirholas/cryptocurrency.cv</string>
 </dict>
 </plist>

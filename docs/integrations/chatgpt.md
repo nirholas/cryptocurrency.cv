@@ -1,181 +1,73 @@
-# ChatGPT Plugin
+# ChatGPT
 
-The Free Crypto News ChatGPT Plugin allows ChatGPT to access real-time crypto news and market data.
+Use live crypto news, prices and market data in ChatGPT through the cryptocurrency.cv [MCP server](mcp.md).
 
-## Features
+Earlier versions of this page described a store plugin and custom GPT Actions. OpenAI has retired both: custom GPTs reached their standard retirement date on December 11, 2026.
 
-- Real-time crypto news from 358 sources
-- Search functionality across all sources
-- DeFi and Bitcoin-specific news
-- Breaking news alerts
-- No API key required
+## Set up
 
-## Installation
+Your account or workspace must allow custom MCP servers.
 
-### For ChatGPT Plus Users
+1. On the web, open [ChatGPT Plugins](https://chatgpt.com/plugins).
+2. Select the plus button, then **Add custom MCP server**.
+3. Enter a name and this **Server URL**:
 
-1. Open ChatGPT and click on your profile
-2. Go to **Settings** → **Beta features**
-3. Enable **Plugins**
-4. Click **Plugin store** → **Install an unverified plugin**
-5. Enter: `https://cryptocurrency.cv`
-6. Click **Install**
+    ```
+    https://cryptocurrency.cv/api/mcp
+    ```
 
-### For ChatGPT Enterprise
+4. For authentication choose **No authentication**.
+5. Review the warning, select **I understand and want to continue**, then **Create as a plugin**.
+6. Find it in your personal plugins and install it.
 
-Contact your administrator to whitelist:
-```
-https://cryptocurrency.cv
-```
+These steps follow [OpenAI's guide](https://developers.openai.com/api/docs/guides/custom-mcp-server).
 
-## Available Actions
+## Use it
 
-### Get Latest News
+Type `@` in a chat and pick the plugin, then ask:
 
-**Prompt:** "Get me the latest crypto news"
+| You ask | Tool it should use |
+|---------|--------------------|
+| "Get me the latest crypto news" | `get_crypto_news` |
+| "Search for Ethereum ETF news" | `search_crypto_news` |
+| "Any breaking news?" | `get_breaking_news` |
+| "What is trending in crypto?" | `get_trending_topics` |
+| "What are BTC and SOL trading at?" | `get_crypto_prices` |
+| "How does the market feel about Bitcoin?" | `get_ai_sentiment`, `get_fear_greed_index` |
+| "Where are stablecoin yields highest?" | `get_defi_yields` |
 
-ChatGPT will fetch recent articles from 7 crypto news sources.
+If ChatGPT answers from memory, name the tool: "Call `get_crypto_news` and show me the headlines with links."
 
-### Search News
+Every tool is read-only. The server never receives your chat, only the arguments of each tool call.
 
-**Prompt:** "Search for news about Ethereum's merge"
+## Using the OpenAI API
 
-ChatGPT will search across all sources for relevant articles.
-
-### Get DeFi News
-
-**Prompt:** "Show me DeFi news"
-
-ChatGPT will return DeFi-specific articles.
-
-### Get Bitcoin News
-
-**Prompt:** "What's happening with Bitcoin?"
-
-ChatGPT will return Bitcoin-specific articles.
-
-### Get Breaking News
-
-**Prompt:** "Any breaking crypto news?"
-
-ChatGPT will return news from the last 2 hours.
-
-## OpenAPI Specification
-
-The plugin uses the OpenAPI specification at:
-```
-https://cryptocurrency.cv/api/openapi.json
-```
-
-### Endpoints
-
-| Endpoint | Description | Parameters |
-|----------|-------------|------------|
-| `GET /api/news` | Get latest news | `limit` (1-50), `source` |
-| `GET /api/search` | Search news | `q` (required), `limit` |
-| `GET /api/defi` | Get DeFi news | `limit` |
-| `GET /api/bitcoin` | Get Bitcoin news | `limit` |
-| `GET /api/breaking` | Get breaking news | `limit` |
-| `GET /api/sources` | List all sources | - |
-
-## Example Conversations
-
-### Daily Briefing
-
-**User:** Give me a crypto market briefing for today
-
-**ChatGPT:** I'll fetch the latest market data and news for you.
-
-📊 **Market Overview**
-- Bitcoin: $67,234 (+2.1%)
-- Ethereum: $3,856 (-0.5%)
-- Fear & Greed: 68 (Greed)
-
-📰 **Top Headlines**
-1. BlackRock's Bitcoin ETF sees $500M inflows
-2. Ethereum foundation announces roadmap update
-3. Solana DeFi TVL reaches $5B milestone
-
-### Research Assistant
-
-**User:** What's been happening with Layer 2 solutions lately?
-
-**ChatGPT:** Let me search for recent Layer 2 news.
-
-Here's what's been happening with Layer 2 solutions:
-
-1. **Arbitrum launches Orbit chains** - Customizable L3 networks...
-2. **Base crosses 1M daily transactions** - Coinbase's L2 grows...
-3. **zkSync introduces native account abstraction** - Simplifying...
-
-### Investment Research
-
-**User:** Are there any concerning news about Solana?
-
-**ChatGPT:** I'll search for recent Solana news to identify any concerns.
-
-Based on recent coverage:
-- ⚠️ Network experienced brief outage on Tuesday
-- ✅ TVL continues growing despite competition
-- ℹ️ Firedancer validator client nearing mainnet
-
-## Plugin Manifest
-
-The plugin manifest is available at:
-```
-https://cryptocurrency.cv/.well-known/ai-plugin.json
-```
-
-```json
-{
-  "schema_version": "v1",
-  "name_for_human": "Free Crypto News",
-  "name_for_model": "crypto_news",
-  "description_for_human": "Get real-time crypto news, market data, and sentiment analysis.",
-  "description_for_model": "Provides access to cryptocurrency news from 358 sources, market prices, Fear & Greed Index, and search functionality.",
-  "auth": { "type": "none" },
-  "api": {
-    "type": "openapi",
-    "url": "https://cryptocurrency.cv/api/openapi.json"
-  }
-}
-```
-
-## Self-Hosting
-
-To run the ChatGPT plugin with your own instance:
-
-1. Deploy Free Crypto News to Vercel
-2. Update the manifest URLs to your domain
-3. Install the plugin using your domain URL
+The Responses API can call the same server with its [MCP tool](https://developers.openai.com/api/docs/guides/tools-connectors-mcp):
 
 ```bash
-# Deploy
-vercel deploy
-
-# Your plugin URL
-https://your-domain.vercel.app
+curl https://api.openai.com/v1/responses \
+  -H "Authorization: Bearer $OPENAI_API_KEY" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "model": "gpt-6.3-astra",
+    "tools": [{
+      "type": "mcp",
+      "server_label": "crypto_news",
+      "server_url": "https://cryptocurrency.cv/api/mcp",
+      "allowed_tools": ["get_crypto_news", "search_crypto_news"],
+      "require_approval": "never"
+    }],
+    "input": "What is the latest Bitcoin ETF news? Include links."
+  }'
 ```
 
 ## Troubleshooting
 
-### Plugin Not Responding
+**The server cannot be added.** Run the `curl` handshake in [MCP Server troubleshooting](mcp.md#troubleshooting). If it answers, check with your workspace administrator that custom MCP servers are allowed.
 
-Check if the API is accessible:
-```bash
-curl https://cryptocurrency.cv/api/health
-```
+**A tool reports HTTP 429.** ChatGPT calls from shared addresses, and anonymous limits are per IP. Wait for the time in the message, or run your own calls with an [API key](https://cryptocurrency.cv/pricing).
 
-### Rate Limiting
+## Related
 
-The plugin respects ChatGPT's rate limits. If you experience issues:
-- Wait a few minutes between heavy usage
-- Use more specific queries to reduce data transfer
-
-### Outdated Information
-
-News is cached for 5 minutes. For the freshest data, wait and retry.
-
-## Source Code
-
-View the ChatGPT integration: [chatgpt/](https://github.com/nirholas/cryptocurrency.cv/tree/main/chatgpt)
+- [MCP Server](mcp.md)
+- [AI Platforms](../examples/ai-platforms.md)

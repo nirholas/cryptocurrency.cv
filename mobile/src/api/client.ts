@@ -70,12 +70,41 @@ export interface ChartResponse {
     open: number;
     close: number;
     changePercent: number;
-    avgVolume: number;
   };
 }
 
+type ApiNews = Omit<NewsResponse, 'articles'> & { articles: Array<Article & { imageUrl?: string }> };
+
+interface ApiCoin {
+  id: string;
+  symbol: string;
+  name: string;
+  image?: string;
+  current_price: number;
+  market_cap: number;
+  total_volume: number;
+  price_change_percentage_24h: number | null;
+}
+
+const toNews = (news: ApiNews): NewsResponse => ({
+  ...news,
+  articles: news.articles.map((article) => ({ ...article, image: article.imageUrl })),
+});
+
+const toCoin = (coin: ApiCoin): MarketCoin => ({
+  id: coin.id,
+  symbol: coin.symbol.toUpperCase(),
+  name: coin.name,
+  image: coin.image,
+  price: coin.current_price,
+  change24h: coin.price_change_percentage_24h ?? 0,
+  marketCap: coin.market_cap,
+  volume24h: coin.total_volume,
+});
+
 class CryptoNewsClient {
   private baseUrl: string;
+  private coinIds = new Map<string, string>();
 
   constructor(baseUrl: string = BASE_URL) {
     this.baseUrl = baseUrl;
@@ -104,67 +133,85 @@ class CryptoNewsClient {
   }
 
   // News endpoints
-  async getNews(limit: number = 20, source?: string, ticker?: string): Promise<NewsResponse> {
-    const params: Record<string, string> = { limit: limit.toString() };
+  async getNews(limit: number = 20, source?: string, ticker?: string, page: number = 1): Promise<NewsResponse> {
+    if (ticker) return this.search(ticker, limit);
+    const params: Record<string, string> = { limit: limit.toString(), page: page.toString() };
     if (source) params.source = source;
-    if (ticker) params.ticker = ticker;
-    return this.fetch('/api/news', params);
+    return toNews(await this.fetch<ApiNews>('/api/news', params));
   }
 
   async getBreakingNews(limit: number = 10): Promise<NewsResponse> {
-    return this.fetch('/api/breaking', { limit: limit.toString() });
+    return toNews(await this.fetch<ApiNews>('/api/breaking', { limit: limit.toString() }));
   }
 
+  /** The stories with the highest impact. /api/trending lists topics, not articles. */
   async getTrending(limit: number = 10): Promise<NewsResponse> {
-    return this.fetch('/api/trending', { limit: limit.toString() });
+    return toNews(await this.fetch<ApiNews>('/api/news', { sort: 'impact', limit: limit.toString() }));
   }
 
   async search(query: string, limit: number = 20): Promise<NewsResponse> {
-    return this.fetch('/api/search', { q: query, limit: limit.toString() });
-  }
-
-  async getBitcoinNews(limit: number = 20): Promise<NewsResponse> {
-    return this.fetch('/api/news', { ticker: 'BTC', limit: limit.toString() });
-  }
-
-  async getEthereumNews(limit: number = 20): Promise<NewsResponse> {
-    return this.fetch('/api/news', { ticker: 'ETH', limit: limit.toString() });
-  }
-
-  async getDeFiNews(limit: number = 20): Promise<NewsResponse> {
-    return this.fetch('/api/defi', { limit: limit.toString() });
+    return toNews(await this.fetch<ApiNews>('/api/search', { q: query, type: 'news', limit: limit.toString() }));
   }
 
   // AI endpoints
   async getSentiment(asset?: string): Promise<Sentiment> {
-    const params: Record<string, string> = {};
-    if (asset) params.asset = asset;
-    return this.fetch('/api/ai/sentiment', params);
-  }
-
-  async askQuestion(question: string): Promise<{ response: string }> {
-    return this.fetch('/api/ask', { q: question });
-  }
-
-  async getDigest(): Promise<{ summary: string; topStories: Article[] }> {
-    return this.fetch('/api/digest');
+    const { market } = await this.fetch<{ market: { overall: string; score: number } }>(
+      '/api/sentiment',
+      asset ? { asset } : undefined,
+    );
+    const label = market.overall.includes('bullish')
+      ? 'bullish'
+      : market.overall.includes('bearish')
+        ? 'bearish'
+        : 'neutral';
+    return { overall: market.overall, score: market.score, label };
   }
 
   // Market endpoints
   async getMarketCoins(limit: number = 20): Promise<{ coins: MarketCoin[] }> {
-    return this.fetch('/api/market/coins', { limit: limit.toString() });
+    const { coins } = await this.fetch<{ coins: ApiCoin[] }>('/api/market/coins', { limit: limit.toString() });
+    return { coins: coins.map(toCoin) };
   }
 
   async getFearGreed(): Promise<FearGreed> {
-    return this.fetch('/api/market/fear-greed');
+    const { current } = await this.fetch<{
+      current: { value: number; valueClassification: string; timestamp: number };
+    }>('/api/fear-greed', { days: '1' });
+    return {
+      value: current.value,
+      classification: current.valueClassification,
+      timestamp: new Date(current.timestamp).toISOString(),
+    };
   }
 
   async getCoinPrice(symbol: string): Promise<MarketCoin> {
-    return this.fetch(`/api/market/coins/${symbol.toLowerCase()}`);
+    const ids = await this.coinId(symbol);
+    const { coins } = await this.fetch<{ coins: ApiCoin[] }>('/api/market/compare', { ids });
+    if (!coins[0]) throw new Error(`No market data for ${symbol}`);
+    return toCoin(coins[0]);
   }
 
-  async getChartData(coinId: string, range: string = '24h'): Promise<ChartResponse> {
-    return this.fetch('/api/charts', { coin: coinId.toLowerCase(), range });
+  async getChartData(symbol: string, range: string = '24h'): Promise<ChartResponse> {
+    const coin = await this.coinId(symbol);
+    const { prices, stats } = await this.fetch<{ prices: ChartDataPoint[]; stats: ChartResponse['stats'] }>(
+      '/api/charts',
+      { coin, range },
+    );
+    return { coin, range, priceData: prices, stats };
+  }
+
+  /** Market routes take ids such as `bitcoin`; the app knows coins by ticker. */
+  private async coinId(symbol: string): Promise<string> {
+    const ticker = symbol.toLowerCase();
+    const known = this.coinIds.get(ticker);
+    if (known) return known;
+    const { coins } = await this.fetch<{ coins: Array<{ id: string; symbol: string }> }>('/api/market/search', {
+      q: ticker,
+    });
+    const match = coins.find((coin) => coin.symbol.toLowerCase() === ticker);
+    if (!match) throw new Error(`Unknown coin ${symbol}`);
+    this.coinIds.set(ticker, match.id);
+    return match.id;
   }
 
   // Utility

@@ -1,8 +1,8 @@
 {
   "name": "crypto-news-copilot",
   "displayName": "Crypto News for Copilot",
-  "description": "Real-time crypto news, prices, sentiment analysis, AI research reports & market data in GitHub Copilot Chat",
-  "version": "2.0.0",
+  "description": "Real-time crypto news, prices, news sentiment, research reports & market data in GitHub Copilot Chat",
+  "version": "2.1.0",
   "publisher": "free-crypto-news",
   "engines": {
     "vscode": "^1.90.0"
@@ -25,9 +25,7 @@
     "research",
     "breaking"
   ],
-  "activationEvents": [
-    "onStartupFinished"
-  ],
+  "activationEvents": [],
   "main": "./dist/extension.js",
   "contributes": {
     "chatParticipants": [
@@ -35,12 +33,12 @@
         "id": "crypto-news.crypto",
         "fullName": "Crypto",
         "name": "crypto",
-        "description": "Real-time crypto news, prices, sentiment, AI research & market data from cryptocurrency.cv",
+        "description": "Real-time crypto news, prices, sentiment, research & market data from cryptocurrency.cv",
         "isSticky": true,
         "commands": [
           {
             "name": "breaking",
-            "description": "Latest breaking crypto news with priority & sentiment"
+            "description": "Crypto news from the last two hours"
           },
           {
             "name": "news",
@@ -48,7 +46,7 @@
           },
           {
             "name": "price",
-            "description": "Get current price for a coin (e.g. /price bitcoin)"
+            "description": "Get current prices (e.g. /price bitcoin or /price btc, eth)"
           },
           {
             "name": "market",
@@ -56,7 +54,7 @@
           },
           {
             "name": "sentiment",
-            "description": "AI sentiment analysis for a coin (e.g. /sentiment BTC)"
+            "description": "News sentiment for a coin (e.g. /sentiment BTC)"
           },
           {
             "name": "search",
@@ -72,11 +70,11 @@
           },
           {
             "name": "explain",
-            "description": "Why is a topic trending? AI explainer (e.g. /explain DeFi)"
+            "description": "Why is a topic trending? (e.g. /explain DeFi)"
           },
           {
             "name": "research",
-            "description": "Deep AI research report on a topic (e.g. /research Solana)"
+            "description": "Research report on a topic (e.g. /research Solana)"
           }
         ]
       }
@@ -99,27 +97,35 @@
         "crypto.apiUrl": {
           "type": "string",
           "default": "https://cryptocurrency.cv",
-          "description": "Base URL of the cryptocurrency.cv API"
+          "description": "Origin of the cryptocurrency.cv API",
+          "scope": "application"
         },
         "crypto.defaultLimit": {
-          "type": "number",
+          "type": "integer",
           "default": 10,
-          "description": "Default number of items to fetch per request"
+          "description": "Number of articles to ask for. /api/news returns up to 3 without an API key.",
+          "minimum": 1,
+          "maximum": 50
         },
         "crypto.showSentiment": {
           "type": "boolean",
           "default": true,
-          "description": "Show sentiment indicators alongside news"
+          "description": "Show a sentiment marker next to articles that carry one"
+        },
+        "crypto.apiKey": {
+          "type": "string",
+          "default": "",
+          "scope": "application",
+          "description": "Optional API key, sent in the X-API-Key header. Raises the rate limits."
         }
       }
     }
   },
   "scripts": {
-    "vscode:prepublish": "bun run compile",
+    "vscode:prepublish": "npm run compile",
     "compile": "tsc -p ./",
     "watch": "tsc -watch -p ./",
-    "lint": "eslint src --ext ts",
-    "package": "vsce package"
+    "package": "npx --yes @vscode/vsce package"
   },
   "devDependencies": {
     "@types/node": "^20.0.0",
@@ -131,5 +137,6 @@
     "url": "https://github.com/nirholas/cryptocurrency.cv"
   },
   "homepage": "https://cryptocurrency.cv",
-  "icon": "media/icon.png"
+  "icon": "media/icon.png",
+  "license": "SEE LICENSE IN LICENSE"
 }

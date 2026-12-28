@@ -279,13 +279,13 @@ const CryptoDarkTheme = {
 
 | Endpoint | Screen |
 |----------|--------|
-| `/api/news` | Home, Search |
+| `/api/news` | Home |
 | `/api/breaking` | Home |
-| `/api/trending` | Home |
-| `/api/search` | Search |
+| `/api/search` | Search, Coin detail |
 | `/api/sentiment` | Home |
-| `/api/market/fear-greed` | Home, Markets |
+| `/api/fear-greed` | Home, Markets |
 | `/api/market/coins` | Markets |
+| `/api/market/search`, `/api/market/compare`, `/api/charts` | Coin detail |
 
 ## Contributing
 

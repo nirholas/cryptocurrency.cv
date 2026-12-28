@@ -2,7 +2,7 @@
   "info": {
     "_postman_id": "free-crypto-news-api-v2",
     "name": "Free Crypto News API",
-    "description": "🆓 100% FREE crypto news API — real-time aggregator for Bitcoin, Ethereum, DeFi, Solana & altcoins.\n\nNo API key required for public endpoints.\nAggregates news from 75+ sources across 18 languages.\n\nBase URL: https://cryptocurrency.cv/api\nGitHub: https://github.com/nirholas/cryptocurrency.cv\nDocs: https://cryptocurrency.cv/docs",
+    "description": "Crypto news and market data from cryptocurrency.cv: Bitcoin, Ethereum, DeFi, Solana and altcoins, from 300+ sources.\n\nYou can start without an API key. Without one, each IP address gets 120 requests per hour on the free-tier routes and 20 on the others, and /api/news returns at most 3 articles. To send a key, set the apiKey collection variable.\n\nBase URL: https://cryptocurrency.cv/api\nGitHub: https://github.com/nirholas/cryptocurrency.cv\nDocs: https://cryptocurrency.cv/developers",
     "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
   },
   "variable": [
@@ -31,7 +31,7 @@
   "item": [
     {
       "name": "News",
-      "description": "Core news endpoints — fetch, search, filter, and discover crypto news from 75+ sources.",
+      "description": "Core news endpoints — fetch, search, filter, and discover crypto news from 300+ sources.",
       "item": [
         {
           "name": "Get Latest News",
@@ -47,12 +47,20 @@
                 { "key": "source", "value": "coindesk", "description": "Filter by source", "disabled": true }
               ]
             },
-            "description": "Fetch the latest aggregated crypto news from 75+ sources."
+            "description": "Fetch the latest aggregated crypto news from 300+ sources."
           },
-          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": [
-            "const json = pm.response.json();",
-            "pm.test('Has articles array', () => pm.expect(json.articles || json).to.be.an('array'));"
-          ]}}]
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const json = pm.response.json();",
+                  "pm.test('Has articles array', () => pm.expect(json.articles || json).to.be.an('array'));"
+                ]
+              }
+            }
+          ]
         },
         {
           "name": "Search News",
@@ -101,12 +109,12 @@
           "request": {
             "method": "GET",
             "url": {
-              "raw": "{{baseUrl}}/api/trending?limit=10&period=24h",
+              "raw": "{{baseUrl}}/api/trending?limit=10&hours=24",
               "host": ["{{baseUrl}}"],
               "path": ["api", "trending"],
               "query": [
-                { "key": "limit", "value": "10" },
-                { "key": "period", "value": "24h", "description": "Time period (24h, 7d, 30d)" }
+                { "key": "limit", "value": "10", "description": "Number of topics" },
+                { "key": "hours", "value": "24", "description": "Look-back window in hours" }
               ]
             },
             "description": "Trending crypto topics and narratives."
@@ -117,10 +125,13 @@
           "request": {
             "method": "GET",
             "url": {
-              "raw": "{{baseUrl}}/api/digest?period=daily",
+              "raw": "{{baseUrl}}/api/digest?period=24h",
               "host": ["{{baseUrl}}"],
               "path": ["api", "digest"],
-              "query": [{ "key": "period", "value": "daily" }]
+              "query": [
+                { "key": "period", "value": "24h", "description": "24h, 12h or 6h" },
+                { "key": "format", "value": "full", "description": "full, brief, newsletter, ai-digest or html", "disabled": true }
+              ]
             },
             "description": "AI-generated daily news digest."
           }
@@ -130,15 +141,16 @@
           "request": {
             "method": "GET",
             "url": {
-              "raw": "{{baseUrl}}/api/news/international?lang=ko&translate=true",
+              "raw": "{{baseUrl}}/api/news/international?language=ko&limit=10",
               "host": ["{{baseUrl}}"],
               "path": ["api", "news", "international"],
               "query": [
-                { "key": "lang", "value": "ko", "description": "Language code (ko, zh, ja, es, de, fr)" },
-                { "key": "translate", "value": "true", "description": "Auto-translate to English" }
+                { "key": "language", "value": "ko", "description": "Language code, for example ko, zh, ja, es, or all" },
+                { "key": "limit", "value": "10", "description": "Number of articles" },
+                { "key": "translate", "value": "true", "description": "Translate to English", "disabled": true }
               ]
             },
-            "description": "News from 75 international sources in 18 languages."
+            "description": "News from international sources, optionally translated to English."
           }
         },
         {
@@ -179,7 +191,7 @@
               "host": ["{{baseUrl}}"],
               "path": ["api", "sources"]
             },
-            "description": "List of all 75+ news sources with status."
+            "description": "List of all news sources with their status."
           }
         },
         {
@@ -199,10 +211,9 @@
           "request": {
             "method": "GET",
             "url": {
-              "raw": "{{baseUrl}}/api/tags/bitcoin?limit=10",
+              "raw": "{{baseUrl}}/api/tags/bitcoin",
               "host": ["{{baseUrl}}"],
-              "path": ["api", "tags", "bitcoin"],
-              "query": [{ "key": "limit", "value": "10" }]
+              "path": ["api", "tags", "bitcoin"]
             },
             "description": "Get articles filtered by a specific tag slug."
           }
@@ -212,15 +223,21 @@
           "request": {
             "method": "GET",
             "url": {
-              "raw": "{{baseUrl}}/api/archive?year=2025&month=1",
+              "raw": "{{baseUrl}}/api/archive?start_date=2025-01-01&end_date=2025-01-31&limit=20",
               "host": ["{{baseUrl}}"],
               "path": ["api", "archive"],
               "query": [
-                { "key": "year", "value": "2025" },
-                { "key": "month", "value": "1" }
+                { "key": "start_date", "value": "2025-01-01", "description": "First day, YYYY-MM-DD. The archive starts on 2017-09-23" },
+                { "key": "end_date", "value": "2025-01-31", "description": "Last day, YYYY-MM-DD" },
+                { "key": "limit", "value": "20", "description": "Number of articles" },
+                { "key": "q", "value": "etf", "description": "Keyword", "disabled": true },
+                { "key": "ticker", "value": "BTC", "description": "Ticker symbol", "disabled": true },
+                { "key": "source", "value": "coindesk", "description": "Source key", "disabled": true },
+                { "key": "sentiment", "value": "positive", "description": "positive, negative or neutral", "disabled": true },
+                { "key": "offset", "value": "20", "description": "Skip this many articles", "disabled": true }
               ]
             },
-            "description": "Historical news archive by date."
+            "description": "Historical news archive, from 2017-09-23 to 2025-12-03."
           }
         }
       ]
@@ -234,13 +251,10 @@
           "request": {
             "method": "GET",
             "url": {
-              "raw": "{{baseUrl}}/api/market/coins?limit=10&order=market_cap_desc",
+              "raw": "{{baseUrl}}/api/market/coins?limit=10",
               "host": ["{{baseUrl}}"],
               "path": ["api", "market", "coins"],
-              "query": [
-                { "key": "limit", "value": "10" },
-                { "key": "order", "value": "market_cap_desc" }
-              ]
+              "query": [{ "key": "limit", "value": "10", "description": "Number of coins, 1 to 250" }]
             },
             "description": "All cryptocurrencies with market data, sorted by market cap."
           }
@@ -276,13 +290,10 @@
           "request": {
             "method": "GET",
             "url": {
-              "raw": "{{baseUrl}}/api/prices?ids=bitcoin,ethereum&vs_currencies=usd",
+              "raw": "{{baseUrl}}/api/prices?coins=bitcoin,ethereum",
               "host": ["{{baseUrl}}"],
               "path": ["api", "prices"],
-              "query": [
-                { "key": "ids", "value": "bitcoin,ethereum" },
-                { "key": "vs_currencies", "value": "usd" }
-              ]
+              "query": [{ "key": "coins", "value": "bitcoin,ethereum", "description": "Comma-separated CoinGecko ids" }]
             },
             "description": "Current prices for multiple coins."
           }
@@ -298,10 +309,18 @@
             },
             "description": "Crypto Fear & Greed Index (0-100)."
           },
-          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": [
-            "const json = pm.response.json();",
-            "pm.test('Has value', () => pm.expect(json.value || json.data?.value).to.be.a('number'));"
-          ]}}]
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const json = pm.response.json();",
+                  "pm.test('Has value', () => pm.expect(json.current.value).to.be.a('number'));"
+                ]
+              }
+            }
+          ]
         },
         {
           "name": "Global Market Data",
@@ -406,10 +425,13 @@
           "request": {
             "method": "GET",
             "url": {
-              "raw": "{{baseUrl}}/api/market/exchanges?limit=10",
+              "raw": "{{baseUrl}}/api/market/exchanges?per_page=10&page=1",
               "host": ["{{baseUrl}}"],
               "path": ["api", "market", "exchanges"],
-              "query": [{ "key": "limit", "value": "10" }]
+              "query": [
+                { "key": "per_page", "value": "10", "description": "Results per page, 1 to 250" },
+                { "key": "page", "value": "1", "description": "Page number" }
+              ]
             },
             "description": "Crypto exchanges ranked by volume."
           }
@@ -474,7 +496,7 @@
       "description": "DeFi data — yields, TVL, stablecoins, DEX volumes, bridges, protocols.",
       "item": [
         {
-          "name": "DeFi Overview",
+          "name": "DeFi News",
           "request": {
             "method": "GET",
             "url": {
@@ -482,7 +504,7 @@
               "host": ["{{baseUrl}}"],
               "path": ["api", "defi"]
             },
-            "description": "DeFi ecosystem overview with TVL and top protocols."
+            "description": "Latest DeFi news. For total value locked and top protocols, see DeFi Summary."
           }
         },
         {
@@ -933,12 +955,12 @@
           "request": {
             "method": "GET",
             "url": {
-              "raw": "{{baseUrl}}/api/arbitrage?min_spread=0.5&limit=10",
+              "raw": "{{baseUrl}}/api/arbitrage?minSpread=0.5&limit=10",
               "host": ["{{baseUrl}}"],
               "path": ["api", "arbitrage"],
               "query": [
-                { "key": "min_spread", "value": "0.5" },
-                { "key": "limit", "value": "10" }
+                { "key": "minSpread", "value": "0.5", "description": "Minimum spread in percent" },
+                { "key": "limit", "value": "10", "description": "Number of opportunities" }
               ]
             },
             "description": "Cross-exchange arbitrage opportunities."
@@ -949,15 +971,16 @@
           "request": {
             "method": "GET",
             "url": {
-              "raw": "{{baseUrl}}/api/signals?asset=BTC&timeframe=4h",
+              "raw": "{{baseUrl}}/api/signals?ticker=BTC",
               "host": ["{{baseUrl}}"],
               "path": ["api", "signals"],
               "query": [
-                { "key": "asset", "value": "BTC" },
-                { "key": "timeframe", "value": "4h" }
+                { "key": "ticker", "value": "BTC", "description": "Ticker symbol" },
+                { "key": "min_confidence", "value": "50", "description": "Minimum confidence, 0 to 100", "disabled": true },
+                { "key": "limit", "value": "10", "description": "Number of signals", "disabled": true }
               ]
             },
-            "description": "Technical trading signals and indicators."
+            "description": "Trading signals derived from recent news, each with a confidence."
           }
         },
         {
@@ -989,10 +1012,10 @@
           "request": {
             "method": "GET",
             "url": {
-              "raw": "{{baseUrl}}/api/options?asset=BTC",
+              "raw": "{{baseUrl}}/api/options?underlying=BTC",
               "host": ["{{baseUrl}}"],
               "path": ["api", "options"],
-              "query": [{ "key": "asset", "value": "BTC" }]
+              "query": [{ "key": "underlying", "value": "BTC", "description": "BTC or ETH" }]
             },
             "description": "Crypto options market data."
           }
@@ -1002,10 +1025,9 @@
           "request": {
             "method": "GET",
             "url": {
-              "raw": "{{baseUrl}}/api/liquidations?timeframe=24h",
+              "raw": "{{baseUrl}}/api/liquidations",
               "host": ["{{baseUrl}}"],
-              "path": ["api", "liquidations"],
-              "query": [{ "key": "timeframe", "value": "24h" }]
+              "path": ["api", "liquidations"]
             },
             "description": "Recent futures liquidation data."
           }
@@ -1015,12 +1037,14 @@
           "request": {
             "method": "GET",
             "url": {
-              "raw": "{{baseUrl}}/api/whale-alerts?min_value=5000000&limit=10",
+              "raw": "{{baseUrl}}/api/whale-alerts?minValue=5000000&limit=10",
               "host": ["{{baseUrl}}"],
               "path": ["api", "whale-alerts"],
               "query": [
-                { "key": "min_value", "value": "5000000" },
-                { "key": "limit", "value": "10" }
+                { "key": "minValue", "value": "5000000", "description": "Minimum value in USD" },
+                { "key": "limit", "value": "10", "description": "Number of transfers" },
+                { "key": "blockchain", "value": "all", "description": "all, ethereum or bitcoin", "disabled": true },
+                { "key": "symbol", "value": "USDT", "description": "Token symbol", "disabled": true }
               ]
             },
             "description": "Large cryptocurrency transactions."
@@ -1031,13 +1055,13 @@
           "request": {
             "method": "GET",
             "url": {
-              "raw": "{{baseUrl}}/api/orderbook?symbol=BTCUSDT&exchange=binance&depth=10",
+              "raw": "{{baseUrl}}/api/orderbook?symbol=BTC&exchanges=binance&depth=10",
               "host": ["{{baseUrl}}"],
               "path": ["api", "orderbook"],
               "query": [
-                { "key": "symbol", "value": "BTCUSDT" },
-                { "key": "exchange", "value": "binance" },
-                { "key": "depth", "value": "10" }
+                { "key": "symbol", "value": "BTC", "description": "Base asset" },
+                { "key": "exchanges", "value": "binance", "description": "Comma-separated exchanges" },
+                { "key": "depth", "value": "10", "description": "Levels per side, 1 to 100" }
               ]
             },
             "description": "Exchange order book data."
@@ -1072,16 +1096,16 @@
           "request": {
             "method": "GET",
             "url": {
-              "raw": "{{baseUrl}}/api/backtest?strategy=sma_crossover&asset=BTC&period=30d",
+              "raw": "{{baseUrl}}/api/backtest?strategy=fear_greed_momentum&asset=BTC&capital=10000",
               "host": ["{{baseUrl}}"],
               "path": ["api", "backtest"],
               "query": [
-                { "key": "strategy", "value": "sma_crossover" },
-                { "key": "asset", "value": "BTC" },
-                { "key": "period", "value": "30d" }
+                { "key": "strategy", "value": "fear_greed_momentum", "description": "See ?action=strategies for the list" },
+                { "key": "asset", "value": "BTC", "description": "Ticker symbol" },
+                { "key": "capital", "value": "10000", "description": "Starting amount in USD. start and end (YYYY-MM-DD) narrow the period" }
               ]
             },
-            "description": "Backtest trading strategies against historical data."
+            "description": "Runs a Fear & Greed rule over the daily prices of the last year."
           }
         }
       ]
@@ -1117,16 +1141,20 @@
           }
         },
         {
-          "name": "Summarize Article",
+          "name": "Summarize Latest News",
           "request": {
             "method": "GET",
             "url": {
-              "raw": "{{baseUrl}}/api/summarize?url=https://example.com/article",
+              "raw": "{{baseUrl}}/api/summarize?limit=5&style=brief",
               "host": ["{{baseUrl}}"],
               "path": ["api", "summarize"],
-              "query": [{ "key": "url", "value": "https://example.com/article" }]
+              "query": [
+                { "key": "limit", "value": "5", "description": "Number of articles, 1 to 20" },
+                { "key": "style", "value": "brief", "description": "brief, detailed or bullet" },
+                { "key": "source", "value": "coindesk", "description": "Only this source", "disabled": true }
+              ]
             },
-            "description": "AI-generated article summary."
+            "description": "Summarize the latest news articles."
           }
         },
         {
@@ -1192,12 +1220,12 @@
           "request": {
             "method": "GET",
             "url": {
-              "raw": "{{baseUrl}}/api/ai/oracle?asset=BTC",
+              "raw": "{{baseUrl}}/api/ai/oracle?q=What is the Bitcoin price and why did it move?",
               "host": ["{{baseUrl}}"],
               "path": ["api", "ai", "oracle"],
-              "query": [{ "key": "asset", "value": "BTC" }]
+              "query": [{ "key": "q", "value": "What is the Bitcoin price and why did it move?", "description": "Your question" }]
             },
-            "description": "AI-powered price outlook and prediction."
+            "description": "Answer a question from live prices, news, gas and DeFi data."
           }
         },
         {
@@ -1205,12 +1233,16 @@
           "request": {
             "method": "GET",
             "url": {
-              "raw": "{{baseUrl}}/api/factcheck?claim=Bitcoin uses more energy than Argentina",
+              "raw": "{{baseUrl}}/api/factcheck?limit=10",
               "host": ["{{baseUrl}}"],
               "path": ["api", "factcheck"],
-              "query": [{ "key": "claim", "value": "Bitcoin uses more energy than Argentina" }]
+              "query": [
+                { "key": "limit", "value": "10", "description": "Number of claims, 1 to 30" },
+                { "key": "type", "value": "factual", "description": "factual, prediction, opinion or quote", "disabled": true },
+                { "key": "confidence", "value": "disputed", "description": "verified, likely, unverified or disputed", "disabled": true }
+              ]
             },
-            "description": "AI-powered fact checking for crypto claims."
+            "description": "Extract claims from the latest news and rate how well supported they are."
           }
         },
         {
@@ -1218,12 +1250,15 @@
           "request": {
             "method": "GET",
             "url": {
-              "raw": "{{baseUrl}}/api/clickbait?title=You WONT BELIEVE what Bitcoin just did",
+              "raw": "{{baseUrl}}/api/clickbait?limit=10",
               "host": ["{{baseUrl}}"],
               "path": ["api", "clickbait"],
-              "query": [{ "key": "title", "value": "You WONT BELIEVE what Bitcoin just did" }]
+              "query": [
+                { "key": "limit", "value": "10", "description": "Number of articles" },
+                { "key": "threshold", "value": "50", "description": "Minimum clickbait score", "disabled": true }
+              ]
             },
-            "description": "Detect clickbait headlines."
+            "description": "Score the latest headlines for clickbait."
           }
         },
         {
@@ -1248,12 +1283,16 @@
           "request": {
             "method": "GET",
             "url": {
-              "raw": "{{baseUrl}}/api/entities?text=Vitalik Buterin announced Ethereum upgrade",
+              "raw": "{{baseUrl}}/api/entities?limit=30",
               "host": ["{{baseUrl}}"],
               "path": ["api", "entities"],
-              "query": [{ "key": "text", "value": "Vitalik Buterin announced Ethereum upgrade" }]
+              "query": [
+                { "key": "limit", "value": "30", "description": "Number of articles, 1 to 50" },
+                { "key": "type", "value": "person", "description": "Only this entity type", "disabled": true },
+                { "key": "min_mentions", "value": "2", "description": "Minimum mentions", "disabled": true }
+              ]
             },
-            "description": "Extract named entities (people, orgs, coins) from text."
+            "description": "Extract people, companies and tokens from the latest news."
           }
         },
         {
@@ -1361,7 +1400,10 @@
               "raw": "{{baseUrl}}/api/rss?limit=20",
               "host": ["{{baseUrl}}"],
               "path": ["api", "rss"],
-              "query": [{ "key": "limit", "value": "20" }]
+              "query": [
+                { "key": "limit", "value": "20", "description": "Number of items" },
+                { "key": "feed", "value": "all", "description": "all, or a category such as bitcoin or defi", "disabled": true }
+              ]
             },
             "description": "RSS 2.0 feed in XML format."
           }
@@ -1374,7 +1416,10 @@
               "raw": "{{baseUrl}}/api/atom?limit=20",
               "host": ["{{baseUrl}}"],
               "path": ["api", "atom"],
-              "query": [{ "key": "limit", "value": "20" }]
+              "query": [
+                { "key": "limit", "value": "20", "description": "Number of items" },
+                { "key": "feed", "value": "all", "description": "all, or a category such as bitcoin or defi", "disabled": true }
+              ]
             },
             "description": "Atom feed in XML format."
           }
@@ -1442,12 +1487,20 @@
             },
             "description": "API health check endpoint."
           },
-          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": [
-            "pm.test('API is healthy', () => {",
-            "    const json = pm.response.json();",
-            "    pm.expect(json.status || json.ok).to.be.ok;",
-            "});"
-          ]}}]
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('API is healthy', () => {",
+                  "    const json = pm.response.json();",
+                  "    pm.expect(json.status || json.ok).to.be.ok;",
+                  "});"
+                ]
+              }
+            }
+          ]
         },
         {
           "name": "API Stats",
@@ -1463,5 +1516,13 @@
         }
       ]
     }
-  ]
+  ],
+  "auth": {
+    "type": "apikey",
+    "apikey": [
+      { "key": "key", "value": "X-API-Key", "type": "string" },
+      { "key": "value", "value": "{{apiKey}}", "type": "string" },
+      { "key": "in", "value": "header", "type": "string" }
+    ]
+  }
 }

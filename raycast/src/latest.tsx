@@ -1,71 +1,30 @@
 /**
  * @copyright 2024-2026 nirholas. All rights reserved.
  * @license SPDX-License-Identifier: SEE LICENSE IN LICENSE
- * @see https://github.com/nirholas/free-crypto-news
+ * @see https://github.com/nirholas/cryptocurrency.cv
  *
  * This file is part of free-crypto-news.
  * Unauthorized copying, modification, or distribution is strictly prohibited.
  * For licensing inquiries: nirholas@users.noreply.github.com
  */
 
-import { List, ActionPanel, Action, Icon, Color } from "@raycast/api";
-import { useFetch } from "@raycast/utils";
-
-const API_BASE = "https://cryptocurrency.cv/api";
-
-interface Article {
-  title: string;
-  link: string;
-  description?: string;
-  source: string;
-  timeAgo: string;
-  pubDate: string;
-}
-
-interface NewsResponse {
-  articles: Article[];
-  count: number;
-}
-
-const sourceIcons: Record<string, { icon: Icon; color: Color }> = {
-  "CoinDesk": { icon: Icon.Globe, color: Color.Blue },
-  "The Block": { icon: Icon.Document, color: Color.Purple },
-  "Decrypt": { icon: Icon.Lock, color: Color.Green },
-  "CoinTelegraph": { icon: Icon.Megaphone, color: Color.Orange },
-  "Bitcoin Magazine": { icon: Icon.Coins, color: Color.Yellow },
-  "Blockworks": { icon: Icon.Building, color: Color.Blue },
-  "The Defiant": { icon: Icon.Shield, color: Color.Magenta },
-};
+import { Icon, List } from "@raycast/api";
+import { ArticleItem, EmptyState, NewsResponse, useApi } from "./api";
 
 export default function LatestNews() {
-  const { data, isLoading } = useFetch<NewsResponse>(`${API_BASE}/news?limit=20`);
+  const { data, error, isLoading, revalidate } = useApi<NewsResponse>("/news", { limit: 20 });
 
   return (
     <List isLoading={isLoading} searchBarPlaceholder="Filter news...">
-      {data?.articles.map((article, index) => (
-        <List.Item
-          key={index}
-          icon={sourceIcons[article.source]?.icon || Icon.Document}
-          title={article.title}
-          subtitle={article.source}
-          accessories={[{ text: article.timeAgo }]}
-          actions={
-            <ActionPanel>
-              <Action.OpenInBrowser url={article.link} />
-              <Action.CopyToClipboard
-                title="Copy Link"
-                content={article.link}
-                shortcut={{ modifiers: ["cmd"], key: "c" }}
-              />
-              <Action.CopyToClipboard
-                title="Copy Title"
-                content={article.title}
-                shortcut={{ modifiers: ["cmd", "shift"], key: "c" }}
-              />
-            </ActionPanel>
-          }
-        />
-      ))}
+      <EmptyState error={error} title="No news found" retry={revalidate} />
+      <List.Section
+        title="Latest News"
+        subtitle={data?.limited ? `Up to ${data.maxResults ?? 3} articles without an API key` : undefined}
+      >
+        {data?.articles?.map((article) => (
+          <ArticleItem key={article.link} article={article} icon={Icon.Document} refresh={revalidate} />
+        ))}
+      </List.Section>
     </List>
   );
 }

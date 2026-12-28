@@ -15,12 +15,10 @@ Real-time cryptocurrency news alerts delivered to:
 - Telegram
 - Discord
 - Slack
-- Email
 - Webhooks
 
 Features:
 - Keyword-based filtering (e.g., "bitcoin", "hack", "regulation")
-- Sentiment-based alerts (only bullish/bearish news)
 - Breaking news priority alerts
 - Whale movement notifications
 - Configurable cooldowns to prevent spam
@@ -28,23 +26,21 @@ Features:
 
 Usage:
     python alert-bot.py --keywords "bitcoin,regulation" --channel telegram
-    python alert-bot.py --sentiment bearish --channel discord
     python alert-bot.py --breaking --channel slack
     python alert-bot.py --whales --min-amount 10000000 --channel webhook
 
 Requirements:
-    pip install aiohttp python-telegram-bot discord.py slack-sdk
+    pip install aiohttp rich
+    pip install python-telegram-bot     # --channel telegram
+    pip install discord.py              # --channel discord
+    pip install slack-sdk               # --channel slack
 
 Author: Free Crypto News
-License: MIT
 """
 
 import argparse
 import asyncio
-import json
 import os
-import re
-import time
 from datetime import datetime, timedelta
 from typing import Optional, List, Dict, Set
 from dataclasses import dataclass, field
@@ -75,8 +71,6 @@ except ImportError:
 # Rich console
 try:
     from rich.console import Console
-    from rich.live import Live
-    from rich.table import Table
     from rich.panel import Panel
     console = Console()
     RICH_AVAILABLE = True
@@ -91,13 +85,18 @@ except ImportError:
 
 API_BASE = "https://cryptocurrency.cv"
 
+HEADERS = {"Accept": "application/json"}
+if os.environ.get("CRYPTO_NEWS_API_KEY"):
+    HEADERS["X-API-Key"] = os.environ["CRYPTO_NEWS_API_KEY"]
+
+# Transaction pages, by the blockchain name the API returns
+EXPLORERS = {"Bitcoin": "https://mempool.space/tx/", "Ethereum": "https://etherscan.io/tx/"}
+
 # Alert types
 @dataclass
 class AlertConfig:
     keywords: List[str] = field(default_factory=list)
-    sentiment: Optional[str] = None  # "bullish", "bearish", or None for all
     breaking_only: bool = False
-    min_importance: int = 0  # 0-100
     sources: List[str] = field(default_factory=list)  # Filter by source
     cooldown_minutes: int = 5  # Prevent duplicate alerts
     whale_alerts: bool = False
@@ -111,7 +110,7 @@ class Alert:
     source: str
     link: str
     timestamp: str
-    alert_type: str  # "keyword", "sentiment", "breaking", "whale"
+    alert_type: str  # "keyword", "news", "breaking", "whale"
     matched_keywords: List[str] = field(default_factory=list)
     sentiment: Optional[str] = None
     importance: int = 50
@@ -126,70 +125,45 @@ class NewsFetcher:
     
     def __init__(self):
         self.seen_articles: Set[str] = set()
-        self.last_fetch = datetime.min
-        self.cache_ttl = 30  # seconds
+        self.retry_at = datetime.min
+    
+    async def get(self, path: str, **params) -> Dict:
+        """GET an API route. Returns {} on an error, and waits out a rate limit."""
+        if datetime.now() < self.retry_at:
+            return {}
+        try:
+            async with aiohttp.ClientSession(headers=HEADERS) as session:
+                async with session.get(
+                    f"{API_BASE}{path}",
+                    params=params,
+                    timeout=aiohttp.ClientTimeout(total=20)
+                ) as response:
+                    if response.status == 429:
+                        wait = int(response.headers.get("Retry-After", 3600))
+                        self.retry_at = datetime.now() + timedelta(seconds=wait)
+                        print(f"Rate limit reached. Waiting {wait} seconds. CRYPTO_NEWS_API_KEY raises the limit.")
+                        return {}
+                    response.raise_for_status()
+                    return await response.json()
+        except (aiohttp.ClientError, asyncio.TimeoutError) as e:
+            print(f"{path}: {e or 'timed out'}")
+            return {}
     
     async def fetch_latest(self, limit: int = 20) -> List[Dict]:
         """Fetch latest news."""
-        async with aiohttp.ClientSession() as session:
-            try:
-                async with session.get(
-                    f"{API_BASE}/api/news",
-                    params={"limit": limit},
-                    timeout=aiohttp.ClientTimeout(total=10)
-                ) as response:
-                    if response.status == 200:
-                        data = await response.json()
-                        return data.get("articles", [])
-            except Exception as e:
-                print(f"Error fetching news: {e}")
-        return []
+        return (await self.get("/api/news", limit=limit)).get("articles", [])
     
     async def fetch_breaking(self) -> List[Dict]:
         """Fetch breaking news."""
-        async with aiohttp.ClientSession() as session:
-            try:
-                async with session.get(
-                    f"{API_BASE}/api/breaking",
-                    timeout=aiohttp.ClientTimeout(total=10)
-                ) as response:
-                    if response.status == 200:
-                        data = await response.json()
-                        return data.get("articles", [])
-            except Exception as e:
-                print(f"Error fetching breaking news: {e}")
-        return []
+        return (await self.get("/api/breaking")).get("articles", [])
     
-    async def fetch_whales(self) -> List[Dict]:
-        """Fetch whale alerts."""
-        async with aiohttp.ClientSession() as session:
-            try:
-                async with session.get(
-                    f"{API_BASE}/api/whales",
-                    timeout=aiohttp.ClientTimeout(total=10)
-                ) as response:
-                    if response.status == 200:
-                        data = await response.json()
-                        return data.get("transactions", [])
-            except Exception:
-                pass
-        return []
+    async def fetch_whales(self, min_usd: int) -> List[Dict]:
+        """Fetch large transfers."""
+        return (await self.get("/api/whales", min_usd=min_usd)).get("alerts", [])
     
-    async def search(self, query: str, limit: int = 10) -> List[Dict]:
-        """Search news by keyword."""
-        async with aiohttp.ClientSession() as session:
-            try:
-                async with session.get(
-                    f"{API_BASE}/api/search",
-                    params={"q": query, "limit": limit},
-                    timeout=aiohttp.ClientTimeout(total=10)
-                ) as response:
-                    if response.status == 200:
-                        data = await response.json()
-                        return data.get("articles", [])
-            except Exception:
-                pass
-        return []
+    async def search(self, keywords: List[str], limit: int = 20) -> List[Dict]:
+        """Search news for any of the keywords."""
+        return (await self.get("/api/search", q=",".join(keywords), limit=limit)).get("articles", [])
     
     def is_new(self, article_id: str) -> bool:
         """Check if article is new."""
@@ -408,8 +382,8 @@ class AlertBot:
     
     def matches_config(self, article: Dict) -> Optional[Alert]:
         """Check if article matches alert config."""
-        title = article.get("title", "").lower()
-        description = article.get("description", "").lower()
+        title = (article.get("title") or "").lower()
+        description = (article.get("description") or "").lower()
         text = f"{title} {description}"
         
         # Create article ID
@@ -447,7 +421,7 @@ class AlertBot:
             source=article.get("source", "Unknown"),
             link=article.get("link", ""),
             timestamp=article.get("timeAgo", ""),
-            alert_type="keyword" if matched_keywords else "breaking",
+            alert_type="breaking" if self.config.breaking_only else "keyword" if matched_keywords else "news",
             matched_keywords=matched_keywords
         )
         
@@ -467,6 +441,10 @@ class AlertBot:
         """Check for new alerts."""
         if self.config.breaking_only:
             articles = await self.fetcher.fetch_breaking()
+        elif self.config.keywords:
+            articles = await self.fetcher.search(self.config.keywords)
+        elif self.config.whale_alerts:
+            return
         else:
             articles = await self.fetcher.fetch_latest(limit=20)
         
@@ -480,21 +458,19 @@ class AlertBot:
         if not self.config.whale_alerts:
             return
         
-        transactions = await self.fetcher.fetch_whales()
-        for tx in transactions:
-            amount = tx.get("amount_usd", 0)
-            if amount >= self.config.whale_min_amount:
-                alert = Alert(
-                    id=tx.get("hash", str(time.time())),
-                    title=f"🐋 Whale Alert: ${amount:,.0f} {tx.get('coin', 'Unknown')}",
-                    source="Whale Tracker",
-                    link=tx.get("link", ""),
-                    timestamp=tx.get("time", ""),
-                    alert_type="whale"
-                )
-                await self.send_alert(alert)
+        for tx in await self.fetcher.fetch_whales(self.config.whale_min_amount):
+            if not self.fetcher.is_new(tx["hash"]):
+                continue
+            await self.send_alert(Alert(
+                id=tx["hash"],
+                title=f"{tx['amount']:,.2f} {tx['symbol']} (${tx['usd_value']:,.0f}) from {tx['from']} to {tx['to']}",
+                source=tx["blockchain"],
+                link=EXPLORERS.get(tx["blockchain"], EXPLORERS["Ethereum"]) + tx["hash"],
+                timestamp=datetime.fromtimestamp(tx["timestamp"] / 1000).strftime("%Y-%m-%d %H:%M"),
+                alert_type="whale"
+            ))
     
-    async def run(self, interval: int = 60):
+    async def run(self, interval: int = 300):
         """Run the alert bot continuously."""
         if RICH_AVAILABLE:
             console.print(Panel.fit(
@@ -567,7 +543,8 @@ def main():
     parser.add_argument("--channel", type=str, default="console",
                         choices=["telegram", "discord", "slack", "webhook", "console"],
                         help="Alert channel")
-    parser.add_argument("--interval", type=int, default=60, help="Check interval in seconds")
+    parser.add_argument("--interval", type=int, default=300,
+                        help="Check interval in seconds. Without an API key you get 20 requests an hour")
     parser.add_argument("--cooldown", type=int, default=5, help="Cooldown between duplicate alerts (minutes)")
     
     args = parser.parse_args()

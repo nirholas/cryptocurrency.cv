@@ -2,12 +2,10 @@
 
 The [Model Context Protocol](https://modelcontextprotocol.io) server gives Claude, Cursor, ChatGPT, Windsurf and any other MCP client live crypto news, prices, DeFi, derivatives and on-chain data from cryptocurrency.cv.
 
-No API key. No account. No signup.
-
-There are two ways to run it, and the hosted one needs nothing installed at all.
+You can start without an account or an API key. There are two ways to run it, and the hosted one needs nothing installed.
 
 !!! info "Source of truth"
-    The tool tables in [`mcp/README.md`](https://github.com/nirholas/cryptocurrency.cv/blob/main/mcp/README.md) are generated from the tool registry itself (`npm run docs:tools`). If a count or a tool name here ever disagrees with that file, that file is right.
+    The tool tables in [`mcp/README.md`](https://github.com/nirholas/cryptocurrency.cv/blob/main/mcp/README.md) are generated from the tool registry itself (`npm run docs:tools`). If a tool name here ever disagrees with that file, that file is right for the local server. For the hosted server, ask `list_endpoints` or your client's tool list.
 
 ---
 
@@ -21,7 +19,11 @@ The server runs on our infrastructure at `https://cryptocurrency.cv/api/mcp` ove
 claude mcp add --transport http crypto-news https://cryptocurrency.cv/api/mcp
 ```
 
-**Claude Desktop, Cursor, Windsurf** (`claude_desktop_config.json`, `.cursor/mcp.json`, and friends)
+**Claude Desktop and claude.ai**
+
+Open **Settings > Connectors**, add a custom connector, and enter `https://cryptocurrency.cv/api/mcp`. `claude_desktop_config.json` only takes local servers, so a `url` entry there does not work.
+
+**Cursor** (`.cursor/mcp.json`) and **Windsurf**, now Devin Desktop (`.devin/mcp_config.json`)
 
 ```json
 {
@@ -33,15 +35,37 @@ claude mcp add --transport http crypto-news https://cryptocurrency.cv/api/mcp
 }
 ```
 
-**ChatGPT Developer Mode**, or any other Streamable HTTP client: add `https://cryptocurrency.cv/api/mcp` as the server URL with no authentication.
+**ChatGPT**: add it as a [custom MCP server](chatgpt.md) with no authentication.
 
-The hosted route exposes **69 tools, 2 resources and 3 prompts**, and accepts every tool name of the local server. It is served by the main Next.js app from `src/app/api/mcp/route.ts` and shares the tool registry in `src/lib/mcp/tools.ts`.
+**VS Code** (`.vscode/mcp.json`)
+
+```json
+{
+  "servers": {
+    "crypto-news": {
+      "type": "http",
+      "url": "https://cryptocurrency.cv/api/mcp"
+    }
+  }
+}
+```
+
+For any other Streamable HTTP client, use the same URL with no authentication. Setup for more platforms is in [AI Platforms](../examples/ai-platforms.md).
+
+If you have an API key, send it as an `X-API-Key` header:
+
+```bash
+claude mcp add --transport http crypto-news https://cryptocurrency.cv/api/mcp \
+  --header "X-API-Key: your-key"
+```
+
+The route is `src/app/api/mcp/route.ts` in the main Next.js app, and its tools are in `src/lib/mcp/tools.ts`.
 
 ---
 
 ## Option 2: local server (stdio)
 
-Runs on your machine and talks to the same public API. Useful behind a proxy, or when you want to point it at your own deployment. The published package is **`@nirholas/free-crypto-news-mcp`**.
+Runs on your machine and talks to the same public API. Useful behind a proxy, or when you want to point it at your own deployment. The published package is **`@nirholas/free-crypto-news-mcp`** and needs Node 22.20+ or 24.5+. For Claude Desktop, put this in `claude_desktop_config.json`; other clients use the same shape:
 
 ```json
 {
@@ -54,7 +78,21 @@ Runs on your machine and talks to the same public API. Useful behind a proxy, or
 }
 ```
 
-The local server exposes **59 tools, 6 resources and 3 prompts**.
+### Hosted and local tool names differ
+
+Both servers cover the same data, but some tools have different names and arguments. The ones you are most likely to meet:
+
+| Data | Hosted | Local |
+| --- | --- | --- |
+| Latest headlines | `get_crypto_news` | `get_latest_news` |
+| Search | `search_crypto_news` (`keywords`) | `search_news` (`query`) |
+| Prices | `get_crypto_prices` | `get_coin_prices` |
+| Top coins | `get_market_coins` | `get_top_coins` |
+| Fear and Greed | `get_fear_greed_index` | `get_fear_greed` |
+| Sentiment | `get_ai_sentiment` | `get_sentiment` |
+| Question answering | `ask_crypto_question` | `ask_crypto` |
+
+`get_breaking_news`, `get_trending_topics`, `get_defi_yields`, `get_whale_alerts`, `list_endpoints` and many others are the same on both.
 
 ### From source
 
@@ -84,14 +122,14 @@ Restart your client after editing its config, then ask it something like *"what 
 
 ## Configuration
 
-Every setting is optional.
+These apply to the local server. Every setting is optional.
 
 | Variable | Default | What it does |
 | --- | --- | --- |
-| `CRYPTO_NEWS_API_BASE` | `https://cryptocurrency.cv` | Point the server at another deployment, e.g. `http://localhost:3000` |
-| `CRYPTO_NEWS_API_KEY` | none | Sent as `x-api-key`. Raises rate limits and unlocks paid endpoints |
+| `CRYPTO_NEWS_API_KEY` | none | Sent as `X-API-Key`. Raises rate limits and opens paid endpoints |
+| `CRYPTO_NEWS_API_BASE` | `https://cryptocurrency.cv` | Point the server at another deployment, for example `http://localhost:3000` |
 | `CRYPTO_NEWS_TIMEOUT_MS` | `10000` | Per-request timeout in milliseconds |
-| `PORT` | `3333` | Streamable HTTP mode only (`npm run start:http`) |
+| `PORT`, `HOST` | `3333`, `0.0.0.0` | Streamable HTTP mode only (`npm run start:http`) |
 
 ```json
 {
@@ -111,31 +149,29 @@ Every setting is optional.
 
 | Transport | Command | Use for |
 | --- | --- | --- |
-| stdio | `npm start` | Local MCP clients (Claude Desktop, Cursor, Windsurf) |
-| Streamable HTTP | `npm run start:http` | Self-hosting the HTTP endpoint yourself |
+| stdio | `npx -y @nirholas/free-crypto-news-mcp`, or `npm start` in a clone | Local MCP clients |
+| Streamable HTTP | `npm run start:http` in a clone | Hosting the HTTP endpoint yourself |
 
-Self-hosted HTTP mode serves the MCP endpoint at `POST /mcp` and a liveness probe at `GET /health` (also `GET /healthz`) on `PORT`. There is no SSE transport: Streamable HTTP replaced it in the MCP spec, and every current client speaks it.
+Self-hosted HTTP mode serves the MCP endpoint at `POST /mcp` and a liveness probe at `GET /health` (also `GET /healthz`) on `PORT`. There is no separate SSE transport; Streamable HTTP replaced it in the MCP spec.
 
 ---
 
 ## Tools
 
-Every tool is read-only and maps onto one real REST route of the API, so anything a tool returns can also be fetched with `curl`. Read-only tools never trigger a confirmation prompt in ChatGPT Developer Mode.
+Every tool is read-only, is annotated as such, and calls the public REST API, so anything a tool returns can also be fetched with `curl`. The local server groups them like this:
 
-The local server's tools by group:
-
-| Group | Tools | Covers |
-| --- | --- | --- |
-| News | 10 | latest headlines, search, breaking, per-asset feeds |
-| Analysis | 6 | sentiment, trending topics, article classification |
-| Market | 12 | prices, tickers, global market data, fear and greed |
-| DeFi | 6 | TVL, yields, protocol and chain breakdowns |
-| Derivatives | 6 | funding rates, open interest, liquidations |
-| On-chain | 5 | gas, whale transfers, wallet intelligence |
-| Reference | 5 | source catalog, categories, health, version |
-| AI | 3 | summaries, question answering, digests |
-| Feeds & Discovery | 2 | `get_rss_feeds`, `list_endpoints` |
-| Provenance | 4 | who published a story first, source leaderboard, feed health |
+| Group | Covers |
+| --- | --- |
+| News | latest headlines, search, breaking, archive, regulation, digests |
+| Analysis | sentiment, trending topics, narratives, news-based signals |
+| Market | prices, charts, comparisons, global market data, Fear and Greed |
+| DeFi | TVL, yields, stablecoins, DEX volumes, layer 2, gas |
+| Derivatives | funding rates, liquidations, options, order books, arbitrage |
+| On-chain | whale transfers, exchange flows, token unlocks, events, airdrops |
+| Reference | sources and their health, exchanges, macro data, glossary |
+| AI | summaries, question answering, daily brief |
+| Feeds & Discovery | `get_rss_feeds`, `list_endpoints` |
+| Provenance | stories grouped by event, who published first, feed health |
 
 `list_endpoints` is the one to reach for when you want the live inventory: it returns the OpenAPI path list plus the REST route behind every MCP tool, so a model can discover the API without a docs round trip.
 
@@ -144,6 +180,8 @@ The full per-tool table, with the REST route each tool calls, lives in [`mcp/REA
 ---
 
 ## Resources
+
+The local server has these:
 
 | URI | Contents |
 | --- | --- |
@@ -154,7 +192,11 @@ The full per-tool table, with the REST route each tool calls, lives in [`mcp/REA
 | `market://fear-greed` | Fear and Greed index |
 | `defi://overview` | DeFi TVL and protocol summary |
 
+The hosted server has `cryptocurrency.cv://llms.txt` (a guide to the API for models) and `cryptocurrency.cv://openapi` (the OpenAPI spec).
+
 ## Prompts
+
+Both servers have the same three:
 
 | Prompt | Produces |
 | --- | --- |
@@ -164,9 +206,11 @@ The full per-tool table, with the REST route each tool calls, lives in [`mcp/REA
 
 ---
 
-## Paid tools
+## Limits and paid tools
 
-Most tools are free and unauthenticated. A few sit behind the [x402](../X402.md) micropayment gate; those return a readable `Payment required` message naming the endpoint and its price rather than a raw HTTP error, so the model can explain the situation instead of retrying blindly. Set `CRYPTO_NEWS_API_KEY` to use them.
+Without a key, each IP address gets 120 requests per hour on the free-tier routes (news, prices, market, fear and greed, trending, archive and a few more) and 20 per hour on the others. The latest-headlines tool returns at most 3 articles per call; search is not capped that way.
+
+If the route behind a tool needs payment ([x402](../X402.md)), the tool returns a readable `Payment required` message with the endpoint and its price instead of a raw HTTP error. An API key covers those too. See [pricing](https://cryptocurrency.cv/pricing).
 
 ---
 
@@ -179,10 +223,7 @@ Most tools are free and unauthenticated. A few sit behind the [x402](../X402.md)
 - "Analyze recent news for bullish signals"
 - "Get news for my portfolio: BTC, ETH, SOL, with prices"
 
-In ChatGPT Developer Mode, be explicit about the app and tool name:
-
-- "Use the Free Crypto News app's `get_crypto_news` tool to show me the latest headlines"
-- "Call `get_trending_topics` to show what's trending in crypto right now"
+If the model answers from memory, name the tool: "Call `get_trending_topics` and tell me what is trending in crypto right now."
 
 ---
 
@@ -199,15 +240,15 @@ curl -X POST https://cryptocurrency.cv/api/mcp \
 
 The `Accept` header matters: Streamable HTTP requires the client to accept both JSON and SSE, and a request without it is rejected by the transport.
 
-**The local server will not start.** Node 18.17 or newer is required, and `dist/index.js` only exists after `npm run build`. Run `node dist/index.js` directly to see the error.
+**The local server will not start.** Check `node --version`: 22.20+ or 24.5+ is required. From source, `dist/index.js` only exists after `npm run build`. Run the command from your config in a terminal to see the error.
 
-**Requests time out.** Check the API itself. It needs no key, and no browser user agent: cURL, wget and AI agents are all first-class callers.
+**Requests time out.** Check the API itself, then raise `CRYPTO_NEWS_TIMEOUT_MS` if it is only slow.
 
 ```bash
 curl https://cryptocurrency.cv/api/health
 ```
 
-**Rate limited.** Anonymous callers get 120 requests per hour per IP on the free-tier routes. Set `CRYPTO_NEWS_API_KEY` for a higher tier.
+**Rate limited (HTTP 429).** Wait for the time in the message. Repeated `429` answers within ten minutes block the IP for an hour, so do not let an agent retry in a loop. An API key raises the limit.
 
 ---
 
@@ -225,10 +266,10 @@ curl https://cryptocurrency.cv/api/health
 ## Related
 
 - [Agents & Skills](../AGENTS.md)
-- [ChatGPT Plugin](chatgpt.md)
+- [ChatGPT](chatgpt.md)
 - [API Reference](../API.md)
 - [x402 Payments](../X402.md)
 
 ## License
 
-Source-available: all rights reserved, see [LICENSE](https://github.com/nirholas/cryptocurrency.cv/blob/main/LICENSE). The hosted API and the hosted MCP endpoint are free to use.
+Source-available: all rights reserved, see [LICENSE](https://github.com/nirholas/cryptocurrency.cv/blob/main/LICENSE). The hosted API and MCP endpoint can be used without a key within the limits above.

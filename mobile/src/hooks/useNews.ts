@@ -43,41 +43,37 @@ export function useNews(options: UseNewsOptions = {}): UseNewsResult {
   const [page, setPage] = useState(1);
   const [hasMore, setHasMore] = useState(true);
 
-  const fetchNews = useCallback(async (reset: boolean = false) => {
+  const fetchNews = useCallback(async (wanted: number) => {
     try {
       setLoading(true);
       setError(null);
       
-      const response = await api.getNews(limit, source, ticker);
+      const response = await api.getNews(limit, source, ticker, wanted);
       
-      if (reset) {
-        setArticles(response.articles);
-        setPage(1);
-      } else {
-        setArticles(prev => [...prev, ...response.articles]);
-      }
-      
-      setHasMore(response.articles.length === limit);
+      setArticles(prev => (wanted === 1 ? response.articles : [...prev, ...response.articles]));
+      setPage(wanted);
+
+      // A search has one page.
+      setHasMore(!ticker && response.articles.length === limit);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to fetch news');
     } finally {
       setLoading(false);
     }
-  }, [limit, source, ticker, page]);
+  }, [limit, source, ticker]);
 
   const refresh = useCallback(async () => {
-    await fetchNews(true);
+    await fetchNews(1);
   }, [fetchNews]);
 
   const loadMore = useCallback(async () => {
     if (!loading && hasMore) {
-      setPage(p => p + 1);
-      await fetchNews(false);
+      await fetchNews(page + 1);
     }
-  }, [loading, hasMore, fetchNews]);
+  }, [loading, hasMore, page, fetchNews]);
 
   useEffect(() => {
-    fetchNews(true);
+    fetchNews(1);
   }, [source, ticker]);
 
   useEffect(() => {

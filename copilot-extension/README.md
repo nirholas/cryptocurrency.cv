@@ -1,118 +1,91 @@
 # Crypto News for GitHub Copilot
 
-Query real-time crypto news, prices, gas fees, Fear & Greed Index, and more — directly in GitHub Copilot Chat.
+Query crypto news, prices, gas fees, the Fear & Greed Index and more from GitHub Copilot Chat.
 
-Powered by the free [cryptocurrency.cv](https://cryptocurrency.cv) API. No API key required.
+Uses the [cryptocurrency.cv](https://cryptocurrency.cv) API. It works without an API key, within the [anonymous limits](#access-and-limits).
 
 ## Features
 
-- � **Breaking News** — Breaking crypto headlines with priority & sentiment indicators
-- 📰 **Latest News** — Top crypto headlines from 300+ sources
-- 💰 **Live Prices** — Real-time coin prices with 24h change, market cap & volume
-- 📊 **Market Overview** — Prices, Fear & Greed Index, and news sentiment in one view
-- 🧠 **Sentiment Analysis** — AI-powered per-coin sentiment with key drivers & impact levels
-- 🔍 **Search** — Full-text search across news articles
-- ⛽ **Gas Prices** — Current Ethereum gas (slow / standard / fast) with USD estimates
-- 😱 **Fear & Greed** — Market emotion gauge with trend, 7d/30d changes & factor breakdown
-- 💡 **Trending Explainer** — AI-generated explanation of why a topic is trending
-- 🔬 **Deep Research** — AI research reports with key findings, risks, opportunities & outlook
+- 📰 **Latest news**: headlines from 300+ sources
+- 🚨 **Breaking news**: headlines from the last two hours
+- 💰 **Prices**: price, 24h change, market cap and volume, by coin name or ticker
+- 📊 **Market overview**: top coins, Fear & Greed Index and news sentiment in one view
+- 🧠 **Sentiment**: overall mood, key drivers and the headlines that name a coin
+- 🔍 **Search**: search recent articles
+- ⛽ **Gas prices**: Ethereum gas (slow / standard / fast) with the USD cost of a transfer
+- 😱 **Fear & Greed**: current value, trend and factor breakdown
+- 💡 **Trending explainer**: why a topic is trending, or its glossary entry when AI is unavailable
+- 🔬 **Research**: a report with the bull case, bear case, risks and themes for a topic
 
 ## Installation
 
-### From VS Code Marketplace
-
-1. Open **Extensions** in VS Code (`Ctrl+Shift+X`)
-2. Search for **"Crypto News for Copilot"**
-3. Click **Install**
-4. Ensure GitHub Copilot Chat is enabled
-
-### Manual / Dev Install
+The extension is not on the VS Code Marketplace. Build and install it from a clone:
 
 ```bash
-cd copilot-extension
-pnpm install
-bun run compile
-# Press F5 in VS Code to launch Extension Development Host
+git clone https://github.com/nirholas/cryptocurrency.cv.git
+cd cryptocurrency.cv/copilot-extension
+npm install
+npm run package                                      # writes crypto-news-copilot-<version>.vsix
+code --install-extension crypto-news-copilot-*.vsix
 ```
+
+GitHub Copilot Chat must be installed and enabled. Reload the VS Code window afterwards.
 
 ## Usage
 
 Open **Copilot Chat** and type `@crypto` followed by a command:
 
-```
-@crypto /breaking
-@crypto /news
-@crypto /price bitcoin
-@crypto /market
-@crypto /sentiment BTC
-@crypto /search ethereum ETF
-@crypto /gas
-@crypto /fear-greed
-@crypto /explain DeFi
-@crypto /research Solana
-```
+| Command             | Description                                       | Example                         |
+| ------------------- | ------------------------------------------------- | ------------------------------- |
+| `/breaking`         | News from the last two hours                      | `@crypto /breaking`             |
+| `/news`             | Latest headlines                                  | `@crypto /news`                 |
+| `/price <coin>`     | Price, 24h change, market cap, volume (1-3 coins) | `@crypto /price btc, ethereum`  |
+| `/market`           | Top coins, Fear & Greed and news sentiment        | `@crypto /market`               |
+| `/sentiment <coin>` | News sentiment for a coin                         | `@crypto /sentiment BTC`        |
+| `/search <query>`   | Search recent articles                            | `@crypto /search ethereum ETF`  |
+| `/gas`              | Ethereum gas prices                               | `@crypto /gas`                  |
+| `/fear-greed`       | Fear & Greed Index with trend and breakdown       | `@crypto /fear-greed`           |
+| `/explain <topic>`  | Why is a topic trending?                          | `@crypto /explain staking`      |
+| `/research <topic>` | Research report on a topic                        | `@crypto /research Solana`      |
 
-Or type a free-form question:
+Text without a command is searched for in the news:
 
 ```
 @crypto what's happening with Solana?
-@crypto latest Ethereum news
 ```
 
-<!-- screenshot placeholder -->
-<!-- ![screenshot](media/screenshot.png) -->
-
-## Commands
-
-| Command             | Description                                    | Example                    |
-| ------------------- | ---------------------------------------------- | -------------------------- |
-| `/breaking`         | Latest breaking crypto news with priority      | `@crypto /breaking`        |
-| `/news`             | Latest crypto news headlines                   | `@crypto /news`            |
-| `/price <coin>`     | Current price, 24h change, market cap & volume | `@crypto /price bitcoin`   |
-| `/market`           | Market overview with prices, F&G & sentiment   | `@crypto /market`          |
-| `/sentiment <coin>` | AI sentiment analysis for a coin               | `@crypto /sentiment BTC`   |
-| `/search <query>`   | Search news articles                           | `@crypto /search SEC`      |
-| `/gas`              | Ethereum gas prices (slow/standard/fast)       | `@crypto /gas`             |
-| `/fear-greed`       | Fear & Greed Index with trend & breakdown      | `@crypto /fear-greed`      |
-| `/explain <topic>`  | Why is a topic trending? AI explainer          | `@crypto /explain staking` |
-| `/research <topic>` | Deep AI research report                        | `@crypto /research Solana` |
+From the Command Palette, **Crypto: Open Crypto Dashboard** opens a page with the Fear & Greed Index, top coins and latest news. **Crypto: Refresh Crypto Data** reloads it.
 
 ## Configuration
 
 Access via **Settings → Extensions → Crypto News**:
 
-| Setting                | Default                     | Description               |
-| ---------------------- | --------------------------- | ------------------------- |
-| `crypto.apiUrl`        | `https://cryptocurrency.cv` | API base URL              |
-| `crypto.defaultLimit`  | `10`                        | Items per request         |
-| `crypto.showSentiment` | `true`                      | Show sentiment indicators |
+| Setting                | Default                     | Description                                          |
+| ---------------------- | --------------------------- | ---------------------------------------------------- |
+| `crypto.apiUrl`        | `https://cryptocurrency.cv` | API origin                                           |
+| `crypto.apiKey`        | empty                       | Optional API key, sent in the `X-API-Key` header     |
+| `crypto.defaultLimit`  | `10`                        | Articles to ask for (1-50)                           |
+| `crypto.showSentiment` | `true`                      | Mark articles that carry a sentiment with its colour |
 
-## API
+## Access and limits
 
-This extension uses the [Free Crypto News API](https://cryptocurrency.cv):
+Without an API key, per IP address:
 
-- 300+ news sources aggregated in real time
-- No API key required for basic usage
-- JSON REST endpoints, RSS/Atom feeds
-- [Full API docs](https://cryptocurrency.cv/developers)
+- 120 requests per hour for `/news`, `/price`, `/fear-greed` and the coin table of `/market`
+- 20 requests per hour for the other commands, some of which may ask for a key or a payment (HTTP 402)
+- `/news` returns up to 3 articles
+
+When a limit is reached the extension says so and when to try again. See [pricing](https://cryptocurrency.cv/pricing) for API keys and the [API docs](https://cryptocurrency.cv/developers) for the endpoints.
 
 ## Development
 
 ```bash
 cd copilot-extension
-pnpm install
-bun run watch          # compile in watch mode
-# Press F5 to launch Extension Development Host
-bun run compile        # one-time build
-bun run lint           # lint sources
+npm install
+npm run watch      # compile in watch mode, then press F5 for an Extension Development Host
+npm run compile    # one-time build
 ```
 
 ## License
 
-See [LICENSE](../LICENSE) file.
-
-## Links
-
-- [cryptocurrency.cv](https://cryptocurrency.cv)
-- [API Documentation](https://cryptocurrency.cv/developers)
-- [GitHub Repository](https://github.com/nirholas/free-crypto-news)
+Source-available, not open source. See [LICENSE](https://github.com/nirholas/cryptocurrency.cv/blob/main/LICENSE).

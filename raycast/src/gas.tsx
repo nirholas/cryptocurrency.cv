@@ -1,81 +1,77 @@
 /**
  * @copyright 2024-2026 nirholas. All rights reserved.
  * @license SPDX-License-Identifier: SEE LICENSE IN LICENSE
- * @see https://github.com/nirholas/free-crypto-news
+ * @see https://github.com/nirholas/cryptocurrency.cv
  *
  * This file is part of free-crypto-news.
  * Unauthorized copying, modification, or distribution is strictly prohibited.
  * For licensing inquiries: nirholas@users.noreply.github.com
  */
 
-import { Detail, ActionPanel, Action, getPreferenceValues } from "@raycast/api";
-import { useFetch } from "@raycast/utils";
-
-const API_BASE =
-  (getPreferenceValues<{ apiBaseUrl?: string }>().apiBaseUrl as string) ||
-  "https://cryptocurrency.cv/api";
+import { Action, ActionPanel, Detail, Icon } from "@raycast/api";
+import { SITE, formatUsd, useApi } from "./api";
 
 interface GasResponse {
-  gas: {
-    slow: number;
-    standard: number;
-    fast: number;
-    usdSlow?: number;
-    usdStandard?: number;
-    usdFast?: number;
-    baseFee?: number;
-    lastBlock?: number;
-  };
-  timestamp?: string;
+  /** Prices in gwei. */
+  slow: number;
+  standard: number;
+  fast: number;
+  baseFee?: number;
+  /** USD cost of a plain ETH transfer at each speed. */
+  low?: { usd: number | null };
+  medium?: { usd: number | null };
+  high?: { usd: number | null };
+  lastBlock?: number;
+  lastUpdated?: string;
 }
 
-function buildMarkdown(data: GasResponse): string {
-  const g = data.gas;
+const gwei = (value: number) => value.toLocaleString("en-US", { maximumSignificantDigits: 3 });
 
-  let md = "# ⛽ Ethereum Gas Prices\n\n";
-
-  md += "| Speed | Gwei | Est. USD |\n";
-  md += "|-------|------|----------|\n";
-  md += `| 🐢 Slow | ${g.slow ?? "—"} | ${g.usdSlow != null ? "$" + g.usdSlow.toFixed(2) : "—"} |\n`;
-  md += `| 🚶 Standard | ${g.standard ?? "—"} | ${g.usdStandard != null ? "$" + g.usdStandard.toFixed(2) : "—"} |\n`;
-  md += `| 🚀 Fast | ${g.fast ?? "—"} | ${g.usdFast != null ? "$" + g.usdFast.toFixed(2) : "—"} |\n`;
-  md += "\n";
-
-  if (g.baseFee != null) {
-    md += `**Base fee:** ${g.baseFee} gwei\n\n`;
-  }
-  if (g.lastBlock != null) {
-    md += `**Block:** #${g.lastBlock.toLocaleString()}\n\n`;
-  }
-  if (data.timestamp) {
-    md += `*Updated: ${data.timestamp}*\n`;
-  }
-
-  md += "\n---\n*Source: [cryptocurrency.cv](https://cryptocurrency.cv)*";
-  return md;
+function buildMarkdown(gas: GasResponse): string {
+  const lines = [
+    "# ⛽ Ethereum Gas Prices",
+    [
+      "| Speed | Gwei | Est. transfer cost |",
+      "|-------|------|--------------------|",
+      `| 🐢 Slow | ${gwei(gas.slow)} | ${formatUsd(gas.low?.usd)} |`,
+      `| 🚶 Standard | ${gwei(gas.standard)} | ${formatUsd(gas.medium?.usd)} |`,
+      `| 🚀 Fast | ${gwei(gas.fast)} | ${formatUsd(gas.high?.usd)} |`,
+    ].join("\n"),
+  ];
+  if (gas.baseFee != null) lines.push(`**Base fee:** ${gwei(gas.baseFee)} gwei`);
+  if (gas.lastBlock != null) lines.push(`**Block:** #${gas.lastBlock.toLocaleString("en-US")}`);
+  if (gas.lastUpdated) lines.push(`*Updated: ${new Date(gas.lastUpdated).toLocaleTimeString()}*`);
+  return lines.join("\n\n");
 }
 
 export default function Gas() {
-  const { data, isLoading } = useFetch<GasResponse>(`${API_BASE}/gas`);
+  const { data, error, isLoading, revalidate } = useApi<GasResponse>("/gas");
 
   return (
     <Detail
       isLoading={isLoading}
-      markdown={data ? buildMarkdown(data) : "Loading gas prices…"}
+      markdown={
+        data
+          ? buildMarkdown(data)
+          : error
+            ? `# Could not load gas prices\n\n${error.message}`
+            : "Loading gas prices…"
+      }
       actions={
         <ActionPanel>
-          <Action.OpenInBrowser
-            title="Open on cryptocurrency.cv"
-            url="https://cryptocurrency.cv/gas"
-          />
-          <Action.CopyToClipboard
-            title="Copy Gas Prices"
-            content={
-              data
-                ? `Slow: ${data.gas.slow} gwei | Standard: ${data.gas.standard} gwei | Fast: ${data.gas.fast} gwei`
-                : ""
-            }
-            shortcut={{ modifiers: ["cmd"], key: "c" }}
+          <Action.OpenInBrowser title="Open on cryptocurrency.cv" url={`${SITE}/gas`} />
+          {data && (
+            <Action.CopyToClipboard
+              title="Copy Gas Prices"
+              content={`Slow: ${gwei(data.slow)} gwei | Standard: ${gwei(data.standard)} gwei | Fast: ${gwei(data.fast)} gwei`}
+              shortcut={{ modifiers: ["cmd"], key: "c" }}
+            />
+          )}
+          <Action
+            title="Refresh"
+            icon={Icon.ArrowClockwise}
+            shortcut={{ modifiers: ["cmd"], key: "r" }}
+            onAction={revalidate}
           />
         </ActionPanel>
       }

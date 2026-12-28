@@ -1,61 +1,22 @@
 # Postman Collection
 
-Import the collection into Postman to explore the Free Crypto News API.
+`Free_Crypto_News_API.postman_collection.json` holds ready-made requests for the cryptocurrency.cv API, in eight folders: News, Markets, DeFi, Blockchain, Social, Trading, Tools and Feeds.
 
-## Quick Import
+## Import
 
-1. Open Postman
-2. Click **Import** (top left)
-3. Drag `Free_Crypto_News_API.postman_collection.json` or paste the URL:
+In Postman, click **Import** and drop the file in, or paste this URL:
 
 ```
-https://raw.githubusercontent.com/nirholas/free-crypto-news/main/postman/Free_Crypto_News_API.postman_collection.json
+https://raw.githubusercontent.com/nirholas/cryptocurrency.cv/main/postman/Free_Crypto_News_API.postman_collection.json
 ```
-
-## Endpoints Included
-
-### News
-- Get Latest News
-- Search News
-- Get DeFi News
-- Get Bitcoin News
-- Get Breaking News
-- Get Trending Topics
-
-### Analytics
-- Analyze News (Sentiment)
-- Get Statistics
-- Get Archive
-- Find Original Sources
-
-### Meta
-- List Sources
-- Health Check
-
-### Feeds
-- RSS Feed
-- Atom Feed
-- OPML Export
-
-### Push Notifications
-- Get VAPID Public Key
-- Subscribe to Push
-- Unsubscribe from Push
-- Update Subscription Topics
-
-### Webhooks
-- Webhook Info
-- Register Webhook
-- Test Webhook Payload
 
 ## Variables
 
-| Variable | Default Value |
-|----------|---------------|
-| `baseUrl` | `https://cryptocurrency.cv` |
+| Variable | Default | Use |
+|----------|---------|-----|
+| `baseUrl` | `https://cryptocurrency.cv` | Change it to test your own deployment |
+| `apiKey` | empty | Sent with every request as the `X-API-Key` header |
 
-Change `baseUrl` to test against your self-hosted instance.
+Most requests work without a key. The limits are 120 requests per hour per IP on the free-tier routes and 20 on the others, and `/api/news` returns at most 3 articles.
 
-## No Authentication Required! 🆓
-
-All endpoints work without API keys.
+Tests, Newman and troubleshooting are covered in [docs/integrations/postman.md](../docs/integrations/postman.md).

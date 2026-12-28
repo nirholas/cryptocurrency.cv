@@ -18,10 +18,10 @@ A comprehensive research assistant that helps you:
 - Answer complex questions about crypto markets
 
 Features:
-- Multi-source research (130+ news outlets)
+- Multi-source research (300+ news outlets)
 - Citation tracking with links
-- Topic clustering and trend analysis
-- Export to Markdown/PDF
+- Trending topics and news sentiment
+- Export to Markdown
 - Conversation memory for follow-up questions
 
 Usage:
@@ -31,34 +31,19 @@ Usage:
     python research-assistant.py --report "DeFi Trends" --output report.md
 
 Requirements:
-    pip install langchain langchain-openai requests rich
+    pip install requests rich
+    pip install langchain-openai        # or langchain-anthropic, for written answers
 
 Author: Free Crypto News
-License: MIT
 """
 
 import argparse
-import json
 import os
 import sys
 from datetime import datetime
 from typing import Optional, List, Dict
 
 import requests
-
-# LangChain imports
-try:
-    from langchain.tools import tool
-    from langchain_openai import ChatOpenAI
-    from langchain_anthropic import ChatAnthropic
-    from langchain.prompts import ChatPromptTemplate
-    from langchain.schema import HumanMessage, SystemMessage, AIMessage
-    from langchain.memory import ConversationBufferMemory
-    LANGCHAIN_AVAILABLE = True
-except ImportError:
-    LANGCHAIN_AVAILABLE = False
-    print("Note: LangChain not installed. Install with:")
-    print("pip install langchain langchain-openai langchain-anthropic")
 
 # Rich console
 try:
@@ -80,7 +65,46 @@ except ImportError:
 
 API_BASE = "https://cryptocurrency.cv"
 
-RESEARCH_SYSTEM_PROMPT = """You are an expert cryptocurrency research assistant with access to real-time news from 130+ trusted sources.
+HEADERS = {"Accept": "application/json"}
+if os.environ.get("CRYPTO_NEWS_API_KEY"):
+    HEADERS["X-API-Key"] = os.environ["CRYPTO_NEWS_API_KEY"]
+
+
+def api_get(path: str, **params) -> dict:
+    """GET an API route. Returns {} on an error.
+
+    Stops the script when the rate limit is reached, because the API blocks
+    an address that keeps calling after a 429.
+    """
+    try:
+        response = requests.get(f"{API_BASE}{path}", params=params, headers=HEADERS, timeout=20)
+        if response.status_code == 429:
+            wait = response.headers.get("Retry-After", "3600")
+            sys.exit(f"Rate limit reached. Try again in {wait} seconds, or set CRYPTO_NEWS_API_KEY.")
+        response.raise_for_status()
+        return response.json()
+    except requests.RequestException as e:
+        print(f"{path}: {e}", file=sys.stderr)
+        return {}
+
+
+def create_llm(provider: str):
+    """Create the chat model, or return None when its key or package is missing."""
+    key = "ANTHROPIC_API_KEY" if provider == "anthropic" else "OPENAI_API_KEY"
+    if not os.environ.get(key):
+        print(f"{key} is not set, so AI text is off.", file=sys.stderr)
+        return None
+    try:
+        if provider == "anthropic":
+            from langchain_anthropic import ChatAnthropic
+            return ChatAnthropic(model="claude-sonnet-5-6", max_tokens=4096)
+        from langchain_openai import ChatOpenAI
+        return ChatOpenAI(model="gpt-6.3-astra")
+    except ImportError:
+        print(f"langchain-{provider} is not installed, so AI text is off.", file=sys.stderr)
+        return None
+
+RESEARCH_SYSTEM_PROMPT = """You are an expert cryptocurrency research assistant with access to real-time news from 300+ trusted sources.
 
 Your capabilities:
 1. Analyze crypto news and identify key trends
@@ -95,9 +119,7 @@ Guidelines:
 - Highlight risks and uncertainties
 - Use data and specific examples
 - Structure your responses clearly with headers
-- If you don't have enough information, say so
-
-You have access to tools to fetch real-time news, search specific topics, and analyze sentiment."""
+- If you don't have enough information, say so"""
 
 RESEARCH_DEPTHS = {
     "quick": {"articles": 5, "description": "Quick overview with top headlines"},
@@ -112,146 +134,28 @@ RESEARCH_DEPTHS = {
 
 def search_news(query: str, limit: int = 15) -> List[Dict]:
     """Search news by query."""
-    try:
-        response = requests.get(
-            f"{API_BASE}/api/search",
-            params={"q": query, "limit": limit},
-            timeout=15
-        )
-        response.raise_for_status()
-        return response.json().get("articles", [])
-    except Exception as e:
-        print(f"Error searching news: {e}")
-        return []
+    return api_get("/api/search", q=query, limit=limit).get("articles", [])
 
 
-def get_category_news(category: str, limit: int = 15) -> List[Dict]:
-    """Get news by category."""
-    try:
-        response = requests.get(
-            f"{API_BASE}/api/{category}",
-            params={"limit": limit},
-            timeout=15
-        )
-        response.raise_for_status()
-        return response.json().get("articles", [])
-    except Exception:
-        return []
+def get_latest_news(limit: int = 15) -> List[Dict]:
+    """Get the latest news on any topic."""
+    return api_get("/api/news", limit=limit).get("articles", [])
 
 
-def get_trending_news(limit: int = 10) -> List[Dict]:
-    """Get trending news."""
-    try:
-        response = requests.get(f"{API_BASE}/api/trending", timeout=10)
-        response.raise_for_status()
-        return response.json().get("articles", [])[:limit]
-    except Exception:
-        return []
+def get_trending_topics(limit: int = 5) -> List[Dict]:
+    """Get trending topics, each with a mention count and a sentiment."""
+    return api_get("/api/trending", limit=limit).get("trending", [])
 
 
-def get_breaking_news() -> List[Dict]:
-    """Get breaking news."""
-    try:
-        response = requests.get(f"{API_BASE}/api/breaking", timeout=10)
-        response.raise_for_status()
-        return response.json().get("articles", [])
-    except Exception:
-        return []
-
-
-def get_sentiment(topic: str) -> Dict:
-    """Get sentiment for a topic."""
-    try:
-        response = requests.get(
-            f"{API_BASE}/api/ai/sentiment",
-            params={"q": topic},
-            timeout=10
-        )
-        response.raise_for_status()
-        return response.json()
-    except Exception:
-        return {"sentiment": "unknown", "score": 0}
-
-
-# =============================================================================
-# LANGCHAIN TOOLS
-# =============================================================================
-
-if LANGCHAIN_AVAILABLE:
-    @tool
-    def search_crypto_news(query: str, limit: int = 15) -> str:
-        """
-        Search for crypto news articles by keyword.
-        Use this to find news about specific topics, coins, or events.
-        
-        Args:
-            query: Search keywords (e.g., "Bitcoin ETF", "Ethereum merge", "DeFi hack")
-            limit: Number of articles to return (default 15)
-        """
-        articles = search_news(query, limit)
-        if not articles:
-            return f"No articles found for '{query}'"
-        
-        results = [f"📰 Found {len(articles)} articles for '{query}':\n"]
-        for i, article in enumerate(articles, 1):
-            results.append(
-                f"{i}. **{article['title']}**\n"
-                f"   Source: {article['source']} | {article['timeAgo']}\n"
-                f"   Link: {article['link']}\n"
-            )
-        return "\n".join(results)
-
-    @tool
-    def get_news_by_category(category: str) -> str:
-        """
-        Get news by category.
-        
-        Available categories: bitcoin, ethereum, defi, nft, regulation, 
-        altcoins, mining, trading, technology, security
-        """
-        articles = get_category_news(category, limit=10)
-        if not articles:
-            return f"No articles found for category '{category}'"
-        
-        results = [f"📂 {category.title()} News:\n"]
-        for i, article in enumerate(articles, 1):
-            results.append(f"{i}. {article['title']} ({article['source']})")
-        return "\n".join(results)
-
-    @tool
-    def get_trending() -> str:
-        """Get currently trending crypto topics and news."""
-        articles = get_trending_news(10)
-        if not articles:
-            return "No trending topics available"
-        
-        results = ["🔥 Trending Topics:\n"]
-        for i, article in enumerate(articles, 1):
-            results.append(f"{i}. {article['title']} ({article['source']})")
-        return "\n".join(results)
-
-    @tool
-    def get_breaking() -> str:
-        """Get breaking news from the last 2 hours."""
-        articles = get_breaking_news()
-        if not articles:
-            return "No breaking news in the last 2 hours"
-        
-        results = ["🚨 Breaking News:\n"]
-        for article in articles[:5]:
-            results.append(f"• {article['title']} ({article['timeAgo']})")
-        return "\n".join(results)
-
-    @tool
-    def analyze_sentiment(topic: str) -> str:
-        """
-        Analyze market sentiment for a topic or coin.
-        
-        Args:
-            topic: The topic to analyze (e.g., "Bitcoin", "DeFi", "NFTs")
-        """
-        sentiment = get_sentiment(topic)
-        return json.dumps(sentiment, indent=2)
+def summarize_sentiment(articles: List[Dict]) -> str:
+    """Count positive and negative headlines."""
+    positive = ("surge", "rally", "gain", "rise", "soar", "record", "adoption", "approve", "growth", "bullish")
+    negative = ("crash", "drop", "fall", "plunge", "decline", "hack", "fraud", "lawsuit", "loss", "bearish")
+    titles = [a["title"].lower() for a in articles]
+    up = sum(any(w in t for w in positive) for t in titles)
+    down = sum(any(w in t for w in negative) for t in titles)
+    label = "positive" if up > down else "negative" if down > up else "mixed"
+    return f"{label} ({up} positive and {down} negative of {len(titles)} headlines, by keyword)"
 
 
 # =============================================================================
@@ -266,22 +170,7 @@ class ResearchAssistant:
         self.depth = RESEARCH_DEPTHS.get(depth, RESEARCH_DEPTHS["standard"])
         self.conversation_history = []
         
-        # Initialize LLM
-        if LANGCHAIN_AVAILABLE:
-            if provider == "anthropic":
-                self.llm = ChatAnthropic(
-                    model="claude-3-opus-20240229",
-                    temperature=0.3,
-                    max_tokens=4096
-                )
-            else:
-                self.llm = ChatOpenAI(
-                    model="gpt-4-turbo-preview",
-                    temperature=0.3,
-                    max_tokens=4096
-                )
-        else:
-            self.llm = None
+        self.llm = create_llm(provider)
     
     def research(self, query: str) -> str:
         """Conduct research on a topic."""
@@ -308,18 +197,18 @@ Provide a comprehensive answer with:
 
 Format your response in clear Markdown."""
 
-        # Add to conversation history
-        self.conversation_history.append(HumanMessage(content=prompt))
+        self.conversation_history.append(("human", prompt))
         
         try:
             response = self.llm.invoke([
-                SystemMessage(content=RESEARCH_SYSTEM_PROMPT),
+                ("system", RESEARCH_SYSTEM_PROMPT),
                 *self.conversation_history
             ])
             
-            self.conversation_history.append(AIMessage(content=response.content))
-            return response.content
+            self.conversation_history.append(("ai", response.text))
+            return response.text
         except Exception as e:
+            self.conversation_history.pop()
             return f"Error during research: {e}"
     
     def _gather_context(self, query: str) -> str:
@@ -328,14 +217,14 @@ Format your response in clear Markdown."""
         
         if not articles:
             # Try broader search
-            articles = get_trending_news(self.depth["articles"])
+            articles = get_latest_news(self.depth["articles"])
         
         context_parts = []
         for i, article in enumerate(articles, 1):
             context_parts.append(
                 f"[{i}] **{article['title']}**\n"
                 f"Source: {article['source']} | Published: {article['timeAgo']}\n"
-                f"Description: {article.get('description', 'N/A')}\n"
+                f"Description: {article.get('description') or 'N/A'}\n"
             )
         
         return "\n".join(context_parts) if context_parts else "No relevant articles found."
@@ -367,25 +256,21 @@ Format your response in clear Markdown."""
                 TextColumn("[progress.description]{task.description}"),
                 console=console
             ) as progress:
-                task = progress.add_task("Gathering news...", total=4)
+                task = progress.add_task("Gathering news...", total=2)
                 
                 # Gather data
                 main_articles = search_news(topic, limit=20)
                 progress.update(task, advance=1, description="Analyzing trends...")
                 
-                trending = get_trending_news(10)
-                progress.update(task, advance=1, description="Getting sentiment...")
-                
-                sentiment = get_sentiment(topic)
+                trending = get_trending_topics()
                 progress.update(task, advance=1, description="Generating report...")
         else:
             print("Gathering data...")
             main_articles = search_news(topic, limit=20)
-            trending = get_trending_news(10)
-            sentiment = get_sentiment(topic)
+            trending = get_trending_topics()
         
         # Build report
-        report = self._build_report(topic, main_articles, trending, sentiment)
+        report = self._build_report(topic, main_articles, trending)
         
         # Save to file if specified
         if output_file:
@@ -398,15 +283,14 @@ Format your response in clear Markdown."""
         
         return report
     
-    def _build_report(self, topic: str, articles: list, trending: list, sentiment: dict) -> str:
+    def _build_report(self, topic: str, articles: list, trending: list) -> str:
         """Build a formatted research report."""
         timestamp = datetime.now().strftime("%Y-%m-%d %H:%M")
         
         report = f"""# Research Report: {topic}
 
 **Generated:** {timestamp}  
-**Sources Analyzed:** {len(articles)}  
-**Research Depth:** {self.depth['description']}
+**Articles Analyzed:** {len(articles)}
 
 ---
 
@@ -414,8 +298,7 @@ Format your response in clear Markdown."""
 
 This report analyzes {len(articles)} articles about {topic} from multiple crypto news sources.
 
-**Sentiment:** {sentiment.get('sentiment', 'Unknown').title()}  
-**Sentiment Score:** {sentiment.get('score', 0):+.2f}
+**Headline sentiment:** {summarize_sentiment(articles)}
 
 ---
 
@@ -432,9 +315,9 @@ This report analyzes {len(articles)} articles about {topic} from multiple crypto
         
         # Add trending context
         if trending:
-            report += "\n---\n\n## Related Trending Topics\n\n"
-            for article in trending[:5]:
-                report += f"- {article['title']} ({article['source']})\n"
+            report += "\n---\n\n## Trending Across Crypto News\n\n"
+            for topic_info in trending:
+                report += f"- {topic_info['topic']}: {topic_info['count']} mentions, {topic_info['sentiment']}\n"
         
         # Add sources
         report += "\n---\n\n## Sources\n\n"
@@ -448,7 +331,7 @@ This report analyzes {len(articles)} articles about {topic} from multiple crypto
 
 ## Methodology
 
-This report was generated using the Free Crypto News API, which aggregates content from 130+ trusted cryptocurrency news sources. The sentiment analysis combines AI-powered natural language processing with keyword-based heuristics.
+This report was generated using the Free Crypto News API, which aggregates content from 300+ trusted cryptocurrency news sources. Headline sentiment is a keyword count.
 
 **Disclaimer:** This report is for informational purposes only and should not be considered financial advice. Always do your own research before making investment decisions.
 
@@ -459,10 +342,6 @@ This report was generated using the Free Crypto News API, which aggregates conte
 """
         
         return report
-    
-    def follow_up(self, question: str) -> str:
-        """Answer a follow-up question using conversation context."""
-        return self.research(question)
     
     def clear_history(self):
         """Clear conversation history."""
@@ -548,12 +427,6 @@ def main():
     parser.add_argument("--output", type=str, help="Output file for report")
     
     args = parser.parse_args()
-    
-    # Check for API keys
-    if args.provider == "openai" and not os.environ.get("OPENAI_API_KEY"):
-        print("⚠️  OPENAI_API_KEY not set. Set it with: export OPENAI_API_KEY='sk-...'")
-    elif args.provider == "anthropic" and not os.environ.get("ANTHROPIC_API_KEY"):
-        print("⚠️  ANTHROPIC_API_KEY not set.")
     
     # Create assistant
     assistant = ResearchAssistant(provider=args.provider, depth=args.depth)

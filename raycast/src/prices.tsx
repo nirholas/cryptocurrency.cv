@@ -1,90 +1,65 @@
 /**
  * @copyright 2024-2026 nirholas. All rights reserved.
  * @license SPDX-License-Identifier: SEE LICENSE IN LICENSE
- * @see https://github.com/nirholas/free-crypto-news
+ * @see https://github.com/nirholas/cryptocurrency.cv
  *
  * This file is part of free-crypto-news.
  * Unauthorized copying, modification, or distribution is strictly prohibited.
  * For licensing inquiries: nirholas@users.noreply.github.com
  */
 
-import { List, ActionPanel, Action, Icon, Color, getPreferenceValues } from "@raycast/api";
-import { useFetch } from "@raycast/utils";
+import { Action, ActionPanel, Color, Icon, List } from "@raycast/api";
+import { EmptyState, SITE, formatPercent, formatUsd, useApi } from "./api";
 
-const API_BASE =
-  (getPreferenceValues<{ apiBaseUrl?: string }>().apiBaseUrl as string) ||
-  "https://cryptocurrency.cv/api";
-
-interface PriceEntry {
-  symbol: string;
-  name: string;
-  usd: number;
-  change24h: number;
-  marketCap?: number;
-  volume24h?: number;
-  image?: string;
-}
-
-interface PricesResponse {
-  prices: Record<string, PriceEntry> | PriceEntry[];
-}
-
-function normalise(data: PricesResponse): PriceEntry[] {
-  if (!data.prices) return [];
-  if (Array.isArray(data.prices)) return data.prices;
-  return Object.entries(data.prices).map(([symbol, entry]) => ({
-    ...entry,
-    symbol: entry.symbol || symbol,
-    name: entry.name || symbol,
-  }));
+/** /market/coins lists coins by market cap; /prices returns 3 coins without an API key. */
+interface TopCoinsResponse {
+  coins: {
+    id: string;
+    symbol: string;
+    name: string;
+    image?: string;
+    current_price: number;
+    price_change_percentage_24h: number | null;
+  }[];
 }
 
 export default function Prices() {
-  const { data, isLoading, revalidate } = useFetch<PricesResponse>(
-    `${API_BASE}/prices?limit=20`,
-  );
-
-  const coins = data ? normalise(data) : [];
+  const { data, error, isLoading, revalidate } = useApi<TopCoinsResponse>("/market/coins", { type: "top", limit: 20 });
 
   return (
-    <List
-      isLoading={isLoading}
-      searchBarPlaceholder="Filter coins…"
-    >
-      <List.Section title="💰 Live Crypto Prices">
-        {coins.map((coin, i) => {
-          const positive = coin.change24h >= 0;
-          const changeColor = positive ? Color.Green : Color.Red;
-          const changeIcon = positive ? Icon.ArrowUp : Icon.ArrowDown;
-          const changeText = `${positive ? "+" : ""}${coin.change24h?.toFixed(2) ?? 0}%`;
-          const priceText = `$${coin.usd?.toLocaleString() ?? "N/A"}`;
-
+    <List isLoading={isLoading} searchBarPlaceholder="Filter coins…">
+      <EmptyState error={error} title="No prices found" retry={revalidate} />
+      <List.Section title="Top Coins by Market Cap">
+        {data?.coins?.map((coin) => {
+          const change = coin.price_change_percentage_24h;
           return (
             <List.Item
-              key={i}
-              icon={coin.image ? { source: coin.image } : Icon.Coins}
-              title={coin.name || coin.symbol}
-              subtitle={coin.symbol?.toUpperCase()}
+              key={coin.id}
+              icon={coin.image ? { source: coin.image, fallback: Icon.Coins } : Icon.Coins}
+              title={coin.name}
+              subtitle={coin.symbol.toUpperCase()}
               accessories={[
-                { text: priceText },
-                { tag: { value: changeText, color: changeColor }, icon: changeIcon },
+                { text: formatUsd(coin.current_price) },
+                ...(change == null
+                  ? []
+                  : [{ tag: { value: formatPercent(change), color: change >= 0 ? Color.Green : Color.Red } }]),
               ]}
               actions={
                 <ActionPanel>
                   <Action.OpenInBrowser
                     title="Open on cryptocurrency.cv"
-                    url={`https://cryptocurrency.cv/coin/${encodeURIComponent(coin.symbol?.toLowerCase() ?? "")}`}
+                    url={`${SITE}/coin/${encodeURIComponent(coin.id)}`}
                   />
                   <Action.CopyToClipboard
                     title="Copy Price"
-                    content={priceText}
+                    content={formatUsd(coin.current_price)}
                     shortcut={{ modifiers: ["cmd"], key: "c" }}
                   />
                   <Action
                     title="Refresh"
                     icon={Icon.ArrowClockwise}
                     shortcut={{ modifiers: ["cmd"], key: "r" }}
-                    onAction={() => revalidate()}
+                    onAction={revalidate}
                   />
                 </ActionPanel>
               }

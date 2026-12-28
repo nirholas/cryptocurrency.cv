@@ -11,54 +11,39 @@
 """
 📰 AI Digest Bot Agent
 
-Generates daily/weekly AI-summarized news digests:
-- Executive summary of top stories
-- Category breakdowns (DeFi, Bitcoin, Regulations, etc.)
-- Sentiment trends over time
-- Trending topics and emerging narratives
-- Multi-format output (Email, Telegram, Slack, Markdown, HTML)
-
-Features:
-- Multiple digest frequencies (hourly, daily, weekly)
-- AI-powered summarization with multiple LLM support
-- Customizable topics and focus areas
-- Beautiful HTML email templates
-- Scheduled delivery with APScheduler
-- Historical archive support
+Generates hourly, daily or weekly news digests:
+- Executive summary of top stories (needs an LLM key)
+- Category breakdowns (Bitcoin, DeFi, regulation, ...)
+- Headline sentiment and trending topics
+- Markdown, HTML or JSON, to the console, a file or email
 
 Usage:
-    python digest-bot.py --frequency daily --channel email
-    python digest-bot.py --frequency hourly --channel telegram --focus bitcoin,eth
-    python digest-bot.py --generate-now --output markdown
-    python digest-bot.py --schedule "0 8 * * *" --channel slack
+    python digest-bot.py --no-ai
+    python digest-bot.py --frequency weekly --focus "defi,stablecoin"
+    python digest-bot.py --output html --channel file
+    python digest-bot.py --schedule "0 8 * * *" --channel email --output html
 
 Requirements:
-    pip install langchain openai anthropic apscheduler aiosmtplib jinja2 markdown
+    pip install requests rich
+    pip install langchain-openai        # or langchain-anthropic, for AI summaries
+    pip install jinja2                  # --output html
+    pip install apscheduler             # --schedule
+    pip install aiosmtplib              # --channel email
 
 Author: Free Crypto News
-License: MIT
 """
 
 import argparse
 import asyncio
 import os
 import json
-from datetime import datetime, timedelta
+import sys
+from datetime import datetime, timedelta, timezone
 from typing import Optional, List, Dict, Any
 from dataclasses import dataclass, field
 from pathlib import Path
-import hashlib
 
 import requests
-
-# LLM imports
-try:
-    from langchain_openai import ChatOpenAI
-    from langchain_anthropic import ChatAnthropic
-    from langchain_core.messages import HumanMessage, SystemMessage
-    LANGCHAIN_AVAILABLE = True
-except ImportError:
-    LANGCHAIN_AVAILABLE = False
 
 # Scheduling
 try:
@@ -80,7 +65,6 @@ except ImportError:
 # Templates
 try:
     from jinja2 import Template
-    import markdown
     TEMPLATE_AVAILABLE = True
 except ImportError:
     TEMPLATE_AVAILABLE = False
@@ -92,10 +76,11 @@ try:
     from rich.markdown import Markdown
     from rich.progress import Progress, SpinnerColumn, TextColumn
     console = Console()
+    status = Console(stderr=True)
     RICH_AVAILABLE = True
 except ImportError:
     RICH_AVAILABLE = False
-    console = None
+    console = status = None
 
 
 # =============================================================================
@@ -104,17 +89,63 @@ except ImportError:
 
 API_BASE = "https://cryptocurrency.cv"
 
-# Categories for digest sections
+HEADERS = {"Accept": "application/json"}
+if os.environ.get("CRYPTO_NEWS_API_KEY"):
+    HEADERS["X-API-Key"] = os.environ["CRYPTO_NEWS_API_KEY"]
+
+
+def api_get(path: str, **params) -> dict:
+    """GET an API route. Returns {} on an error.
+
+    Stops the script when the rate limit is reached, because the API blocks
+    an address that keeps calling after a 429.
+    """
+    try:
+        response = requests.get(f"{API_BASE}{path}", params=params, headers=HEADERS, timeout=20)
+        if response.status_code == 429:
+            wait = response.headers.get("Retry-After", "3600")
+            sys.exit(f"Rate limit reached. Try again in {wait} seconds, or set CRYPTO_NEWS_API_KEY.")
+        response.raise_for_status()
+        return response.json()
+    except requests.RequestException as e:
+        print(f"{path}: {e}", file=sys.stderr)
+        return {}
+
+
+def create_llm(provider: str):
+    """Create the chat model, or return None when its key or package is missing."""
+    key = "ANTHROPIC_API_KEY" if provider == "anthropic" else "OPENAI_API_KEY"
+    if not os.environ.get(key):
+        print(f"{key} is not set, so AI text is off.", file=sys.stderr)
+        return None
+    try:
+        if provider == "anthropic":
+            from langchain_anthropic import ChatAnthropic
+            return ChatAnthropic(model="claude-sonnet-5-6", max_tokens=4096)
+        from langchain_openai import ChatOpenAI
+        return ChatOpenAI(model="gpt-6.3-astra")
+    except ImportError:
+        print(f"langchain-{provider} is not installed, so AI text is off.", file=sys.stderr)
+        return None
+
+# Sections of the digest
 DIGEST_CATEGORIES = [
     "bitcoin",
     "ethereum",
     "defi",
     "nft",
     "regulation",
-    "altcoins",
-    "exchanges",
-    "analysis"
+    "stablecoin",
+    "security",
+    "institutional"
 ]
+
+# Values /api/news accepts as a category. Any other topic goes to search.
+NEWS_CATEGORIES = {
+    "general", "bitcoin", "ethereum", "solana", "defi", "nft", "etf", "macro", "derivatives", "onchain",
+    "institutional", "research", "quant", "journalism", "asia", "tradfi", "mainstream", "mining", "gaming",
+    "altl1", "stablecoin", "geopolitical", "security", "developer", "layer2", "trading",
+}
 
 # HTML Email Template
 EMAIL_TEMPLATE = """
@@ -248,63 +279,36 @@ class NewsCollector:
     
     def fetch_latest(self, limit: int = 100) -> List[Dict]:
         """Fetch latest news."""
-        try:
-            response = requests.get(f"{API_BASE}/api/news", params={"limit": limit}, timeout=10)
-            if response.status_code == 200:
-                return response.json().get("articles", [])
-        except Exception as e:
-            print(f"Error fetching news: {e}")
-        return []
+        return api_get("/api/news", limit=limit).get("articles", [])
     
-    def fetch_by_category(self, category: str, limit: int = 20) -> List[Dict]:
-        """Fetch news by category."""
-        try:
-            response = requests.get(
-                f"{API_BASE}/api/news/{category}",
-                params={"limit": limit},
-                timeout=10
-            )
-            if response.status_code == 200:
-                return response.json().get("articles", [])
-        except Exception:
-            pass
-        return []
+    def fetch_topic(self, topic: str, limit: int = 20) -> List[Dict]:
+        """Fetch news for a category, or search for any other topic."""
+        if topic.lower() in NEWS_CATEGORIES:
+            return api_get("/api/news", category=topic.lower(), limit=limit).get("articles", [])
+        return api_get("/api/search", q=topic, limit=limit).get("articles", [])
     
     def fetch_trending(self) -> List[Dict]:
         """Fetch trending topics."""
-        try:
-            response = requests.get(f"{API_BASE}/api/trending", timeout=10)
-            if response.status_code == 200:
-                return response.json().get("topics", [])
-        except Exception:
-            pass
-        return []
+        return api_get("/api/trending").get("trending", [])
     
     def fetch_breaking(self) -> List[Dict]:
         """Fetch breaking news."""
-        try:
-            response = requests.get(f"{API_BASE}/api/breaking", timeout=10)
-            if response.status_code == 200:
-                return response.json().get("articles", [])
-        except Exception:
-            pass
-        return []
+        return api_get("/api/breaking").get("articles", [])
+    
+    def recent(self, articles: List[Dict]) -> List[Dict]:
+        """Keep the articles published within the digest's time range."""
+        start = datetime.now(timezone.utc) - timedelta(hours=self.get_time_range())
+        return [a for a in articles if datetime.fromisoformat(a["pubDate"].replace("Z", "+00:00")) >= start]
     
     def collect_all(self) -> Dict[str, Any]:
         """Collect all news for digest."""
-        data = {
-            "latest": self.fetch_latest(100),
-            "breaking": self.fetch_breaking(),
+        topics = self.config.focus_topics or DIGEST_CATEGORIES
+        return {
+            "latest": self.recent(self.fetch_latest()),
+            "breaking": self.recent(self.fetch_breaking()),
             "trending": self.fetch_trending(),
-            "categories": {}
+            "categories": {topic: self.recent(self.fetch_topic(topic)) for topic in topics},
         }
-        
-        categories = self.config.focus_topics if self.config.focus_topics else DIGEST_CATEGORIES
-        
-        for category in categories:
-            data["categories"][category] = self.fetch_by_category(category, 10)
-        
-        return data
 
 
 # =============================================================================
@@ -314,16 +318,18 @@ class NewsCollector:
 class AISummarizer:
     """AI-powered news summarization."""
     
-    def __init__(self, provider: str = "openai"):
-        if not LANGCHAIN_AVAILABLE:
-            raise ImportError("langchain not installed")
-        
-        if provider == "anthropic":
-            self.llm = ChatAnthropic(model="claude-3-5-sonnet-latest", temperature=0.3)
-        else:
-            self.llm = ChatOpenAI(model="gpt-4o-mini", temperature=0.3)
+    def __init__(self, llm):
+        self.llm = llm
     
-    def summarize_articles(self, articles: List[Dict], context: str = "") -> str:
+    def ask(self, system: str, prompt: str) -> Optional[str]:
+        """Ask the model. Returns None when it fails, so the digest is still built."""
+        try:
+            return self.llm.invoke([("system", system), ("human", prompt)]).text
+        except Exception as e:
+            print(f"AI summary failed: {e}", file=sys.stderr)
+            return None
+    
+    def summarize_articles(self, articles: List[Dict], context: str = "") -> Optional[str]:
         """Summarize a list of articles."""
         if not articles:
             return "No significant news in this period."
@@ -334,17 +340,13 @@ class AISummarizer:
             for a in articles[:15]
         ])
         
-        messages = [
-            SystemMessage(content="""You are a crypto news analyst. Write a concise 2-3 sentence summary 
-            of the key themes and important developments from these headlines. Focus on actionable insights 
-            and market implications. Be factual and avoid speculation."""),
-            HumanMessage(content=f"Context: {context}\n\nHeadlines:\n{article_text}\n\nProvide a brief summary:")
-        ]
-        
-        response = self.llm.invoke(messages)
-        return response.content
+        return self.ask(
+            "You are a crypto news analyst. Write a concise 2-3 sentence summary of the key themes and "
+            "important developments in these headlines. Be factual and avoid speculation.",
+            f"Context: {context}\n\nHeadlines:\n{article_text}\n\nProvide a brief summary:"
+        )
     
-    def generate_executive_summary(self, all_articles: List[Dict]) -> str:
+    def generate_executive_summary(self, all_articles: List[Dict]) -> Optional[str]:
         """Generate executive summary for the digest."""
         if not all_articles:
             return "Light news activity during this period."
@@ -352,43 +354,39 @@ class AISummarizer:
         # Get top headlines
         headlines = [a.get("title", "") for a in all_articles[:20]]
         
-        messages = [
-            SystemMessage(content="""You are a senior crypto analyst writing an executive summary for 
-            investors. In 3-4 sentences, highlight the most important developments, market trends, 
-            and key takeaways. Be professional and insightful."""),
-            HumanMessage(content=f"Top headlines:\n" + "\n".join([f"- {h}" for h in headlines]))
-        ]
-        
-        response = self.llm.invoke(messages)
-        return response.content
-    
-    def analyze_sentiment(self, articles: List[Dict]) -> str:
-        """Analyze overall sentiment."""
-        if not articles:
-            return "neutral"
-        
-        # Simple keyword-based sentiment
-        bullish_keywords = ["surge", "rally", "soar", "gain", "bullish", "breakthrough", "adoption", "growth", "up", "high"]
-        bearish_keywords = ["crash", "drop", "fall", "plunge", "bearish", "decline", "risk", "warning", "down", "low"]
-        
-        text = " ".join([a.get("title", "").lower() for a in articles])
-        
-        bullish_count = sum(1 for kw in bullish_keywords if kw in text)
-        bearish_count = sum(1 for kw in bearish_keywords if kw in text)
-        
-        if bullish_count > bearish_count + 2:
-            return "bullish"
-        elif bearish_count > bullish_count + 2:
-            return "bearish"
+        return self.ask(
+            "You are a senior crypto analyst writing an executive summary for investors. In 3-4 sentences, "
+            "highlight the most important developments, market trends and key takeaways.",
+            "Top headlines:\n" + "\n".join(f"- {h}" for h in headlines)
+        )
+
+
+def analyze_sentiment(articles: List[Dict]) -> str:
+    """Overall sentiment of the headlines, by keyword count."""
+    if not articles:
         return "neutral"
     
-    def extract_trending_summary(self, topics: List[Dict]) -> str:
-        """Summarize trending topics."""
-        if not topics:
-            return "No clear trending topics."
-        
-        topic_names = [t.get("topic", t.get("name", "")) for t in topics[:10]]
-        return ", ".join(topic_names) if topic_names else "General market activity"
+    # Simple keyword-based sentiment
+    bullish_keywords = ["surge", "rally", "soar", "gain", "bullish", "breakthrough", "adoption", "growth", "up", "high"]
+    bearish_keywords = ["crash", "drop", "fall", "plunge", "bearish", "decline", "risk", "warning", "down", "low"]
+    
+    text = " ".join([a.get("title", "").lower() for a in articles])
+    
+    bullish_count = sum(1 for kw in bullish_keywords if kw in text)
+    bearish_count = sum(1 for kw in bearish_keywords if kw in text)
+    
+    if bullish_count > bearish_count + 2:
+        return "bullish"
+    elif bearish_count > bullish_count + 2:
+        return "bearish"
+    return "neutral"
+
+def extract_trending_summary(topics: List[Dict]) -> str:
+    """Summarize trending topics."""
+    if not topics:
+        return "No clear trending topics."
+    
+    return ", ".join(f"{t['topic']} ({t['count']})" for t in topics[:10])
 
 
 # =============================================================================
@@ -401,13 +399,8 @@ class DigestGenerator:
     def __init__(self, config: DigestConfig):
         self.config = config
         self.collector = NewsCollector(config)
-        self.summarizer = None
-        
-        if config.include_ai_summary and LANGCHAIN_AVAILABLE:
-            try:
-                self.summarizer = AISummarizer(config.llm_provider)
-            except Exception as e:
-                print(f"AI summarization unavailable: {e}")
+        llm = create_llm(config.llm_provider) if config.include_ai_summary else None
+        self.summarizer = AISummarizer(llm) if llm else None
     
     def get_category_emoji(self, category: str) -> str:
         """Get emoji for category."""
@@ -417,9 +410,9 @@ class DigestGenerator:
             "defi": "🏦",
             "nft": "🖼️",
             "regulation": "⚖️",
-            "altcoins": "🪙",
-            "exchanges": "📊",
-            "analysis": "📈",
+            "stablecoin": "🪙",
+            "security": "🔒",
+            "institutional": "📊",
             "breaking": "🚨"
         }
         return emojis.get(category.lower(), "📰")
@@ -430,17 +423,18 @@ class DigestGenerator:
             with Progress(
                 SpinnerColumn(),
                 TextColumn("[progress.description]{task.description}"),
-                console=console
+                console=status
             ) as progress:
                 task = progress.add_task("Collecting news...", total=None)
                 data = self.collector.collect_all()
                 progress.update(task, description="Analyzing content...")
         else:
-            print("📥 Collecting news...")
+            print("📥 Collecting news...", file=sys.stderr)
             data = self.collector.collect_all()
         
         # Calculate stats
-        all_articles = data["latest"]
+        groups = [data["latest"], data["breaking"], *data["categories"].values()]
+        all_articles = list({a["link"]: a for group in groups for a in group}.values())
         sources = set(a.get("source", "Unknown") for a in all_articles)
         
         # Generate sections
@@ -480,19 +474,11 @@ class DigestGenerator:
             sections.append(section)
         
         # Generate executive summary
-        executive_summary = "Here are the key developments in crypto today."
-        if self.summarizer:
-            executive_summary = self.summarizer.generate_executive_summary(all_articles)
+        summary = self.summarizer.generate_executive_summary(all_articles) if self.summarizer else None
+        executive_summary = summary or f"{len(all_articles)} articles from {len(sources)} sources."
         
-        # Analyze sentiment
-        overall_sentiment = "neutral"
-        if self.summarizer:
-            overall_sentiment = self.summarizer.analyze_sentiment(all_articles)
-        
-        # Trending topics
-        trending_topics = "General market activity"
-        if self.summarizer and data["trending"]:
-            trending_topics = self.summarizer.extract_trending_summary(data["trending"])
+        overall_sentiment = analyze_sentiment(all_articles)
+        trending_topics = extract_trending_summary(data["trending"])
         
         # Create digest
         frequency_titles = {
@@ -583,9 +569,9 @@ class HTMLFormatter(OutputFormatter):
     
     def format(self, digest: Digest) -> str:
         if not TEMPLATE_AVAILABLE:
-            return "<p>Jinja2 not installed for HTML formatting</p>"
+            sys.exit("--output html needs jinja2: pip install jinja2")
         
-        template = Template(EMAIL_TEMPLATE)
+        template = Template(EMAIL_TEMPLATE, autoescape=True)
         return template.render(
             title=digest.title,
             subtitle=digest.subtitle,
@@ -726,12 +712,12 @@ class DigestBot:
     async def generate_and_deliver(self):
         """Generate and deliver a digest."""
         if RICH_AVAILABLE:
-            console.print(Panel.fit(
+            status.print(Panel.fit(
                 f"[bold cyan]📰 Generating {self.config.frequency} Digest[/]",
                 border_style="cyan"
             ))
         else:
-            print(f"\n📰 Generating {self.config.frequency} digest...")
+            print(f"\n📰 Generating {self.config.frequency} digest...", file=sys.stderr)
         
         # Generate digest
         digest = self.generator.generate()
@@ -743,9 +729,9 @@ class DigestBot:
         await self.channel.deliver(content, self.config.output_format)
         
         if RICH_AVAILABLE:
-            console.print(f"[green]✓ Digest generated with {digest.total_articles} articles[/]")
+            status.print(f"[green]✓ Digest generated with {digest.total_articles} articles[/]")
         else:
-            print(f"✓ Digest generated with {digest.total_articles} articles")
+            print(f"✓ Digest generated with {digest.total_articles} articles", file=sys.stderr)
     
     async def run_scheduled(self, cron_expression: str):
         """Run with scheduling."""
@@ -799,7 +785,7 @@ def main():
                         choices=["openai", "anthropic"],
                         help="LLM provider for summaries")
     parser.add_argument("--no-ai", action="store_true", help="Disable AI summarization")
-    parser.add_argument("--generate-now", action="store_true", help="Generate immediately")
+    parser.add_argument("--generate-now", action="store_true", help="Generate immediately (the default without --schedule)")
     parser.add_argument("--schedule", type=str, help="Cron expression for scheduling (e.g., '0 8 * * *')")
     parser.add_argument("--output-dir", type=str, default="./digests", help="Output directory for file channel")
     

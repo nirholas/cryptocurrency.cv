@@ -102,6 +102,11 @@ function formatNumber(n) {
   return n.toLocaleString('en-US', { maximumFractionDigits: 2 });
 }
 
+function formatPrice(n) {
+  if (typeof n !== 'number') return '—';
+  return n.toLocaleString('en-US', n >= 1 ? { minimumFractionDigits: 2, maximumFractionDigits: 2 } : { maximumSignificantDigits: 4 });
+}
+
 function colorPercent(val) {
   if (val === null || val === undefined) return `${C.dim}—${C.reset}`;
   const n = typeof val === 'number' ? val : parseFloat(val);
@@ -115,13 +120,15 @@ function clearScreen() {
   process.stdout.write('\x1b[2J\x1b[H');
 }
 
+/** Progress goes to stderr, and only in a terminal, so stdout can be piped. */
 function spinner(text) {
+  if (!process.stderr.isTTY) return { stop: () => {} };
   const frames = ['⠋', '⠙', '⠹', '⠸', '⠼', '⠴', '⠦', '⠧', '⠇', '⠏'];
   let i = 0;
   const id = setInterval(() => {
-    process.stdout.write(`\r${C.cyan}${frames[i++ % frames.length]}${C.reset} ${text}`);
+    process.stderr.write(`\r${C.cyan}${frames[i++ % frames.length]}${C.reset} ${text}`);
   }, 80);
-  return { stop: () => { clearInterval(id); process.stdout.write('\r' + ' '.repeat(text.length + 4) + '\r'); } };
+  return { stop: () => { clearInterval(id); process.stderr.write('\r' + ' '.repeat(text.length + 4) + '\r'); } };
 }
 
 // ---------------------------------------------------------------------------
@@ -301,7 +308,7 @@ async function cmdNews(opts) {
 
   if (opts.format === 'csv') {
     const headers = [{ label: 'Title' }, { label: 'Source' }, { label: 'Time' }, { label: 'URL' }];
-    const rows = articles.map(a => [a.title, a.source, a.timeAgo || a.publishedAt, a.url || '']);
+    const rows = articles.map(a => [a.title, a.source, a.pubDate, a.link || '']);
     console.log(toCSV(headers, rows));
     return;
   }
@@ -312,7 +319,7 @@ async function cmdNews(opts) {
     const a = articles[i];
     const sourceColor = SOURCE_COLORS[a.source] || C.cyan;
     console.log(`${C.dim}${(i + 1).toString().padStart(2)}.${C.reset} ${C.bold}${truncate(a.title, maxTitle)}${C.reset}`);
-    console.log(`    ${sourceColor}${a.source}${C.reset} ${C.dim}• ${a.timeAgo || a.publishedAt || ''}${C.reset}`);
+    console.log(`    ${sourceColor}${a.source}${C.reset} ${C.dim}• ${a.timeAgo || ''}${C.reset}`);
     if (a.description) {
       console.log(`    ${C.dim}${truncate(a.description, maxTitle - 2)}${C.reset}`);
     }
@@ -338,7 +345,7 @@ async function cmdSearch(opts) {
 
   if (opts.format === 'csv') {
     const headers = [{ label: 'Title' }, { label: 'Source' }, { label: 'Time' }, { label: 'URL' }];
-    const rows = articles.map(a => [a.title, a.source, a.timeAgo || a.publishedAt, a.url || '']);
+    const rows = articles.map(a => [a.title, a.source, a.pubDate, a.link || '']);
     console.log(toCSV(headers, rows));
     return;
   }
@@ -353,18 +360,27 @@ async function cmdSearch(opts) {
     const a = articles[i];
     const sourceColor = SOURCE_COLORS[a.source] || C.cyan;
     console.log(`${C.dim}${(i + 1).toString().padStart(2)}.${C.reset} ${C.bold}${truncate(a.title, maxTitle)}${C.reset}`);
-    console.log(`    ${sourceColor}${a.source}${C.reset} ${C.dim}• ${a.timeAgo || a.publishedAt || ''}${C.reset}`);
+    console.log(`    ${sourceColor}${a.source}${C.reset} ${C.dim}• ${a.timeAgo || ''}${C.reset}`);
     console.log();
   }
   printFooter();
 }
 
 async function cmdPrices(opts) {
-  const data = await apiFetch('/api/prices', { limit: opts.limit });
-  const prices = data.prices || data.data || data.coins || [];
+  const data = await apiFetch('/api/market/coins', { limit: opts.limit });
+  const coins = data.coins || [];
 
   if (opts.format === 'json') {
     console.log(JSON.stringify(data, null, 2));
+    return;
+  }
+
+  if (opts.format === 'csv') {
+    const headers = ['Rank', 'Symbol', 'Name', 'Price USD', '24h %', 'Market Cap USD'].map(label => ({ label }));
+    const rows = coins.map(c => [
+      c.market_cap_rank, c.symbol.toUpperCase(), c.name, c.current_price, c.price_change_percentage_24h, c.market_cap,
+    ]);
+    console.log(toCSV(headers, rows));
     return;
   }
 
@@ -376,18 +392,13 @@ async function cmdPrices(opts) {
     { label: 'Market Cap', align: 'right' },
   ];
 
-  const rows = prices.map((p, i) => [
-    String(p.rank || i + 1),
-    `${p.symbol || p.ticker || ''} ${C.dim}${truncate(p.name || '', 14)}${C.reset}`,
-    `$${formatNumber(p.price || p.current_price)}`,
-    colorPercent(p.change24h ?? p.price_change_percentage_24h),
-    `$${formatNumber(p.marketCap || p.market_cap)}`,
+  const rows = coins.map(c => [
+    String(c.market_cap_rank ?? ''),
+    `${c.symbol.toUpperCase()} ${C.dim}${truncate(c.name, 14)}${C.reset}`,
+    `$${formatPrice(c.current_price)}`,
+    colorPercent(c.price_change_percentage_24h),
+    `$${formatNumber(c.market_cap)}`,
   ]);
-
-  if (opts.format === 'csv') {
-    console.log(toCSV(headers, rows));
-    return;
-  }
 
   console.log(`\n${C.bold}💰 Crypto Prices${C.reset}\n`);
   renderTable(headers, rows);
@@ -396,31 +407,39 @@ async function cmdPrices(opts) {
 }
 
 async function cmdMarket(opts) {
-  const data = await apiFetch('/api/market');
+  const data = await apiFetch('/api/global');
 
   if (opts.format === 'json') {
     console.log(JSON.stringify(data, null, 2));
     return;
   }
 
-  const market = data.market || data.data || data;
+  const share = data.market_cap_percentage || {};
+
+  if (opts.format === 'csv') {
+    const headers = ['Market Cap USD', '24h Volume USD', '24h Change %', 'BTC %', 'ETH %', 'Active Cryptos', 'Markets'].map(label => ({ label }));
+    console.log(toCSV(headers, [[
+      data.total_market_cap?.usd, data.total_volume?.usd, data.market_cap_change_percentage_24h_usd,
+      share.btc, share.eth, data.active_cryptocurrencies, data.markets,
+    ]]));
+    return;
+  }
 
   console.log(`\n${C.bold}📊 Market Overview${C.reset}\n`);
 
   const stats = [
-    ['Total Market Cap', `$${formatNumber(market.totalMarketCap || market.total_market_cap)}`],
-    ['24h Volume', `$${formatNumber(market.totalVolume || market.total_volume)}`],
-    ['BTC Dominance', `${formatNumber(market.btcDominance || market.btc_dominance)}%`],
-    ['ETH Dominance', `${formatNumber(market.ethDominance || market.eth_dominance)}%`],
-    ['Active Cryptos', formatNumber(market.activeCryptos || market.active_cryptocurrencies)],
-    ['Markets', formatNumber(market.markets)],
+    ['Total Market Cap', `$${formatNumber(data.total_market_cap?.usd)}`],
+    ['24h Change', colorPercent(data.market_cap_change_percentage_24h_usd)],
+    ['24h Volume', `$${formatNumber(data.total_volume?.usd)}`],
+    ['BTC Dominance', `${formatNumber(share.btc)}%`],
+    ['ETH Dominance', `${formatNumber(share.eth)}%`],
+    ['Active Cryptos', (data.active_cryptocurrencies ?? 0).toLocaleString('en-US')],
+    ['Markets', (data.markets ?? 0).toLocaleString('en-US')],
   ];
 
   const maxLabel = Math.max(...stats.map(s => s[0].length));
   for (const [label, value] of stats) {
-    if (value && value !== '—' && value !== '$—' && value !== '—%' && value !== 'undefined%') {
-      console.log(`  ${C.dim}${label.padEnd(maxLabel)}${C.reset}  ${C.bold}${value}${C.reset}`);
-    }
+    console.log(`  ${C.dim}${label.padEnd(maxLabel)}${C.reset}  ${C.bold}${value}${C.reset}`);
   }
 
   console.log();
@@ -435,9 +454,13 @@ async function cmdFearGreed(opts) {
     return;
   }
 
-  const fg = data.data || data.fearGreed || data;
-  const value = fg.value ?? fg.score ?? fg.now?.value;
-  const label = fg.label ?? fg.classification ?? fg.now?.label ?? classifyFearGreed(value);
+  const value = data.current?.value;
+  const label = data.current?.valueClassification;
+
+  if (opts.format === 'csv') {
+    console.log(toCSV([{ label: 'Value' }, { label: 'Classification' }], [[value, label]]));
+    return;
+  }
 
   console.log(`\n${C.bold}😱 Fear & Greed Index${C.reset}\n`);
 
@@ -458,15 +481,6 @@ async function cmdFearGreed(opts) {
   printFooter();
 }
 
-function classifyFearGreed(value) {
-  const v = Number(value);
-  if (v <= 25) return 'Extreme Fear';
-  if (v <= 45) return 'Fear';
-  if (v <= 55) return 'Neutral';
-  if (v <= 75) return 'Greed';
-  return 'Extreme Greed';
-}
-
 async function cmdGas(opts) {
   const data = await apiFetch('/api/gas');
 
@@ -475,37 +489,19 @@ async function cmdGas(opts) {
     return;
   }
 
-  const gas = data.gas || data.data || data;
-
   const headers = [
     { label: 'Speed', align: 'left' },
     { label: 'Gas (Gwei)', align: 'right' },
-    { label: 'Est. Cost (ETH)', align: 'right' },
-    { label: 'Est. Cost (USD)', align: 'right' },
+    { label: 'Transfer (USD)', align: 'right' },
   ];
 
-  const speeds = [
-    { name: '🐌 Slow', key: 'slow', keyAlt: 'safeLow' },
-    { name: '🚗 Standard', key: 'standard', keyAlt: 'average' },
-    { name: '🚀 Fast', key: 'fast' },
-    { name: '⚡ Instant', key: 'instant', keyAlt: 'rapid' },
-  ];
-
-  const rows = speeds
-    .map(s => {
-      const val = gas[s.key] || gas[s.keyAlt];
-      if (!val && val !== 0) return null;
-      const gwei = typeof val === 'object' ? val.gwei || val.maxFee : val;
-      const ethCost = typeof val === 'object' ? val.ethCost : null;
-      const usdCost = typeof val === 'object' ? val.usdCost : null;
-      return [
-        s.name,
-        formatNumber(gwei),
-        ethCost ? formatNumber(ethCost) : '—',
-        usdCost ? `$${formatNumber(usdCost)}` : '—',
-      ];
-    })
-    .filter(Boolean);
+  const csv = opts.format === 'csv';
+  const rows = [
+    [csv ? 'Slow' : '🐌 Slow', data.slow, data.low?.usd],
+    [csv ? 'Standard' : '🚗 Standard', data.standard, data.medium?.usd],
+    [csv ? 'Fast' : '🚀 Fast', data.fast, data.high?.usd],
+    [csv ? 'Instant' : '⚡ Instant', data.instant],
+  ].map(([name, gwei, usd]) => (csv ? [name, gwei, usd] : [name, formatNumber(gwei), usd === undefined ? '—' : `$${formatPrice(usd)}`]));
 
   if (opts.format === 'csv') {
     console.log(toCSV(headers, rows));
@@ -520,7 +516,7 @@ async function cmdGas(opts) {
 
 async function cmdTrending(opts) {
   const data = await apiFetch('/api/trending', { limit: opts.limit });
-  const trending = data.trending || data.coins || data.data || [];
+  const trending = data.trending || [];
 
   if (opts.format === 'json') {
     console.log(JSON.stringify(data, null, 2));
@@ -528,13 +524,8 @@ async function cmdTrending(opts) {
   }
 
   if (opts.format === 'csv') {
-    const headers = [{ label: 'Name' }, { label: 'Symbol' }, { label: 'Mentions' }, { label: 'Sentiment' }];
-    const rows = trending.map(t => [
-      t.name || t.topic || t.coin,
-      t.symbol || '',
-      t.mentions || t.count || '',
-      t.sentiment || '',
-    ]);
+    const headers = [{ label: 'Topic' }, { label: 'Mentions' }, { label: 'Sentiment' }];
+    const rows = trending.map(t => [t.topic, t.count, t.sentiment]);
     console.log(toCSV(headers, rows));
     return;
   }
@@ -546,13 +537,8 @@ async function cmdTrending(opts) {
   }
   for (let i = 0; i < trending.length; i++) {
     const t = trending[i];
-    const name = t.name || t.topic || t.coin || 'Unknown';
-    const symbol = t.symbol ? ` ${C.dim}(${t.symbol})${C.reset}` : '';
-    const sentiment = t.sentiment
-      ? ` ${t.sentiment === 'positive' ? C.green : t.sentiment === 'negative' ? C.red : C.dim}(${t.sentiment})${C.reset}`
-      : '';
-    const mentions = t.mentions || t.count ? ` ${C.dim}— ${t.mentions || t.count} mentions${C.reset}` : '';
-    console.log(`${C.dim}${(i + 1).toString().padStart(2)}.${C.reset} ${C.bold}${name}${C.reset}${symbol}${sentiment}${mentions}`);
+    const color = t.sentiment === 'bullish' ? C.green : t.sentiment === 'bearish' ? C.red : C.dim;
+    console.log(`${C.dim}${(i + 1).toString().padStart(2)}.${C.reset} ${C.bold}${t.topic}${C.reset} ${color}(${t.sentiment})${C.reset} ${C.dim}— ${t.count} mentions${C.reset}`);
   }
   console.log();
   printFooter();
@@ -599,47 +585,44 @@ async function cmdAsk(opts) {
     return;
   }
 
-  const answer = data.answer || data.response || data.text || JSON.stringify(data);
+  if (opts.format === 'csv') {
+    console.log(toCSV([{ label: 'Question' }, { label: 'Answer' }], [[data.question, data.answer]]));
+    return;
+  }
+
   console.log(`\n${C.bold}🤖 AI Answer${C.reset}\n`);
   console.log(`  ${C.dim}Q:${C.reset} ${question}\n`);
-  console.log(`  ${answer}`);
+  console.log(`  ${data.answer}`);
   console.log();
   printFooter();
 }
 
 async function cmdWatch(opts) {
-  const coin = opts.positional[0] || 'bitcoin';
-  const interval = 10000; // 10 seconds
+  const query = (opts.positional.join(' ') || 'bitcoin').toLowerCase();
+  const interval = 60000; // One request a minute stays within the hourly limit
 
-  console.log(`${C.dim}Watching ${coin} — press Ctrl+C to stop${C.reset}\n`);
+  // Accept an id, a symbol or a name
+  const { coins = [] } = await apiFetch('/api/market/search', { q: query });
+  const coin = coins.find(c => [c.id, c.symbol, c.name].some(v => v?.toLowerCase() === query));
+  if (!coin) {
+    const hints = coins.slice(0, 5).map(c => c.id).join(', ');
+    throw new Error(`No coin called "${query}"${hints ? `. Did you mean: ${hints}?` : ''}`);
+  }
 
   const update = async () => {
     try {
-      const data = await apiFetchQuiet('/api/prices', { q: coin, limit: 1 });
-      const prices = data.prices || data.data || data.coins || [];
+      const price = (await apiFetchQuiet('/api/prices', { coins: coin.id }))[coin.id];
+      if (!price) throw new Error('no price in the answer');
 
       clearScreen();
-      console.log(`${C.bold}👁  Watching: ${coin.toUpperCase()}${C.reset}`);
-      console.log(`${C.dim}Updated: ${new Date().toLocaleTimeString()} — Ctrl+C to stop${C.reset}\n`);
-
-      if (prices.length === 0) {
-        console.log(`${C.dim}No price data found for "${coin}".${C.reset}`);
-        return;
-      }
-
-      for (const p of prices) {
-        const change = colorPercent(p.change24h ?? p.price_change_percentage_24h);
-        console.log(`  ${C.bold}${p.name || coin}${C.reset} ${C.dim}(${p.symbol || ''})${C.reset}`);
-        console.log(`  ${C.bold}$${formatNumber(p.price || p.current_price)}${C.reset}  ${change}`);
-        console.log(`  ${C.dim}Market Cap:${C.reset} $${formatNumber(p.marketCap || p.market_cap)}`);
-        console.log(`  ${C.dim}24h Volume:${C.reset} $${formatNumber(p.volume || p.total_volume)}`);
-        if (p.high24h ?? p.high_24h) console.log(`  ${C.dim}24h High:${C.reset} $${formatNumber(p.high24h || p.high_24h)}`);
-        if (p.low24h ?? p.low_24h) console.log(`  ${C.dim}24h Low:${C.reset}  $${formatNumber(p.low24h || p.low_24h)}`);
-      }
-
+      console.log(`${C.bold}👁  ${coin.name}${C.reset} ${C.dim}(${coin.symbol.toUpperCase()})${C.reset}`);
+      console.log(`${C.dim}Updated: ${new Date().toLocaleTimeString()} — every minute, Ctrl+C to stop${C.reset}\n`);
+      console.log(`  ${C.bold}$${formatPrice(price.usd)}${C.reset}  ${colorPercent(price.usd_24h_change)}`);
+      console.log(`  ${C.dim}Market Cap:${C.reset} $${formatNumber(price.usd_market_cap)}`);
+      console.log(`  ${C.dim}24h Volume:${C.reset} $${formatNumber(price.usd_24h_vol)}`);
       console.log(`\n${C.dim}Powered by cryptocurrency.cv${C.reset}`);
-    } catch {
-      // Silently retry on network errors in watch mode
+    } catch (err) {
+      console.error(`${C.dim}Update failed (${err.message}). Trying again in a minute.${C.reset}`);
     }
   };
 
@@ -648,7 +631,7 @@ async function cmdWatch(opts) {
 
   process.on('SIGINT', () => {
     clearInterval(timer);
-    console.log(`\n${C.dim}Stopped watching ${coin}.${C.reset}`);
+    console.log(`\n${C.dim}Stopped watching ${coin.name}.${C.reset}`);
     process.exit(0);
   });
 
@@ -680,10 +663,10 @@ ${C.bold}COMMANDS${C.reset}
   ${C.cyan}market${C.reset}            Show market overview
   ${C.cyan}fear-greed${C.reset}        Show Fear & Greed Index
   ${C.cyan}gas${C.reset}               Show Ethereum gas prices
-  ${C.cyan}trending${C.reset}          Show trending coins
+  ${C.cyan}trending${C.reset}          Show trending topics
   ${C.cyan}sources${C.reset}           List all news sources
   ${C.cyan}ask${C.reset} <question>    Ask AI a crypto question
-  ${C.cyan}watch${C.reset} <coin>      Watch live price updates (10s refresh)
+  ${C.cyan}watch${C.reset} <coin>      Watch live price updates (every minute)
 
 ${C.bold}OPTIONS${C.reset}
   ${C.yellow}--limit, -l${C.reset}       Number of results (default: 10)
@@ -702,7 +685,7 @@ ${C.bold}EXAMPLES${C.reset}
   fcn fear-greed                      Fear & Greed Index
   fcn gas                             Ethereum gas prices
   fcn trending                        What's hot right now
-  fcn sources                         All 130+ news sources
+  fcn sources                         Every news source
   fcn ask "What is DeFi?"             Ask AI about crypto
   fcn watch bitcoin                   Live Bitcoin price ticker
   fcn news --category defi            DeFi-only news

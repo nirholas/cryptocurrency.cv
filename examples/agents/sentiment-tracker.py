@@ -25,19 +25,19 @@ Features:
 - VADER + LLM hybrid sentiment scoring
 - Rolling averages and trend detection
 - Export to CSV/JSON for further analysis
-- Rich terminal UI with live charts
+- Rich terminal UI
 
 Usage:
     python sentiment-tracker.py --coins btc,eth,sol
-    python sentiment-tracker.py --coins btc --interval 300 --alert-threshold 0.3
+    python sentiment-tracker.py --coins btc --interval 600 --alert-threshold 0.3
     python sentiment-tracker.py --all-coins --export csv
-    python sentiment-tracker.py --historical --coin btc --hours 24
+    python sentiment-tracker.py --historical --coins btc --hours 24
 
 Requirements:
-    pip install langchain openai nltk rich plotext pandas
+    pip install requests rich nltk
+    pip install langchain-openai        # or langchain-anthropic, for AI explanations
 
 Author: Free Crypto News
-License: MIT
 """
 
 import argparse
@@ -45,9 +45,9 @@ import asyncio
 import csv
 import json
 import os
-import time
+import sys
 from collections import deque
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 from typing import Optional, List, Dict, Deque
 from dataclasses import dataclass, field
 import statistics
@@ -63,27 +63,11 @@ try:
         nltk.data.find('sentiment/vader_lexicon.zip')
     except LookupError:
         nltk.download('vader_lexicon', quiet=True)
-    NLTK_AVAILABLE = True
     sia = SentimentIntensityAnalyzer()
-except ImportError:
+    NLTK_AVAILABLE = True
+except (ImportError, LookupError):
     NLTK_AVAILABLE = False
     sia = None
-
-# LangChain for AI analysis
-try:
-    from langchain_openai import ChatOpenAI
-    from langchain_anthropic import ChatAnthropic
-    from langchain_core.messages import HumanMessage, SystemMessage
-    LANGCHAIN_AVAILABLE = True
-except ImportError:
-    LANGCHAIN_AVAILABLE = False
-
-# Pandas for data handling
-try:
-    import pandas as pd
-    PANDAS_AVAILABLE = True
-except ImportError:
-    PANDAS_AVAILABLE = False
 
 # Rich for terminal UI
 try:
@@ -100,19 +84,51 @@ except ImportError:
     RICH_AVAILABLE = False
     console = None
 
-# Plotext for terminal charts
-try:
-    import plotext as plt
-    PLOTEXT_AVAILABLE = True
-except ImportError:
-    PLOTEXT_AVAILABLE = False
-
 
 # =============================================================================
 # CONFIGURATION
 # =============================================================================
 
 API_BASE = "https://cryptocurrency.cv"
+
+HEADERS = {"Accept": "application/json"}
+if os.environ.get("CRYPTO_NEWS_API_KEY"):
+    HEADERS["X-API-Key"] = os.environ["CRYPTO_NEWS_API_KEY"]
+
+
+def api_get(path: str, **params) -> dict:
+    """GET an API route. Returns {} on an error.
+
+    Stops the script when the rate limit is reached, because the API blocks
+    an address that keeps calling after a 429.
+    """
+    try:
+        response = requests.get(f"{API_BASE}{path}", params=params, headers=HEADERS, timeout=20)
+        if response.status_code == 429:
+            wait = response.headers.get("Retry-After", "3600")
+            sys.exit(f"Rate limit reached. Try again in {wait} seconds, or set CRYPTO_NEWS_API_KEY.")
+        response.raise_for_status()
+        return response.json()
+    except requests.RequestException as e:
+        print(f"{path}: {e}", file=sys.stderr)
+        return {}
+
+
+def create_llm(provider: str):
+    """Create the chat model, or return None when its key or package is missing."""
+    key = "ANTHROPIC_API_KEY" if provider == "anthropic" else "OPENAI_API_KEY"
+    if not os.environ.get(key):
+        print(f"{key} is not set, so AI text is off.", file=sys.stderr)
+        return None
+    try:
+        if provider == "anthropic":
+            from langchain_anthropic import ChatAnthropic
+            return ChatAnthropic(model="claude-sonnet-5-6", max_tokens=4096)
+        from langchain_openai import ChatOpenAI
+        return ChatOpenAI(model="gpt-6.3-astra")
+    except ImportError:
+        print(f"langchain-{provider} is not installed, so AI text is off.", file=sys.stderr)
+        return None
 
 # Common coin mappings
 COIN_MAPPINGS = {
@@ -167,18 +183,7 @@ class SentimentAnalyzer:
     """Hybrid VADER + LLM sentiment analyzer."""
     
     def __init__(self, use_ai: bool = True, llm_provider: str = "openai"):
-        self.use_ai = use_ai and LANGCHAIN_AVAILABLE
-        self.llm = None
-        
-        if self.use_ai:
-            try:
-                if llm_provider == "anthropic":
-                    self.llm = ChatAnthropic(model="claude-3-5-sonnet-latest", temperature=0)
-                else:
-                    self.llm = ChatOpenAI(model="gpt-4o-mini", temperature=0)
-            except Exception as e:
-                print(f"LLM unavailable: {e}")
-                self.use_ai = False
+        self.llm = create_llm(llm_provider) if use_ai else None
     
     def vader_score(self, text: str) -> float:
         """Get VADER sentiment score."""
@@ -220,21 +225,18 @@ class SentimentAnalyzer:
     
     def get_ai_analysis(self, headlines: List[str], coin: str) -> str:
         """Get AI-powered analysis explanation."""
-        if not self.use_ai or not self.llm:
+        if not self.llm:
             return ""
         
         try:
-            messages = [
-                SystemMessage(content="""You are a crypto sentiment analyst. In 1-2 sentences, 
-                explain the current sentiment based on these headlines. Be specific about 
-                what's driving the sentiment. Focus on key events or themes."""),
-                HumanMessage(content=f"Coin: {coin}\nRecent headlines:\n" + 
-                           "\n".join([f"- {h}" for h in headlines[:10]]))
-            ]
-            
-            response = self.llm.invoke(messages)
-            return response.content.strip()
-        except Exception:
+            response = self.llm.invoke([
+                ("system", "You are a crypto sentiment analyst. In 1-2 sentences, explain the current "
+                           "sentiment based on these headlines. Name the events or themes that drive it."),
+                ("human", f"Coin: {coin}\nRecent headlines:\n" + "\n".join(f"- {h}" for h in headlines[:10]))
+            ])
+            return response.text.strip()
+        except Exception as e:
+            print(f"AI analysis failed: {e}", file=sys.stderr)
             return ""
 
 
@@ -250,31 +252,7 @@ class DataCollector:
         # Expand coin symbol to full name
         search_term = COIN_MAPPINGS.get(coin.lower(), coin)
         
-        try:
-            response = requests.get(
-                f"{API_BASE}/api/search",
-                params={"q": search_term, "limit": limit},
-                timeout=10
-            )
-            if response.status_code == 200:
-                return response.json().get("articles", [])
-        except Exception:
-            pass
-        return []
-    
-    def fetch_market_news(self, limit: int = 50) -> List[Dict]:
-        """Fetch general market news."""
-        try:
-            response = requests.get(
-                f"{API_BASE}/api/news",
-                params={"limit": limit},
-                timeout=10
-            )
-            if response.status_code == 200:
-                return response.json().get("articles", [])
-        except Exception:
-            pass
-        return []
+        return api_get("/api/search", q=search_term, limit=limit).get("articles", [])
 
 
 # =============================================================================
@@ -328,6 +306,21 @@ class SentimentTracker:
         self.history[coin].append(sentiment)
         
         return sentiment
+    
+    def analyze_past(self, coin: str, hours: int, periods: int = 4) -> List[tuple]:
+        """Score a coin's headlines from the last hours, oldest period first."""
+        now = datetime.now(timezone.utc)
+        length = timedelta(hours=hours) / periods
+        headlines: List[List[str]] = [[] for _ in range(periods)]
+        for article in self.collector.fetch_coin_news(coin, limit=100):
+            age = now - datetime.fromisoformat(article["pubDate"].replace("Z", "+00:00"))
+            slot = periods - 1 - int(max(age, timedelta(0)) / length)
+            if slot >= 0:
+                headlines[slot].append(article["title"])
+        return [
+            (now - length * (periods - i), now - length * (periods - 1 - i), len(titles), *self.analyzer.analyze_headlines(titles))
+            for i, titles in enumerate(headlines)
+        ]
     
     def measure_all(self) -> List[SentimentScore]:
         """Measure sentiment for all tracked coins."""
@@ -388,7 +381,7 @@ class SentimentTracker:
         if not filepath:
             filepath = f"sentiment_history_{datetime.now().strftime('%Y%m%d_%H%M%S')}.{format}"
         
-        if format == "csv" and PANDAS_AVAILABLE:
+        if format == "csv":
             rows = []
             for coin, history in self.history.items():
                 for s in history:
@@ -400,8 +393,10 @@ class SentimentTracker:
                         "article_count": s.article_count
                     })
             
-            df = pd.DataFrame(rows)
-            df.to_csv(filepath, index=False)
+            with open(filepath, 'w', newline='') as f:
+                writer = csv.DictWriter(f, fieldnames=["timestamp", "coin", "score", "label", "article_count"])
+                writer.writeheader()
+                writer.writerows(rows)
         else:
             data = {
                 coin: [
@@ -478,31 +473,7 @@ class Dashboard:
         
         return table
     
-    def create_chart(self, coin: str) -> str:
-        """Create ASCII chart for a coin."""
-        if not PLOTEXT_AVAILABLE:
-            return "plotext not installed"
-        
-        history = list(self.tracker.history.get(coin, []))
-        if len(history) < 2:
-            return "Not enough data for chart"
-        
-        plt.clear_data()
-        plt.clear_figure()
-        
-        times = list(range(len(history)))
-        scores = [s.score for s in history]
-        
-        plt.plot(times, scores, marker="braille")
-        plt.title(f"{coin.upper()} Sentiment History")
-        plt.xlabel("Time →")
-        plt.ylabel("Score")
-        plt.ylim(-1, 1)
-        plt.plotsize(60, 15)
-        
-        return plt.build()
-    
-    async def run_live(self, interval: int = 60):
+    async def run_live(self, interval: int = 900):
         """Run live dashboard."""
         if not RICH_AVAILABLE:
             print("Rich not installed. Running in simple mode.")
@@ -560,7 +531,7 @@ class Dashboard:
         
         console.print("\n👋 Sentiment tracker stopped.")
     
-    async def run_simple(self, interval: int = 60):
+    async def run_simple(self, interval: int = 900):
         """Run in simple text mode."""
         while self.running:
             try:
@@ -602,8 +573,9 @@ def main():
                         help="Comma-separated coin symbols to track")
     parser.add_argument("--all-coins", action="store_true",
                         help="Track all major coins")
-    parser.add_argument("--interval", type=int, default=60,
-                        help="Update interval in seconds")
+    parser.add_argument("--interval", type=int, default=900,
+                        help="Update interval in seconds. Each update makes one request per coin, "
+                             "and without an API key you get 20 an hour")
     parser.add_argument("--alert-threshold", type=float, default=0.3,
                         help="Sentiment change threshold for alerts")
     parser.add_argument("--no-ai", action="store_true",
@@ -616,7 +588,7 @@ def main():
     parser.add_argument("--historical", action="store_true",
                         help="Show historical analysis only")
     parser.add_argument("--hours", type=int, default=24,
-                        help="Hours of history to analyze (with --historical)")
+                        help="Hours to look back to analyze (with --historical)")
     
     args = parser.parse_args()
     
@@ -652,13 +624,11 @@ def main():
                 border_style="cyan"
             ))
         
-        # Take multiple measurements
-        print(f"\nCollecting data (this may take a moment)...")
-        tracker.measure_all()
-        
         for coin in coins:
-            trend = tracker.get_trend(coin)
-            print(f"\n{coin.upper()}: {trend.current_label} ({trend.current_score:+.2f})")
+            print(f"\n{coin.upper()}")
+            for start, end, count, score, label in tracker.analyze_past(coin, args.hours):
+                span = f"{start.astimezone():%b %d %H:%M} - {end.astimezone():%b %d %H:%M}"
+                print(f"  {span}  {label} ({score:+.2f}), {count} articles" if count else f"  {span}  no articles")
         
         return
     
