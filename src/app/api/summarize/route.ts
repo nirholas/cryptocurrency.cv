@@ -8,15 +8,29 @@
  * For licensing inquiries: nirholas@users.noreply.github.com
  */
 
-import { type NextRequest } from 'next/server';
-import { getLatestNews } from '@/lib/crypto-news';
-import { promptAIJsonCached, isAIConfigured, AIAuthError } from '@/lib/ai-provider';
-import { jsonResponse, errorResponse, withTiming } from '@/lib/api-utils';
+import { after, type NextRequest } from 'next/server';
+import { getLatestNews, isSyntheticArticle, type NewsArticle } from '@/lib/crypto-news';
+import {
+  answerWithin,
+  articleText,
+  assetsIn,
+  clip,
+  firstSentence,
+  headlineTone,
+  newsWithinBudget,
+  promptAIJson,
+  ROUTE_BUDGET_MS,
+  summarySentences,
+  toneLabel,
+} from '@/lib/ai-provider';
+import { jsonResponse, withTiming } from '@/lib/api-utils';
 import { ApiError } from '@/lib/api-error';
 import { createRequestLogger } from '@/lib/logger';
 import { intParam } from '@/lib/query-params';
 
-export const runtime = 'edge';
+// Node.js, not edge: each edge route bundles its own copy of the caches and of
+// the provider cooldowns, so none of them would learn from the others.
+export const runtime = 'nodejs';
 export const revalidate = 60; // 1 minute cache
 
 interface ArticleSummary {
@@ -43,6 +57,25 @@ For each article, provide:
 
 Respond with a JSON object: { "summaries": [...] }`;
 
+/** Longest article summary sent to the AI, in characters. */
+const SNIPPET_CHARS = 280;
+
+/** The article's own summary in place of an AI one, for when no provider answers. */
+function extractSummary(article: NewsArticle): ArticleSummary {
+  const text = articleText(article);
+  return {
+    title: article.title,
+    link: article.link,
+    source: article.source,
+    summary: firstSentence(article) ?? article.title,
+    keyPoints: summarySentences(article)
+      .slice(0, 3)
+      .map((sentence) => clip(sentence, 200)),
+    sentiment: toneLabel(headlineTone(text)),
+    tickers: assetsIn(text),
+  };
+}
+
 export async function GET(request: NextRequest) {
   const startTime = Date.now();
   const searchParams = request.nextUrl.searchParams;
@@ -50,27 +83,26 @@ export async function GET(request: NextRequest) {
   const source = searchParams.get('source') || undefined;
   const style = searchParams.get('style') || 'brief'; // brief, detailed, bullet
 
-  if (!isAIConfigured()) {
-    return errorResponse(
-      'AI features not configured',
-      'Set GROQ_API_KEY, OPENAI_API_KEY, or ANTHROPIC_API_KEY environment variable.',
-      503
-    );
-  }
-
   try {
-    const data = await getLatestNews(limit, source);
-    
-    if (data.articles.length === 0) {
+    // A named source is a single feed, so there is no smaller one to fall back to.
+    const data = source
+      ? await getLatestNews(limit, source)
+      : await newsWithinBudget(
+          () => getLatestNews(limit),
+          () => getLatestNews(limit, undefined, { homepageOnly: true }),
+        );
+    const articles = source ? data.articles : data.articles.filter((a) => !isSyntheticArticle(a));
+
+    if (articles.length === 0) {
       return jsonResponse({ summaries: [], message: 'No articles to summarize' });
     }
 
     // Prepare articles for summarization
-    const articlesToSummarize = data.articles.map(a => ({
+    const articlesToSummarize = articles.map(a => ({
       title: a.title,
       link: a.link,
       source: a.source,
-      description: a.description || '',
+      description: clip(a.description || '', SNIPPET_CHARS),
     }));
 
     const styleInstructions = {
@@ -83,43 +115,37 @@ export async function GET(request: NextRequest) {
 
 Summarize these ${articlesToSummarize.length} crypto news articles:
 
-${JSON.stringify(articlesToSummarize, null, 2)}`;
+${JSON.stringify(articlesToSummarize)}`;
 
-    const result = await promptAIJsonCached<SummaryResponse>(
-      'summarize',
-      SYSTEM_PROMPT,
-      userPrompt,
-      { maxTokens: 3000 }
+    // Cached with its articles, so a summary is never paired with a newer article.
+    const outcome = await answerWithin(
+      `summarize:${JSON.stringify([limit, source ?? '', style])}`,
+      startTime + ROUTE_BUDGET_MS,
+      async () => {
+        const result = await promptAIJson<SummaryResponse>(SYSTEM_PROMPT, userPrompt, { maxTokens: 2500 });
+        if (!Array.isArray(result?.summaries)) throw new Error('AI summary response has no summaries array');
+        return result.summaries.map((summary, index) => ({ ...articles[index], ...summary }));
+      },
+      (work) => after(() => work),
     );
-
-    // Merge with original article data
-    const summaries = result.summaries.map((summary, index) => ({
-      ...data.articles[index],
-      ...summary,
-    }));
+    const summaries = outcome.value ?? articles.map((article) => ({ ...article, ...extractSummary(article) }));
 
     const responseData = withTiming({
       summaries,
       count: summaries.length,
       style,
+      ...(outcome.reason && { _fallback: 'heuristic', degradedReason: outcome.reason }),
       generatedAt: new Date().toISOString(),
     }, startTime);
 
     return jsonResponse(responseData, {
-      cacheControl: 'ai',
+      cacheControl: outcome.value ? 'ai' : 'public, s-maxage=60, stale-while-revalidate=120',
       etag: true,
       request,
     });
   } catch (error) {
     const logger = createRequestLogger(request);
     logger.error('Summarization error', { error });
-    if (error instanceof AIAuthError || (error as Error).name === 'AIAuthError') {
-      return errorResponse(
-        'AI service temporarily unavailable',
-        'AI service temporarily unavailable: every AI provider is out of quota or unreachable. Please try again later.',
-        503
-      );
-    }
     return ApiError.internal('Failed to summarize articles', error);
   }
 }

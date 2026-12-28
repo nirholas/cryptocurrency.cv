@@ -47,6 +47,12 @@
  * ```
  */
 
+import type { NewsArticle } from "../crypto-news";
+import type { NewsDocument } from "./types";
+import { extractCurrenciesStatic } from "./currency-extractor";
+import { generateEmbeddings, getEmbeddingConfig } from "./embedding-service";
+import { vectorStore as fileVectorStore } from "./vector-store";
+
 // ═══════════════════════════════════════════════════════════════
 // TYPES
 // ═══════════════════════════════════════════════════════════════
@@ -452,3 +458,71 @@ export type {
   DuplicateCluster,
   DeduplicationResult,
 } from "./deduplication";
+
+// ═══════════════════════════════════════════════════════════════
+// COLD-START HYDRATION
+// ═══════════════════════════════════════════════════════════════
+
+const HYDRATE_ARTICLES = 50;
+
+/** After a successful seed, leave an emptied store alone for this long. */
+const HYDRATE_LOCK_MS = 5 * 60_000;
+
+let hydration: Promise<number> | null = null;
+let hydratedAt = 0;
+
+async function seedFromLiveNews(): Promise<number> {
+  // Imported here so that using the RAG library does not load the news catalog.
+  const { getLatestNews, isSyntheticArticle } = await import("../crypto-news");
+  const { newsWithinBudget, articleText } = await import("../ai-provider");
+  const news = await newsWithinBudget(
+    () => getLatestNews(HYDRATE_ARTICLES),
+    () => getLatestNews(HYDRATE_ARTICLES, undefined, { homepageOnly: true }),
+  );
+  const articles = news.articles.filter((a) => !isSyntheticArticle(a));
+  const contents = articles.map((a) => articleText(a));
+  // The same embedding settings scripts/rag/ingest-news.ts uses for the archive.
+  const embeddings = await generateEmbeddings(contents, getEmbeddingConfig());
+
+  await fileVectorStore.addBatch(
+    articles.map((article: NewsArticle, i): NewsDocument => ({
+      id: `live:${article.link}`,
+      content: contents[i],
+      embedding: embeddings[i],
+      metadata: {
+        title: article.title,
+        description: article.description,
+        pubDate: article.pubDate,
+        url: article.link,
+        source: article.source,
+        sourceKey: article.sourceKey,
+        category: article.category,
+        currencies: extractCurrenciesStatic(contents[i]),
+        voteScore: 0,
+      },
+    })),
+  );
+  return articles.length;
+}
+
+/**
+ * Fill an empty vector store with the latest news. A server that starts
+ * without an ingested archive would otherwise answer every question from
+ * nothing. Kept in memory only: an ingest run writes the store's file.
+ *
+ * Concurrent callers share one run. Resolves to the number of documents added,
+ * 0 when the store already has some or was seeded in the last five minutes.
+ */
+export async function hydrateVectorStoreIfEmpty(): Promise<number> {
+  if (hydration) return hydration;
+  if (Date.now() - hydratedAt < HYDRATE_LOCK_MS || !(await fileVectorStore.isEmpty())) return 0;
+  hydration ??= seedFromLiveNews()
+    .then((added) => {
+      if (added > 0) hydratedAt = Date.now();
+      return added;
+    })
+    .finally(() => {
+      hydration = null;
+    });
+  return hydration;
+}

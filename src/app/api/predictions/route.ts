@@ -22,17 +22,21 @@ import {
   createPrediction,
   getUserPredictions,
   getAssetPredictions,
+  getMarketPredictions,
   resolvePrediction,
   cancelPrediction,
   getLeaderboard,
   getPredictionAnalytics,
   resolveExpiredPredictions,
+  type MarketPrediction,
+  type Prediction,
   type PredictionInput,
   type PredictionType,
   type PredictionTimeframe,
   type PredictionStatus,
 } from '@/lib/predictions';
 import { checkRateLimitFromRequest, getRateLimitErrorResponse } from '@/lib/ratelimit';
+import { toTicker } from '@/lib/ai-provider';
 import { intParam } from '@/lib/query-params';
 import { readJsonBody } from '@/lib/json-body';
 
@@ -138,11 +142,26 @@ function validatePredictionInput(body: unknown): { valid: true; data: Prediction
 // GET: List predictions
 // =============================================================================
 
+const TIMEFRAME_DAYS: Record<string, number> = { '24h': 1, '7d': 7, '30d': 30, '90d': 90 };
+
+/** True when a registered prediction passes the `query` and `timeframe` filters. */
+function matchesFilters(prediction: Prediction, query: string | undefined, withinDays: number | undefined): boolean {
+  const text = [prediction.asset, prediction.assetName, prediction.reasoning, ...(prediction.tags ?? [])].join(' ').toLowerCase();
+  const daysLeft = (Date.parse(prediction.targetDate) - Date.now()) / 86_400_000;
+  return (
+    (!query || query.toLowerCase().split(/\s+/).every((word) => text.includes(word))) &&
+    (withinDays === undefined || daysLeft <= withinDays)
+  );
+}
+
 /**
  * @openapi
  * /api/predictions:
  *   get:
  *     summary: List predictions with filtering
+ *     description: >
+ *       Lists the predictions registered here. When none match, lists open crypto
+ *       markets from Polymarket instead (meta.source is "polymarket").
  *     parameters:
  *       - name: userId
  *         in: query
@@ -150,8 +169,20 @@ function validatePredictionInput(body: unknown): { valid: true; data: Prediction
  *           type: string
  *       - name: asset
  *         in: query
+ *         description: Coin symbol or name. `coin` is accepted as an alias.
  *         schema:
  *           type: string
+ *       - name: query
+ *         in: query
+ *         description: Words the prediction must contain. `q` is accepted as an alias.
+ *         schema:
+ *           type: string
+ *       - name: timeframe
+ *         in: query
+ *         description: Only predictions that resolve within this time.
+ *         schema:
+ *           type: string
+ *           enum: [24h, 7d, 30d, 90d]
  *       - name: status
  *         in: query
  *         schema:
@@ -172,7 +203,9 @@ export async function GET(request: NextRequest) {
   try {
     const { searchParams } = new URL(request.url);
     const userId = searchParams.get('userId');
-    const asset = searchParams.get('asset');
+    const asset = (searchParams.get('asset') ?? searchParams.get('coin'))?.trim() || null;
+    const query = (searchParams.get('query') ?? searchParams.get('q'))?.trim() || undefined;
+    const withinDays = TIMEFRAME_DAYS[searchParams.get('timeframe') ?? ''];
     const status = searchParams.get('status') as PredictionStatus | null;
     const view = searchParams.get('view') || 'list';
     const limit = intParam(searchParams, 'limit', { fallback: 50, min: 1, max: 100 });
@@ -212,24 +245,33 @@ export async function GET(request: NextRequest) {
 
       case 'list':
       default: {
-        let predictions;
-        
+        const options = { status: status || undefined };
+        let registered: Prediction[];
         if (userId) {
-          predictions = await getUserPredictions(userId, { 
-            status: status || undefined, 
-            limit 
-          });
-        } else if (asset) {
-          predictions = await getAssetPredictions(asset, { 
-            status: status || undefined, 
-            limit 
-          });
+          registered = await getUserPredictions(userId, options);
         } else {
-          // Return public predictions
-          predictions = await getAssetPredictions('', { 
-            status: status || undefined, 
-            limit 
-          });
+          registered = await getAssetPredictions(asset ?? '', options);
+          // Predictions are stored under whatever the user typed, usually the symbol.
+          if (registered.length === 0 && asset && toTicker(asset) !== asset.toUpperCase()) {
+            registered = await getAssetPredictions(toTicker(asset), options);
+          }
+        }
+
+        let predictions: Array<Prediction | MarketPrediction> = registered
+          .filter((p) => matchesFilters(p, query, withinDays))
+          .slice(0, limit);
+        let source = 'registry';
+        let marketsUnavailable = false;
+
+        // Markets are open predictions, and nobody's in particular.
+        if (predictions.length === 0 && !userId && (!status || status === 'pending')) {
+          try {
+            predictions = await getMarketPredictions({ asset: asset ?? undefined, query, withinDays, limit });
+            source = 'polymarket';
+          } catch (error) {
+            console.warn('[predictions] Polymarket unavailable:', String(error));
+            marketsUnavailable = true;
+          }
         }
 
         return NextResponse.json({
@@ -237,11 +279,15 @@ export async function GET(request: NextRequest) {
           data: predictions,
           meta: {
             view: 'list',
+            source,
+            ...(marketsUnavailable && { marketsUnavailable }),
             count: predictions.length,
             limit,
             filters: {
               userId: userId || undefined,
               asset: asset || undefined,
+              query,
+              timeframe: withinDays === undefined ? undefined : searchParams.get('timeframe'),
               status: status || undefined,
             },
           },

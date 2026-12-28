@@ -15,7 +15,7 @@
  */
 
 import { parseGroqJson, simpleHash, CACHE_TTL as AI_CACHE_TTL } from './groq';
-import { aiCache, generateCacheKey, withCache } from './cache';
+import { aiCache, generateCacheKey, staleCache, withCache } from './cache';
 // Shared defaults. Read the env var here rather than trusting the module-level
 // constant alone: a constant is resolved once at import, so a process that sets
 // (or a test that overrides) MODEL after this module loads would otherwise be
@@ -126,7 +126,7 @@ export function classifyGeminiError(err: unknown): unknown {
   if (/\[429 |quota|rate limit|resource_exhausted/i.test(message)) {
     return new AIRateLimitError('gemini', 429, `Gemini rate-limited: ${message}`);
   }
-  if (/\[(408|413|422|5\d\d) |too large|payload size|deadline|unavailable|internal error/i.test(message)) {
+  if (/\[(408|413|422|5\d\d) |too large|payload size|deadline|unavailable|internal error|abort|timed? ?out/i.test(message)) {
     return new AIProviderUnavailableError('gemini', 503, `Gemini cannot serve this request: ${message}`);
   }
   return err;
@@ -176,6 +176,11 @@ export interface AICompleteOptions {
    * already tried Groq directly and is falling back to everything else.
    */
   excludeProviders?: AIProvider[];
+  /**
+   * Also try rungs that are cooling down after a quota refusal or an outage,
+   * last. For callers that wait between attempts on purpose (aiCompleteWithRetry).
+   */
+  retryCoolingRungs?: boolean;
 }
 
 // =============================================================================
@@ -219,9 +224,6 @@ const NVIDIA_ULTRA_MODEL = 'nvidia/nemotron-3-ultra-550b-a55b';
 const NVIDIA_LIGHTNING_MODEL = 'nvidia/nemotron-3.5-lightning-30b-a3b';
 /** Nemotron 3 reasons by default; with thinking off the answer lands in `content`. */
 const NVIDIA_NO_THINK = Object.freeze({ chat_template_kwargs: { enable_thinking: false } });
-/** NIM's free tier can queue under load; give it longer than the default. */
-const NVIDIA_TIMEOUT_MS = 30_000;
-
 const SAMBANOVA_MODEL = 'Meta-Llama-3.3-70B-Instruct';
 const MISTRAL_MODEL = 'mistral-small-latest';
 const ZAI_MODEL = 'glm-4.7-flash';
@@ -246,8 +248,13 @@ const LLM7_URL = 'https://api.llm7.io/v1';
 const LLM7_MODEL = 'gemma4:31b';
 const SILICONFLOW_MODEL = 'Qwen/Qwen3-8B';
 
-/** Default per-request timeout for a rung that sets none. */
-const DEFAULT_TIMEOUT_MS = 25_000;
+/**
+ * Longest a single text request may take. One stalled rung used to hold a
+ * request for 25 to 30 s; the next rung usually answers in under two.
+ * AI_PROVIDER_TIMEOUT_MS overrides it for deployments with slower models.
+ * The vision chain sets its own, longer limit.
+ */
+export const AI_REQUEST_TIMEOUT_MS = Number(process.env.AI_PROVIDER_TIMEOUT_MS) || 6_000;
 
 /**
  * Values of one or more env vars, each a single value or a comma-separated
@@ -339,7 +346,7 @@ export function buildProviderChain(_preferGroq = false): AIConfig[] {
   }
   // 5. NVIDIA NIM developer tier: the largest free model in the chain.
   for (const apiKey of nvidiaKeys) {
-    chain.push({ provider: 'nvidia', model: NVIDIA_ULTRA_MODEL, apiKey, baseUrl: NVIDIA_URL, extraBody: NVIDIA_NO_THINK, timeoutMs: NVIDIA_TIMEOUT_MS });
+    chain.push({ provider: 'nvidia', model: NVIDIA_ULTRA_MODEL, apiKey, baseUrl: NVIDIA_URL, extraBody: NVIDIA_NO_THINK });
   }
   // 6-8. Keyed 70B-class and Flash free tiers.
   for (const apiKey of envList('SAMBANOVA_API_KEY')) {
@@ -381,7 +388,7 @@ export function buildProviderChain(_preferGroq = false): AIConfig[] {
     chain.push({ provider: 'siliconflow', model: SILICONFLOW_MODEL, apiKey, baseUrl: 'https://api.siliconflow.com/v1', extraBody: { enable_thinking: false } });
   }
   for (const apiKey of nvidiaKeys) {
-    chain.push({ provider: 'nvidia', model: NVIDIA_LIGHTNING_MODEL, apiKey, baseUrl: NVIDIA_URL, extraBody: NVIDIA_NO_THINK, timeoutMs: NVIDIA_TIMEOUT_MS });
+    chain.push({ provider: 'nvidia', model: NVIDIA_LIGHTNING_MODEL, apiKey, baseUrl: NVIDIA_URL, extraBody: NVIDIA_NO_THINK });
   }
   for (const apiKey of groqKeys) {
     chain.push({ provider: 'groq', model: GROQ_INSTANT_MODEL, apiKey, baseUrl: 'https://api.groq.com/openai/v1', extraBody: GROQ_REASONING_LOW });
@@ -431,8 +438,9 @@ const NO_PROVIDER_MESSAGE =
 // REQUEST PLUMBING (OpenAI-compatible providers)
 // =============================================================================
 
-/** The chat completions endpoint of an OpenAI-compatible config. */
+/** The endpoint a config's completions are posted to. */
 function chatCompletionsUrl(config: AIConfig): string {
+  if (config.provider === 'anthropic') return 'https://api.anthropic.com/v1/messages';
   const base = config.baseUrl || 'https://api.openai.com/v1';
   // Pollinations serves the OpenAI-compatible route at its base URL itself.
   return config.provider === 'pollinations' ? base : `${base}/chat/completions`;
@@ -491,7 +499,7 @@ async function postWithTimeout(
   callerSignal: AbortSignal | undefined,
   untilHeaders = false,
 ): Promise<Response> {
-  const timeoutMs = config.timeoutMs ?? DEFAULT_TIMEOUT_MS;
+  const timeoutMs = config.timeoutMs ?? AI_REQUEST_TIMEOUT_MS;
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
   const signal = callerSignal ? AbortSignal.any([callerSignal, controller.signal]) : controller.signal;
@@ -504,6 +512,20 @@ async function postWithTimeout(
   } finally {
     if (untilHeaders) clearTimeout(timer);
     else timer.unref?.();
+  }
+}
+
+/**
+ * Parse an OK response. The timeout still runs while the body downloads, and a
+ * gateway can answer 200 with an HTML error page; both used to surface as
+ * untyped errors that ended the chain instead of moving it on.
+ */
+async function readAnswer(config: AIConfig, response: Response, callerSignal: AbortSignal | undefined) {
+  try {
+    return await response.json();
+  } catch (err) {
+    if (callerSignal?.aborted) throw err;
+    throw new AIProviderUnavailableError(config.provider, 504, `${config.provider} (${config.model}) sent no complete answer: ${(err as Error).message}`);
   }
 }
 
@@ -541,83 +563,106 @@ function isOpenAICompatible(config: AIConfig): boolean {
 const AUTH_COOLDOWN_MS = 10 * 60_000;
 
 /**
- * A rung that answered 429/402 goes to the back of the chain for a minute. It
- * is still tried, last, so a request is never refused while some rung might
- * answer, and aiCompleteWithRetry's back-off still works when every rung is
- * throttled; but the requests in between don't each pay its round trip first.
+ * A rung that answered 429/402 is out of quota and is skipped for five
+ * minutes. Asking it again on every request cost a round trip per rung, about
+ * 6 s per call once most of the free tiers were spent.
  */
-const RATE_LIMIT_BACKOFF_MS = 60_000;
+const QUOTA_COOLDOWN_MS = 5 * 60_000;
 
-const cooldownUntil = new Map<string, number>();
-const rateLimitedUntil = new Map<string, number>();
+/**
+ * A rung that timed out, answered 5xx or no longer serves its model is skipped
+ * for a minute. With the other rungs out of quota, one stalled provider at the
+ * end of the chain otherwise costs every request its full timeout.
+ */
+const OUTAGE_COOLDOWN_MS = 60_000;
+
+const authCooldownUntil = new Map<string, number>();
+const quotaCooldownUntil = new Map<string, number>();
+const outageCooldownUntil = new Map<string, number>();
+
+/** The part of a config that identifies a rung. */
+type Rung = Pick<AIConfig, 'provider' | 'model' | 'apiKey'>;
+
+type CooldownReason = 'auth' | 'quota' | 'outage';
 
 /** Auth state belongs to a key: one revoked key fails on every model. */
-function credentialKey(config: AIConfig): string {
-  return `${config.provider}:${config.apiKey.slice(-6)}`;
+function credentialKey(rung: Rung): string {
+  return `${rung.provider}:${rung.apiKey.slice(-6)}`;
 }
 
 /** Quota belongs to a key and model: Groq and OpenRouter meter each model separately. */
-function quotaKey(config: AIConfig): string {
-  return `${config.provider}:${config.model}:${config.apiKey.slice(-6)}`;
+function quotaKey(rung: Rung): string {
+  return `${rung.provider}:${rung.model}:${rung.apiKey.slice(-6)}`;
 }
 
-function isCoolingDown(config: AIConfig): boolean {
-  const until = cooldownUntil.get(credentialKey(config));
-  if (!until) return false;
-  if (Date.now() < until) return true;
-  cooldownUntil.delete(credentialKey(config));
+function isActive(until: Map<string, number>, key: string): boolean {
+  const end = until.get(key);
+  if (end === undefined) return false;
+  if (Date.now() < end) return true;
+  until.delete(key);
   return false;
 }
 
-function coolDownAfterAuthFailure(config: AIConfig): void {
-  cooldownUntil.set(credentialKey(config), Date.now() + AUTH_COOLDOWN_MS);
+/**
+ * Why a rung is being skipped right now, or null when it may be tried. Shared
+ * with groq.ts, so a refusal seen by either client spares both.
+ */
+export function rungCooldown(rung: Rung): CooldownReason | null {
+  if (isActive(authCooldownUntil, credentialKey(rung))) return 'auth';
+  if (isActive(quotaCooldownUntil, quotaKey(rung))) return 'quota';
+  if (isActive(outageCooldownUntil, quotaKey(rung))) return 'outage';
+  return null;
 }
 
-function isRateLimited(config: AIConfig): boolean {
-  const until = rateLimitedUntil.get(quotaKey(config));
-  if (!until) return false;
-  if (Date.now() < until) return true;
-  rateLimitedUntil.delete(quotaKey(config));
-  return false;
-}
-
-function backOffAfterRateLimit(config: AIConfig): void {
-  rateLimitedUntil.set(quotaKey(config), Date.now() + RATE_LIMIT_BACKOFF_MS);
+/** Start the cooldown for a rung that refused or did not answer. */
+export function coolDownRung(rung: Rung, reason: CooldownReason): void {
+  if (reason === 'auth') authCooldownUntil.set(credentialKey(rung), Date.now() + AUTH_COOLDOWN_MS);
+  else if (reason === 'quota') quotaCooldownUntil.set(quotaKey(rung), Date.now() + QUOTA_COOLDOWN_MS);
+  else outageCooldownUntil.set(quotaKey(rung), Date.now() + OUTAGE_COOLDOWN_MS);
 }
 
 /** Test hook: forget every cooldown and back-off. */
 export function resetAIProviderCooldowns(): void {
-  cooldownUntil.clear();
-  rateLimitedUntil.clear();
+  authCooldownUntil.clear();
+  quotaCooldownUntil.clear();
+  outageCooldownUntil.clear();
 }
 
 /**
- * The chain for one call: excluded providers removed, rungs that refused on
- * auth within the cooldown removed, recently rate-limited rungs moved last.
+ * The chain for one call, without excluded providers and cooling rungs. With
+ * `retryCoolingRungs`, rungs cooling after a quota refusal or outage come last.
  */
 function chainForCall(
   preferGroq: boolean,
-  exclude: AIProvider[] = [],
+  options: Pick<AICompleteOptions, 'excludeProviders' | 'retryCoolingRungs'> = {},
   chain: AIConfig[] = getAllAIConfigs(preferGroq),
 ): { configs: AIConfig[]; skipped: Error[] } {
   const skipped: Error[] = [];
   const ready: AIConfig[] = [];
-  const throttled: AIConfig[] = [];
+  const last: AIConfig[] = [];
   for (const config of chain) {
-    if (exclude.includes(config.provider)) continue;
-    if (isCoolingDown(config)) {
+    if (options.excludeProviders?.includes(config.provider)) continue;
+    const cooldown = rungCooldown(config);
+    if (cooldown === 'auth') {
       skipped.push(new Error(`${config.provider} skipped: refused by billing or auth within the last 10 minutes`));
-      continue;
+    } else if (cooldown && !options.retryCoolingRungs) {
+      const why = cooldown === 'quota' ? 'out of quota within the last 5 minutes' : 'no answer within the last minute';
+      skipped.push(new Error(`${config.provider} (${config.model}) skipped: ${why}`));
+    } else {
+      (cooldown ? last : ready).push(config);
     }
-    (isRateLimited(config) ? throttled : ready).push(config);
   }
-  return { configs: [...ready, ...throttled], skipped };
+  return { configs: [...ready, ...last], skipped };
 }
 
 /** Record what a refusal says about a rung, for the next calls. */
 function noteRefusal(config: AIConfig, err: Error): void {
-  if (err instanceof AIAuthError || err.name === 'GroqAuthError') coolDownAfterAuthFailure(config);
-  else if (err instanceof AIRateLimitError || err.name === 'GroqRateLimitError') backOffAfterRateLimit(config);
+  if (err instanceof AIAuthError || err.name === 'GroqAuthError') coolDownRung(config, 'auth');
+  else if (err instanceof AIRateLimitError || err.name === 'GroqRateLimitError') coolDownRung(config, 'quota');
+  // 413 and 422 are about this request's size or shape, not the rung's health.
+  else if (err instanceof AIProviderUnavailableError && err.statusCode !== 413 && err.statusCode !== 422) {
+    coolDownRung(config, 'outage');
+  }
 }
 
 /** True for the refusals that move the chain on to the next rung. */
@@ -684,7 +729,7 @@ export async function aiComplete(
   options: AICompleteOptions = {},
   preferGroq = false
 ): Promise<string> {
-  const { configs, skipped } = chainForCall(preferGroq, options.excludeProviders);
+  const { configs, skipped } = chainForCall(preferGroq, options);
   if (configs.length === 0 && skipped.length === 0) throw new Error(NO_PROVIDER_MESSAGE);
 
   const skipErrors: Error[] = [...skipped];
@@ -748,7 +793,7 @@ export async function aiVisionComplete(
   options: AICompleteOptions = {},
 ): Promise<string> {
   const { maxTokens = 4000, temperature = 0.2, title = 'Crypto News AI' } = options;
-  const { configs, skipped } = chainForCall(false, options.excludeProviders, buildVisionChain());
+  const { configs, skipped } = chainForCall(false, options, buildVisionChain());
   const content: ChatContentPart[] = [
     { type: 'image_url', image_url: { url: `data:${image.mimeType};base64,${image.base64}` } },
     { type: 'text', text: prompt },
@@ -780,21 +825,23 @@ async function aiCompleteWithConfig(
   const { maxTokens = 1000, temperature = 0.3, jsonMode = false, title = 'Crypto News AI' } = options;
 
   if (config.provider === 'anthropic') {
-    const response = await fetch('https://api.anthropic.com/v1/messages', {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        'x-api-key': config.apiKey,
-        'anthropic-version': '2023-06-01',
+    const response = await postWithTimeout(
+      config,
+      {
+        headers: {
+          'Content-Type': 'application/json',
+          'x-api-key': config.apiKey,
+          'anthropic-version': '2023-06-01',
+        },
+        body: JSON.stringify({
+          model: config.model,
+          max_tokens: maxTokens,
+          system: systemPrompt,
+          messages: [{ role: 'user', content: userPrompt }],
+        }),
       },
-      body: JSON.stringify({
-        model: config.model,
-        max_tokens: maxTokens,
-        system: systemPrompt,
-        messages: [{ role: 'user', content: userPrompt }],
-      }),
-      signal: options.signal,
-    });
+      options.signal,
+    );
 
     if (!response.ok) {
       if (response.status === 401) {
@@ -813,7 +860,7 @@ async function aiCompleteWithConfig(
       throw new Error(`Anthropic API error: ${response.status}`);
     }
 
-    const data = await response.json();
+    const data = await readAnswer(config, response, options.signal);
     return data.content[0].text;
   }
 
@@ -829,7 +876,7 @@ async function aiCompleteWithConfig(
         ...(jsonMode && { responseMimeType: 'application/json' }),
       },
       systemInstruction: systemPrompt,
-    });
+    }, { timeout: config.timeoutMs ?? AI_REQUEST_TIMEOUT_MS });
     try {
       const result = await model.generateContent(userPrompt);
       return result.response.text();
@@ -863,7 +910,7 @@ async function openAICompatComplete(
     throw responseError(config, response.status, await response.text().catch(() => ''));
   }
 
-  const data = await response.json();
+  const data = await readAnswer(config, response, options.signal);
   const content: unknown = data?.choices?.[0]?.message?.content;
   if (typeof content !== 'string' || content.trim() === '') {
     // Reasoning models can spend the whole budget thinking and answer nothing;
@@ -907,6 +954,7 @@ async function openCompletionStream(
       );
     } catch (err) {
       if (!isSkippable(err)) throw err;
+      noteRefusal(config, err);
       continue;
     }
     if (response.ok && response.body) return response;
@@ -1036,7 +1084,7 @@ export async function aiCompleteWithRetry(
   let lastError: Error | undefined;
   for (let attempt = 0; attempt < maxRetries; attempt++) {
     try {
-      return await aiComplete(systemPrompt, userPrompt, options, preferGroq);
+      return await aiComplete(systemPrompt, userPrompt, { ...options, retryCoolingRungs: true }, preferGroq);
     } catch (err) {
       lastError = err as Error;
       const isRateLimit = lastError.message.includes('429') || lastError.message.includes('rate');
@@ -1093,4 +1141,338 @@ export async function promptAIJsonCached<T>(
  */
 export function isAIConfigured(): boolean {
   return getAIConfigOrNull() !== null;
+}
+
+// =============================================================================
+// ANSWERING WITHIN A TIME BUDGET
+// =============================================================================
+//
+// Shared by the public AI routes (/api/ask, /api/signals, /api/ai/*,
+// /api/summarize). Each asks the AI for an answer and, when none arrives in
+// time, answers from the headlines with the helpers in the next section.
+
+/** Total time a public AI route may spend before it answers without the AI. */
+export const ROUTE_BUDGET_MS = 7_500;
+
+/** How long an AI answer is served as fresh. */
+const ANSWER_TTL_SECONDS = 5 * 60;
+
+/** How long an expired answer may still be served while a new one is made. */
+const ANSWER_STALE_SECONDS = 30 * 60;
+
+/** Why an answer was made without the AI. */
+export type DegradedReason = 'ai_slow' | 'ai_unavailable' | 'ai_error';
+
+export type BudgetedAnswer<T> = { value: T; reason?: undefined } | { value: null; reason: DegradedReason };
+
+/** Resolves to null when `promise` has not settled within `ms`; rejects if it rejects first. */
+export async function settleWithin<T>(promise: Promise<T>, ms: number): Promise<T | null> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    return await Promise.race([
+      promise,
+      new Promise<null>((resolve) => {
+        timer = setTimeout(() => resolve(null), Math.max(0, ms));
+      }),
+    ]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+/**
+ * An AI answer, cached and time-limited.
+ *
+ * - Made in the last 5 minutes: returned from memory.
+ * - Made in the last 30 minutes: returned at once while a new one is made.
+ * - Otherwise `produce` runs, shared by concurrent callers, and has until
+ *   `deadline` (epoch ms). Past it the caller gets `ai_slow` and answers some
+ *   other way; the work carries on and fills the cache for the next request.
+ *
+ * `key` is used verbatim, so include everything the answer depends on.
+ * `keepAlive` receives work that outlives the response; routes pass `after`.
+ */
+export async function answerWithin<T>(
+  key: string,
+  deadline: number,
+  produce: () => Promise<T>,
+  keepAlive: (work: Promise<void>) => void,
+): Promise<BudgetedAnswer<T>> {
+  const cacheKey = `answer:${key}`;
+  const staleKey = `answer-stale:${key}`;
+  const fresh = aiCache.get<T>(cacheKey);
+  if (fresh !== null) return { value: fresh };
+
+  const pending = withCache(
+    aiCache,
+    cacheKey,
+    ANSWER_TTL_SECONDS,
+    async () => {
+      const value = await produce();
+      staleCache.set(staleKey, value, ANSWER_STALE_SECONDS);
+      return value;
+    },
+    { serveStaleOnError: false },
+  );
+  const finishLater = () =>
+    keepAlive(
+      pending.then(
+        () => undefined,
+        (error) => console.warn(`[ai] background answer for ${key.slice(0, 80)} failed:`, String(error)),
+      ),
+    );
+
+  const stale = staleCache.get<T>(staleKey);
+  if (stale !== null) {
+    finishLater();
+    return { value: stale };
+  }
+
+  try {
+    const value = await settleWithin(pending, deadline - Date.now());
+    if (value !== null) return { value };
+    finishLater();
+    return { value: null, reason: 'ai_slow' };
+  } catch (error) {
+    const reason = isAIUnavailableError(error) ? 'ai_unavailable' : 'ai_error';
+    // A refusal is routine; anything else (unparseable output, a bug) is not.
+    if (reason === 'ai_error') console.error(`[ai] answer for ${key.slice(0, 80)} failed:`, error);
+    else console.warn(`[ai] no provider could answer ${key.slice(0, 80)}`);
+    return { value: null, reason };
+  }
+}
+
+/** How long to wait for the full news aggregate before also asking the curated feed. */
+const FULL_NEWS_WAIT_MS = 2_500;
+
+/**
+ * News for an AI route. The full aggregate reads hundreds of feeds and can
+ * take 20 s after a restart, longer than the route's whole budget, so past
+ * `FULL_NEWS_WAIT_MS` the small curated feed is asked too and the first of the
+ * two to answer wins. The full read continues and warms the news cache.
+ */
+export async function newsWithinBudget<T extends { articles: unknown[] }>(
+  full: () => Promise<T>,
+  curated: () => Promise<T>,
+  waitMs = FULL_NEWS_WAIT_MS,
+): Promise<T> {
+  const primary = full();
+  const quick = await settleWithin(primary.catch(() => null), waitMs);
+  if (quick) return quick;
+  const nonEmpty = async (news: Promise<T>) => {
+    const result = await news;
+    if (result.articles.length === 0) throw new Error('news feed returned no articles');
+    return result;
+  };
+  // Both empty or failed: report what the full read says.
+  return Promise.any([nonEmpty(primary), nonEmpty(curated())]).catch(() => primary);
+}
+
+// =============================================================================
+// READING HEADLINES WITHOUT AN AI
+// =============================================================================
+
+/** The article fields the helpers below read. */
+export interface HeadlineArticle {
+  title: string;
+  description?: string | null;
+  source: string;
+  link: string;
+  pubDate: string;
+  timeAgo?: string;
+}
+
+/** Highest confidence (0-100) a headline reading may claim: it is evidence, not analysis. */
+export const HEURISTIC_CONFIDENCE_CAP = 45;
+
+const POSITIVE_TERMS =
+  /\b(?:surge[sd]?|surging|soar(?:s|ed|ing)?|rall(?:y|ies|ied|ying)|gain(?:s|ed)?|bullish|breakout|adopt(?:s|ed|ion)|growth|milestone|record (?:high|inflows?)|all-time high|profits?|approv(?:al|es|ed)|partner(?:s|ship)?|rebound(?:s|ed)?|recover(?:s|y|ed)?|inflows?|accumulat(?:es|ed|ing|ion)|climb(?:s|ed)?|jump(?:s|ed)?|upgrade[sd]?)\b/gi;
+const NEGATIVE_TERMS =
+  /\b(?:crash(?:es|ed)?|plunge[sd]?|plummet(?:s|ed)?|dump(?:s|ed|ing)?|bearish|loss(?:es)?|fail(?:s|ed|ure)?|scams?|hack(?:s|ed|er|ers)?|exploit(?:s|ed)?|fraud|lawsuits?|sue[sd]?|ban(?:s|ned)?|warn(?:s|ed|ing)?|collapse[sd]?|fears?|panic|crisis|reject(?:s|ed)?|investigat(?:es|ed|ion)|outflows?|liquidat(?:ed|ions?)|slump(?:s|ed)?|slip(?:s|ped)?|tumble[sd]?|drop(?:s|ped)?|falls?|fell|slide[sd]?|worst|sell-?off)\b/gi;
+
+/** Tone of a text from -1 (negative) to 1 (positive), from whole-word headline terms. */
+export function headlineTone(text: string): number {
+  const score = (text.match(POSITIVE_TERMS)?.length ?? 0) - (text.match(NEGATIVE_TERMS)?.length ?? 0);
+  return Math.max(-1, Math.min(1, score / 3));
+}
+
+export function toneLabel(tone: number): 'bullish' | 'bearish' | 'neutral' {
+  if (tone > 0.1) return 'bullish';
+  return tone < -0.1 ? 'bearish' : 'neutral';
+}
+
+/** Mean of a list, 0 when it is empty. */
+export function mean(values: number[]): number {
+  return values.length > 0 ? values.reduce((sum, v) => sum + v, 0) / values.length : 0;
+}
+
+/** Title and summary of an article as one text, without markup or feed footers. */
+export function articleText(article: Pick<HeadlineArticle, 'title' | 'description'>): string {
+  const description = (article.description ?? '')
+    .replace(/<[^>]*>/g, ' ')
+    .replace(/(?:^|\s)The post .* appeared first on .*$/s, '');
+  return `${article.title}. ${description}`.replace(/\s+/g, ' ').trim();
+}
+
+const ASSET_NAMES: ReadonlyArray<readonly [ticker: string, names: string]> = [
+  ['BTC', 'bitcoin'],
+  ['ETH', 'ethereum|ether'],
+  ['SOL', 'solana'],
+  ['XRP', 'ripple'],
+  ['BNB', 'binance coin|bnb chain'],
+  ['DOGE', 'dogecoin'],
+  ['ADA', 'cardano'],
+  ['AVAX', 'avalanche'],
+  ['LINK', 'chainlink'],
+  ['DOT', 'polkadot'],
+  ['LTC', 'litecoin'],
+  ['BCH', 'bitcoin cash'],
+  ['TRX', 'tron'],
+  ['XLM', 'stellar'],
+  ['UNI', 'uniswap'],
+  ['AAVE', 'aave'],
+  ['ATOM', 'cosmos'],
+  ['NEAR', 'near protocol'],
+  ['APT', 'aptos'],
+  ['SUI', 'sui network'],
+  ['ARB', 'arbitrum'],
+  ['OP', 'optimism'],
+  ['POL', 'polygon|matic'],
+  ['SHIB', 'shiba inu'],
+  ['HYPE', 'hyperliquid'],
+  ['ZEC', 'zcash'],
+  ['XMR', 'monero'],
+  ['TON', 'toncoin'],
+];
+
+const ASSET_PATTERNS = ASSET_NAMES.map(([ticker, names]) => ({
+  ticker,
+  name: new RegExp(`\\b(?:${names})\\b`, 'i'),
+  // Case matters: "near", "link" and "op" are words, NEAR, LINK and OP are tickers.
+  symbol: new RegExp(`(?:^|[^A-Za-z0-9])\\$?${ticker}(?![A-Za-z0-9])`),
+}));
+
+/** Tickers of the major assets a text names, by coin name or upper-case symbol. */
+export function assetsIn(text: string): string[] {
+  return ASSET_PATTERNS.filter((a) => a.name.test(text) || a.symbol.test(text)).map((a) => a.ticker);
+}
+
+/** Ticker for a coin given by name, id or symbol ("bitcoin", "btc"); upper-cases anything unknown. */
+export function toTicker(coin: string): string {
+  const wanted = coin.trim().replace(/^\$/, '');
+  const known = ASSET_NAMES.find(
+    ([ticker, names]) => ticker === wanted.toUpperCase() || names.split('|').includes(wanted.toLowerCase().replace(/-/g, ' ')),
+  );
+  return known ? known[0] : wanted.toUpperCase();
+}
+
+const THEMES: ReadonlyArray<{ id: string; name: string; description: string; pattern: RegExp }> = [
+  { id: 'etf-flows', name: 'ETFs and institutional flows', description: 'Fund approvals, inflows and outflows, and large institutions moving into or out of crypto.', pattern: /\b(?:etfs?|etps?|inflows?|outflows?|institution(?:s|al)?|blackrock|fidelity|grayscale)\b/i },
+  { id: 'regulation', name: 'Regulation and policy', description: 'Laws, agency decisions and court cases that set the rules for crypto.', pattern: /\b(?:sec|cftc|regulat\w*|legislation|lawmakers?|congress|senate|bill|mica|court|lawsuits?|licen[cs]e\w*|compliance)\b/i },
+  { id: 'corporate-treasuries', name: 'Corporate treasuries', description: 'Companies and governments buying or selling crypto as a reserve asset.', pattern: /\b(?:treasur(?:y|ies)|microstrategy|metaplanet|strategic reserve|balance sheet)\b/i },
+  { id: 'stablecoins', name: 'Stablecoins and payments', description: 'Stablecoin issuance, rules and use in payments.', pattern: /\b(?:stablecoins?|usdt|usdc|tether|circle|payments?|remittances?)\b/i },
+  { id: 'defi', name: 'DeFi', description: 'Decentralized lending, trading and yield.', pattern: /\b(?:defi|decentrali[sz]ed finance|dex(?:es)?|lending protocol|yield|staking|liquidity pools?|tvl)\b/i },
+  { id: 'layer-2', name: 'Layer 2 and scaling', description: 'Rollups and other work to make blockchains faster and cheaper.', pattern: /\b(?:layer[- ]?2s?|l2s?|rollups?|arbitrum|optimism|base network|zksync|starknet|scaling)\b/i },
+  { id: 'tokenization', name: 'Tokenized real-world assets', description: 'Stocks, bonds, funds and property issued on a blockchain.', pattern: /\b(?:tokeni[sz]\w*|rwas?|real[- ]world assets?)\b/i },
+  { id: 'ai-crypto', name: 'AI and crypto', description: 'AI agents, compute networks and tokens tied to artificial intelligence.', pattern: /\b(?:ai|artificial intelligence|agentic)\b/i },
+  { id: 'memecoins', name: 'Memecoins', description: 'Tokens driven by jokes, communities and celebrities.', pattern: /\b(?:meme ?coins?|dogecoin|shiba inu|pepe|bonk)\b/i },
+  { id: 'security', name: 'Hacks and security', description: 'Exploits, thefts, scams and the response to them.', pattern: /\b(?:hack(?:s|ed|er|ers)?|exploit(?:s|ed)?|stolen|theft|phishing|scams?|drained|vulnerabilit\w*)\b/i },
+  { id: 'macro', name: 'Macro economy', description: 'Interest rates, inflation, trade and their effect on crypto.', pattern: /\b(?:fed|federal reserve|fomc|interest rates?|rate cuts?|inflation|cpi|tariffs?|recession|treasury yields?)\b/i },
+  { id: 'mining', name: 'Mining', description: 'Miners, hash rate and energy.', pattern: /\b(?:min(?:ers?|ing)|hash ?rate)\b/i },
+  { id: 'price-action', name: 'Price moves and positioning', description: 'Rallies, sell-offs, liquidations and technical levels.', pattern: /\b(?:price|rall(?:y|ies)|sell-?off|liquidations?|support|resistance|breakout|bull|bear|all-time high)\b/i },
+  { id: 'quantum', name: 'Quantum security', description: 'Preparing blockchains for quantum computers.', pattern: /\b(?:quantum)\b/i },
+];
+
+export interface HeadlineTheme<A extends HeadlineArticle = HeadlineArticle> {
+  id: string;
+  name: string;
+  description: string;
+  articles: A[];
+  /** Mean tone of its articles, -1 to 1. */
+  tone: number;
+  /** Change in coverage from the older half of the sample's time span to the newer, -1 to 1. */
+  velocity: number;
+  /** Assets its articles name, most mentioned first. */
+  assets: string[];
+}
+
+/** Assets named across `articles`, most mentioned first. */
+export function rankAssets(articles: HeadlineArticle[]): Array<{ ticker: string; mentions: number }> {
+  const counts = new Map<string, number>();
+  for (const article of articles) {
+    for (const ticker of assetsIn(articleText(article))) counts.set(ticker, (counts.get(ticker) ?? 0) + 1);
+  }
+  return [...counts].map(([ticker, mentions]) => ({ ticker, mentions })).sort((a, b) => b.mentions - a.mentions);
+}
+
+/**
+ * How coverage of `subset` changed between the older and the newer half of
+ * `sample`, -1 to 1. The halves hold equal numbers of articles, so a busy hour
+ * does not make every subject look like it is growing.
+ */
+export function coverageVelocity(subset: HeadlineArticle[], sample: HeadlineArticle[]): number {
+  if (sample.length < 4) return 0;
+  const newestFirst = [...sample].sort((a, b) => Date.parse(b.pubDate) - Date.parse(a.pubDate));
+  const newer = new Set(newestFirst.slice(0, Math.floor(sample.length / 2)));
+  const recent = subset.filter((a) => newer.has(a)).length;
+  const older = subset.length - recent;
+  return Math.max(-1, Math.min(1, (recent - older) / Math.max(older, 1)));
+}
+
+/** Market themes covered by at least `minArticles` of `articles`, most covered first. */
+export function headlineThemes<A extends HeadlineArticle>(articles: A[], minArticles = 2): HeadlineTheme<A>[] {
+  return THEMES.map(({ pattern, ...theme }) => {
+    const matched = articles.filter((a) => pattern.test(articleText(a)));
+    return {
+      ...theme,
+      articles: matched,
+      tone: mean(matched.map((a) => headlineTone(articleText(a)))),
+      velocity: coverageVelocity(matched, articles),
+      assets: rankAssets(matched).map((a) => a.ticker),
+    };
+  })
+    .filter((theme) => theme.articles.length >= minArticles)
+    .sort((a, b) => b.articles.length - a.articles.length);
+}
+
+/** `text` cut to `max` characters at a word boundary. */
+export function clip(text: string, max: number): string {
+  if (text.length <= max) return text;
+  return `${text.slice(0, max).replace(/\s+\S*$/, '')}…`;
+}
+
+/** An article's own summary, without markup or feed footers; empty when the feed gave none. */
+export function articleSummary(article: Pick<HeadlineArticle, 'description'>): string {
+  return articleText({ title: '', description: article.description }).replace(/^\.\s*/, '');
+}
+
+/**
+ * The sentences of an article's summary. A sentence ends after a whole word and
+ * before a capital, so "U.S. chip sales" and "Dec. 25" stay in one piece.
+ */
+export function summarySentences(article: Pick<HeadlineArticle, 'description'>): string[] {
+  return articleSummary(article)
+    .split(/(?<=[a-z0-9%)”"’']{2}[.!?…]["”’]?)\s+(?=["“‘]?[A-Z])/)
+    .filter((sentence) => sentence.length >= 20);
+}
+
+/** First sentence of an article's summary, or null when the feed gave no usable one. */
+export function firstSentence(article: Pick<HeadlineArticle, 'title' | 'description'>): string | null {
+  const [sentence] = summarySentences(article);
+  if (!sentence || sentence.toLowerCase().startsWith(article.title.toLowerCase())) return null;
+  return clip(sentence, 280);
+}
+
+/** How many articles a prompt carries: with 200-character snippets, about 1,500 tokens. */
+export const PROMPT_ARTICLES = 12;
+
+/** Articles as compact numbered prompt lines: source, title, a short snippet and age. */
+export function promptLines(articles: HeadlineArticle[], max = PROMPT_ARTICLES): string {
+  return articles
+    .slice(0, max)
+    .map((a, i) => {
+      const snippet = clip(articleSummary(a), 200);
+      return `[${i + 1}] ${a.source}: ${clip(a.title, 200)}${snippet ? ` - ${snippet}` : ''}${a.timeAgo ? ` (${a.timeAgo})` : ''}`;
+    })
+    .join('\n');
 }

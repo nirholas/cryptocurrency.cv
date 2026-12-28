@@ -9,7 +9,7 @@
  */
 
 import { after, type NextRequest, NextResponse } from 'next/server';
-import { getLatestNews, type NewsArticle } from '@/lib/crypto-news';
+import { getLatestNews, type NewsArticle, type NewsResponse } from '@/lib/crypto-news';
 import { promptAIJson, isAIConfigured } from '@/lib/ai-provider';
 import { aiCache, generateCacheKey, staleCache, withCache } from '@/lib/cache';
 import {
@@ -22,7 +22,9 @@ import {
 } from '@/lib/news-sentiment';
 import { instrumented } from '@/lib/telemetry-middleware';
 
-export const runtime = 'edge';
+// Node.js, not edge: each edge route bundles its own copy of the caches and of
+// the provider cooldowns, so none of them would learn from the others.
+export const runtime = 'nodejs';
 export const revalidate = 300;
 
 /**
@@ -39,11 +41,26 @@ const DEGRADED_CACHE_SECONDS = 60;
 
 /**
  * How long a request waits for the AI before answering without it. The provider
- * chain tries every rung in turn, up to 25 s each, so with most of them out of
- * quota an uncached request took 20-80 s to reach the keyword fallback. The
- * analysis keeps running after the response and fills the cache for later ones.
+ * chain tries every rung in turn, up to 6 s each, so when several stall an
+ * uncached request would wait far longer than a caller does. The analysis keeps
+ * running after the response and fills the cache for later ones.
  */
 const AI_WAIT_MS = 4_000;
+
+/** Total time for a request; a slow news read leaves the AI less than AI_WAIT_MS. */
+const ROUTE_BUDGET_MS = 7_500;
+
+/** How long to wait for the full news aggregate before also asking the curated feed. */
+const FULL_NEWS_WAIT_MS = 2_500;
+
+/**
+ * Articles sent to the AI. A larger prompt took the free models past the time
+ * a request can wait; articles beyond this are read from their keywords.
+ */
+const AI_ARTICLES = 10;
+
+/** Longest article summary sent to the AI, in characters. */
+const SNIPPET_CHARS = 200;
 
 const DEFAULT_LIMIT = 20;
 const MAX_LIMIT = 50;
@@ -81,20 +98,20 @@ function parseLimit(raw: string | null): number {
 }
 
 async function analyzeWithAI(articles: NewsArticle[]): Promise<SentimentAnalysis> {
-  const articlesForAnalysis = articles.map((a) => ({
+  const articlesForAnalysis = articles.slice(0, AI_ARTICLES).map((a) => ({
     title: a.title,
     link: a.link,
     source: a.source,
-    description: a.description || '',
+    description: (a.description || '').slice(0, SNIPPET_CHARS),
     timeAgo: a.timeAgo,
   }));
 
   const userPrompt = `Analyze sentiment for these ${articlesForAnalysis.length} crypto news articles:
 
-${JSON.stringify(articlesForAnalysis, null, 2)}`;
+${JSON.stringify(articlesForAnalysis)}`;
 
   const result = await promptAIJson<AISentimentResponse>(SYSTEM_PROMPT, userPrompt, {
-    maxTokens: 4000,
+    maxTokens: 2500,
     temperature: 0.3,
   });
 
@@ -103,7 +120,7 @@ ${JSON.stringify(articlesForAnalysis, null, 2)}`;
   }
 
   return {
-    articles: result.articles,
+    articles: [...result.articles, ...keywordSentiment(articles.slice(AI_ARTICLES)).articles],
     market: result.market,
     articlesAnalyzed: articles.length,
     analyzedAt: new Date().toISOString(),
@@ -127,13 +144,29 @@ async function settleWithin<T>(promise: Promise<T>, ms: number): Promise<T | nul
 }
 
 /**
- * The AI analysis when a provider gives one within AI_WAIT_MS, else the last
+ * The latest news. The full aggregate reads hundreds of feeds and can take 20 s
+ * after a restart, so past FULL_NEWS_WAIT_MS the curated feed is asked too and
+ * the first to answer wins.
+ */
+async function readNews(limit: number): Promise<NewsResponse> {
+  const full = getLatestNews(limit);
+  const quick = await settleWithin(full, FULL_NEWS_WAIT_MS);
+  if (quick) return quick;
+  const curated = getLatestNews(limit, undefined, { homepageOnly: true }).then((news) =>
+    news.articles.length > 0 ? news : full,
+  );
+  return Promise.any([full, curated]);
+}
+
+/**
+ * The AI analysis when a provider gives one within `waitMs`, else the last
  * good one from the past hour, else the keyword reading of the same articles.
  */
 async function analyze(
   articles: NewsArticle[],
   limit: number,
   asset: string | undefined,
+  waitMs: number,
 ): Promise<{ analysis: SentimentAnalysis; degradedReason?: string }> {
   if (!isAIConfigured()) {
     return { analysis: keywordSentiment(articles, asset), degradedReason: 'ai_not_configured' };
@@ -143,7 +176,7 @@ async function analyze(
     const pending = withCache(aiCache, cacheKey, ANALYSIS_TTL_SECONDS, () =>
       analyzeWithAI(articles),
     );
-    const analysis = await settleWithin(pending, AI_WAIT_MS);
+    const analysis = await settleWithin(pending, waitMs);
     if (analysis) return { analysis };
 
     after(() =>
@@ -164,6 +197,7 @@ async function analyze(
 
 export const GET = instrumented(
   async function GET(request: NextRequest) {
+    const deadline = Date.now() + ROUTE_BUDGET_MS;
     const searchParams = request.nextUrl.searchParams;
     const limit = parseLimit(searchParams.get('limit'));
     const asset = normalizeAsset(searchParams.get('asset'));
@@ -180,7 +214,7 @@ export const GET = instrumented(
 
     let news;
     try {
-      news = await getLatestNews(limit);
+      news = await readNews(limit);
     } catch (error) {
       console.error('[sentiment] news fetch failed:', error);
       return NextResponse.json(
@@ -205,7 +239,12 @@ export const GET = instrumented(
       });
     }
 
-    const { analysis, degradedReason } = await analyze(news.articles, limit, asset);
+    const { analysis, degradedReason } = await analyze(
+      news.articles,
+      limit,
+      asset,
+      Math.max(0, Math.min(AI_WAIT_MS, deadline - Date.now())),
+    );
 
     const articles = asset
       ? analysis.articles.filter((a) => articleAffectsAsset(a, asset))
@@ -226,6 +265,7 @@ export const GET = instrumented(
         articles,
         market: analysis.market,
         distribution,
+        ...(analysis.method === 'keyword' && { _fallback: 'heuristic' }),
         highImpactNews: articles.filter((a) => a.impactLevel === 'high'),
         meta: {
           articlesAnalyzed: analysis.articlesAnalyzed,

@@ -26,6 +26,8 @@
 
 import { db } from './database';
 import { getTopCoins, type TokenPrice } from './market-data';
+import { assetsIn, toTicker } from './ai-provider';
+import { cache, withCache } from './cache';
 
 // =============================================================================
 // TYPES
@@ -341,7 +343,7 @@ export async function getUserPredictions(
 }
 
 /**
- * Get public predictions for an asset
+ * Get public predictions for an asset, or for every asset when `asset` is empty
  */
 export async function getAssetPredictions(
   asset: string,
@@ -351,7 +353,7 @@ export async function getAssetPredictions(
   
   let predictions = allDocs
     .map(doc => doc.data)
-    .filter(p => p.asset.toUpperCase() === asset.toUpperCase() && p.isPublic);
+    .filter(p => (!asset || p.asset.toUpperCase() === asset.toUpperCase()) && p.isPublic);
   
   if (options.status) {
     predictions = predictions.filter(p => p.status === options.status);
@@ -730,6 +732,197 @@ export async function getPredictionAnalytics(): Promise<{
 }
 
 // =============================================================================
+// LIVE PREDICTION MARKETS (POLYMARKET)
+// =============================================================================
+
+/**
+ * Polymarket's public Gamma API, no key needed. Markets are selected with
+ * `tag_id`: the API ignores `tag=crypto` and answers with politics and sports.
+ * 21 is the id of its "crypto" tag (GET /tags/slug/crypto).
+ */
+const GAMMA_MARKETS_URL = 'https://gamma-api.polymarket.com/markets';
+const GAMMA_CRYPTO_TAG_ID = '21';
+const GAMMA_PAGE_SIZE = 100;
+/** Pages of the most traded markets; past these come thinly traded ones. */
+const GAMMA_PAGES = 3;
+const GAMMA_TIMEOUT_MS = 3_500;
+const GAMMA_CACHE_SECONDS = 300;
+
+/** The Gamma market fields used here. Outcomes and prices are JSON arrays in strings. */
+interface GammaMarket {
+  id: string;
+  question: string;
+  slug: string;
+  active?: boolean;
+  closed?: boolean;
+  archived?: boolean;
+  startDate?: string;
+  endDate?: string;
+  createdAt?: string;
+  updatedAt?: string;
+  outcomes?: string;
+  outcomePrices?: string;
+  volumeNum?: number;
+  volume24hr?: number;
+  liquidityNum?: number;
+  events?: Array<{ slug?: string }>;
+}
+
+/** An open prediction market in the shape of a prediction, plus the market's own figures. */
+export interface MarketPrediction extends Omit<Prediction, 'priceAtPrediction'> {
+  /** Unknown: a market has no price at the moment the prediction was made. */
+  priceAtPrediction: null;
+  source: 'polymarket';
+  question: string;
+  url: string;
+  /** Market-implied chance of the first outcome, 0 to 1. */
+  probability: number;
+  outcomes: Array<{ name: string; probability: number }>;
+  volumeUsd: number;
+  volume24hUsd: number;
+  liquidityUsd: number;
+}
+
+const TIMEFRAME_DAYS: ReadonlyArray<readonly [PredictionTimeframe, number]> = [
+  ['1h', 1 / 24], ['4h', 4 / 24], ['1d', 1], ['3d', 3], ['1w', 7],
+  ['2w', 14], ['1m', 31], ['3m', 92], ['6m', 183], ['1y', 366],
+];
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+function timeframeUntil(targetDate: string): PredictionTimeframe {
+  const days = (Date.parse(targetDate) - Date.now()) / DAY_MS;
+  return TIMEFRAME_DAYS.find(([, max]) => days <= max)?.[0] ?? '1y';
+}
+
+/** "$1,700" → 1700, "$1.5M" → 1500000. */
+function parseUsd(text: string): number {
+  const [, digits, unit] = text.match(/\$([\d,.]*\d)([KMBT]?)/i) ?? [];
+  const scale = { K: 1e3, M: 1e6, B: 1e9, T: 1e12 }[(unit ?? '').toUpperCase()] ?? 1;
+  return Number((digits ?? '').replace(/,/g, '')) * scale;
+}
+
+/** What a market's question predicts: a price level, a price range, a direction or an event. */
+function readQuestion(question: string): Pick<Prediction, 'type' | 'targetValue' | 'targetValueMin' | 'targetValueMax'> {
+  const amounts = (question.match(/\$[\d,.]*\d[KMBT]?\b/gi) ?? []).map(parseUsd);
+  // Only prices: "FDV above $2B" and "market cap above" are about valuations.
+  const aboutPrice = !/\b(?:FDV|market cap|open interest|volume|raise[sd]?|TVL)\b/i.test(question);
+  if (aboutPrice && amounts.length >= 2 && /\bbetween\b/i.test(question)) {
+    return { type: 'price_range', targetValueMin: Math.min(...amounts), targetValueMax: Math.max(...amounts) };
+  }
+  if (aboutPrice && amounts.length === 1) {
+    if (/\b(?:dip|drop|fall|below|under|less than)\b/i.test(question)) return { type: 'price_below', targetValue: amounts[0] };
+    if (/\b(?:reach|hit|above|over|greater than)\b/i.test(question)) return { type: 'price_above', targetValue: amounts[0] };
+  }
+  return { type: /\bup or down\b/i.test(question) ? 'trend' : 'event' };
+}
+
+function parseList(json: string | undefined): unknown[] {
+  try {
+    const list: unknown = JSON.parse(json ?? '[]');
+    return Array.isArray(list) ? list : [];
+  } catch {
+    return [];
+  }
+}
+
+function toMarketPrediction(market: GammaMarket): MarketPrediction | null {
+  if (!market.id || !market.question || !market.endDate) return null;
+  const names = parseList(market.outcomes);
+  const prices = parseList(market.outcomePrices).map(Number);
+  // A market without a price for every outcome has not opened for trading yet.
+  if (names.length === 0 || names.length !== prices.length || !prices.every(Number.isFinite)) return null;
+
+  const assets = assetsIn(market.question);
+  const createdAt = market.startDate ?? market.createdAt ?? market.endDate;
+  return {
+    id: `polymarket_${market.id}`,
+    userId: 'polymarket',
+    userDisplayName: 'Polymarket',
+    ...readQuestion(market.question),
+    asset: assets[0] ?? 'CRYPTO',
+    targetDate: market.endDate,
+    timeframe: timeframeUntil(market.endDate),
+    priceAtPrediction: null,
+    reasoning: `Traders on Polymarket price "${names[0]}" at ${Math.round(prices[0] * 1000) / 10}%.`,
+    confidence: Math.round(prices[0] * 1000) / 10,
+    isPublic: true,
+    createdAt,
+    updatedAt: market.updatedAt ?? createdAt,
+    status: 'pending',
+    tags: ['polymarket', ...assets],
+    category: 'prediction_market',
+    source: 'polymarket',
+    question: market.question,
+    url: `https://polymarket.com/event/${market.events?.[0]?.slug ?? market.slug}`,
+    probability: prices[0],
+    outcomes: names.map((name, i) => ({ name: String(name), probability: prices[i] })),
+    volumeUsd: market.volumeNum ?? 0,
+    volume24hUsd: market.volume24hr ?? 0,
+    liquidityUsd: market.liquidityNum ?? 0,
+  };
+}
+
+async function fetchGammaPage(page: number): Promise<GammaMarket[]> {
+  const params = new URLSearchParams({
+    closed: 'false',
+    tag_id: GAMMA_CRYPTO_TAG_ID,
+    order: 'volume24hr',
+    ascending: 'false',
+    limit: String(GAMMA_PAGE_SIZE),
+    offset: String(page * GAMMA_PAGE_SIZE),
+  });
+  const response = await fetch(`${GAMMA_MARKETS_URL}?${params}`, {
+    headers: { Accept: 'application/json' },
+    // The parsed result is cached below, and a page is past Next's 2 MB cache limit at times.
+    cache: 'no-store',
+    signal: AbortSignal.timeout(GAMMA_TIMEOUT_MS),
+  });
+  if (!response.ok) throw new Error(`Polymarket answered ${response.status}`);
+  const markets: unknown = await response.json();
+  if (!Array.isArray(markets)) throw new Error('Polymarket sent no market list');
+  return markets as GammaMarket[];
+}
+
+/**
+ * Open crypto markets on Polymarket, most traded in the last 24 hours first.
+ * Cached for 5 minutes; when Polymarket is unreachable the last good list is
+ * served for up to an hour, and after that this throws.
+ */
+export async function getMarketPredictions(
+  options: { asset?: string; query?: string; withinDays?: number; limit?: number } = {},
+): Promise<MarketPrediction[]> {
+  const all = await withCache(
+    cache,
+    'polymarket:crypto-markets',
+    GAMMA_CACHE_SECONDS,
+    async () => {
+      const pages = await Promise.allSettled(Array.from({ length: GAMMA_PAGES }, (_, page) => fetchGammaPage(page)));
+      const loaded = pages.flatMap((p) => (p.status === 'fulfilled' ? [p.value] : []));
+      if (loaded.length === 0) throw (pages[0] as PromiseRejectedResult).reason;
+      const open = loaded.flat().filter((m) => m.active !== false && !m.closed && !m.archived);
+      // Pages can overlap when the ranking changes between requests.
+      const unique = [...new Map(open.map((m) => [m.id, m])).values()];
+      return unique.flatMap((m) => toMarketPrediction(m) ?? []);
+    },
+    { shouldCache: (markets) => markets.length > 0 },
+  );
+
+  const now = Date.now();
+  const latestEnd = options.withinDays === undefined ? Infinity : now + options.withinDays * DAY_MS;
+  const ticker = options.asset ? toTicker(options.asset) : undefined;
+  const words = options.query?.toLowerCase().split(/\s+/).filter(Boolean) ?? [];
+  return all
+    .filter((m) => Date.parse(m.targetDate) > now && Date.parse(m.targetDate) <= latestEnd)
+    .filter((m) => !ticker || m.tags?.includes(ticker) || new RegExp(`\\b${escapeRegExp(options.asset!.trim())}\\b`, 'i').test(m.question))
+    .filter((m) => words.every((w) => m.question.toLowerCase().includes(w)))
+    .slice(0, options.limit);
+}
+
+function escapeRegExp(value: string): string {
+  return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
+// =============================================================================
 // EXPORTS
 // =============================================================================
 
@@ -738,6 +931,7 @@ export default {
   get: getPrediction,
   getUserPredictions,
   getAssetPredictions,
+  getMarketPredictions,
   resolve: resolvePrediction,
   cancel: cancelPrediction,
   getUserStats,

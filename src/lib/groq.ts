@@ -20,7 +20,15 @@
 
 import { aiCache, generateCacheKey, withCache } from './cache';
 import { GROQ_MODEL } from './ai-models';
-import { aiComplete, aiCompleteStream, aiStream, getGroqKeys, isAnyAIProviderConfigured } from './ai-provider';
+import {
+  aiComplete,
+  aiCompleteStream,
+  aiStream,
+  coolDownRung,
+  getGroqKeys,
+  isAnyAIProviderConfigured,
+  rungCooldown,
+} from './ai-provider';
 import { withSpan, metrics } from '@/lib/telemetry';
 
 const GROQ_API_URL = 'https://api.groq.com/openai/v1/chat/completions';
@@ -46,7 +54,7 @@ const MODEL_CHAIN: readonly string[] = [
 
 
 /** Upper bound on a single Groq request. Without it a slow model hangs the route. */
-const GROQ_TIMEOUT_MS = Number(process.env.GROQ_TIMEOUT_MS) || 30_000;
+const GROQ_TIMEOUT_MS = Number(process.env.GROQ_TIMEOUT_MS) || 6_000;
 
 /** Models this process has already seen rejected, so we skip them next time. */
 const retiredModels = new Set<string>();
@@ -74,14 +82,15 @@ function modelsToTry(requested?: string): string[] {
   return usable.length > 0 ? usable : [...new Set(ordered)];
 }
 
-// Cache TTLs (in seconds) — short TTLs since we have unlimited AI credits
+// Cache TTLs (in seconds). The free tiers allow about 100 requests a day per
+// model, so an answer is kept for 5 to 10 minutes rather than asked for again.
 const CACHE_TTL = {
-  summarize: 60, // 1 minute
-  sentiment: 60, // 1 minute
-  entities: 120, // 2 minutes
-  digest: 120, // 2 minutes
-  narratives: 120, // 2 minutes
-  default: 60, // 1 minute
+  summarize: 300, // 5 minutes
+  sentiment: 300, // 5 minutes
+  entities: 600, // 10 minutes
+  digest: 600, // 10 minutes
+  narratives: 600, // 10 minutes
+  default: 300, // 5 minutes
 };
 
 export interface GroqMessage {
@@ -214,8 +223,24 @@ async function callGroqDirect(
       const refusals: string[] = [];
       let rateLimited = false;
 
-      for (const apiKey of keys) {
+      keyLoop: for (const apiKey of keys) {
         for (const model of candidates) {
+          const rung = { provider: 'groq' as const, model, apiKey };
+          const cooldown = rungCooldown(rung);
+          if (cooldown === 'auth') {
+            refusals.push(`key ...${apiKey.slice(-4)} refused within the last 10 minutes`);
+            break;
+          }
+          if (cooldown === 'quota') {
+            rateLimited = true;
+            refusals.push(`${model}: out of quota within the last 5 minutes`);
+            continue;
+          }
+          if (cooldown === 'outage') {
+            refusals.push(`${model}: no answer within the last minute`);
+            continue;
+          }
+
           const body: Record<string, unknown> = {
             model,
             messages,
@@ -242,7 +267,10 @@ async function callGroqDirect(
           } catch (err) {
             metrics.aiErrors.add(1, { model, provider: 'groq' });
             refusals.push(`${model}: ${(err as Error).message}`);
-            continue;
+            coolDownRung(rung, 'outage');
+            // Every key and model shares this host: when it stalls, the other
+            // providers will answer sooner than the rest of this loop.
+            break keyLoop;
           }
 
           if (attempt.ok) {
@@ -275,11 +303,13 @@ async function callGroqDirect(
 
           if (attempt.status === 401 || attempt.status === 403) {
             refusals.push(`key ...${apiKey.slice(-4)} refused (${attempt.status})`);
+            coolDownRung(rung, 'auth');
             break; // this key fails on every model: next key
           }
           if (attempt.status === 429 || attempt.status === 402) {
             rateLimited = true;
             refusals.push(`${model}: rate-limited (${attempt.status})`);
+            coolDownRung(rung, 'quota');
             continue; // per-model quota: the next model may still have room
           }
           if (isModelGoneError(attempt.status, error)) {
@@ -289,6 +319,7 @@ async function callGroqDirect(
           }
           if (attempt.status >= 500) {
             refusals.push(`${model}: ${attempt.status}`);
+            coolDownRung(rung, 'outage');
             continue;
           }
           throw new Error(`Groq API error: ${attempt.status} - ${error}`);

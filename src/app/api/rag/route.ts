@@ -16,11 +16,13 @@
  * Now powered by the Ultimate RAG Service with full pipeline features.
  *
  * GET /api/rag
- * Returns service status, vector store stats, and endpoint directory.
+ * Returns service status, vector store stats, and endpoint directory. Seeds an
+ * empty vector store from the latest news first.
  */
 
-import { type NextRequest, NextResponse } from 'next/server';
-import { vectorStore } from '@/lib/rag';
+import { after, type NextRequest, NextResponse } from 'next/server';
+import { hydrateVectorStoreIfEmpty, vectorStore } from '@/lib/rag/index';
+import { ROUTE_BUDGET_MS, settleWithin } from '@/lib/ai-provider';
 import { askUltimate } from '@/lib/rag/ultimate-rag-service';
 import { AskRequestSchema, formatValidationError, buildRagOptions } from './schemas';
 import { applyRateLimit, withRateLimitHeaders, handleAPIError, logRequest } from './middleware';
@@ -61,6 +63,13 @@ export async function POST(request: NextRequest) {
 
 export async function GET(_request: NextRequest) {
   try {
+    const seeding = hydrateVectorStoreIfEmpty().catch((error) => {
+      // Status must still be reported when the news feed is down.
+      console.warn('[rag] could not seed the vector store:', String(error));
+      return 0;
+    });
+    if ((await settleWithin(seeding, ROUTE_BUDGET_MS)) === null) after(() => seeding);
+
     const stats = await vectorStore.getStats();
 
     return NextResponse.json({
