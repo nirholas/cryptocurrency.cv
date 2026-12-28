@@ -375,7 +375,7 @@ describe('GET /api/portfolio', () => {
       const started = performance.now();
       const { body } = await get('coins=BTC&prices=false');
 
-      expect(performance.now() - started).toBeLessThan(1_500);
+      expect(performance.now() - started).toBeLessThan(500);
       expect(body.newsStatus).toBe('stale');
       expect(body.combinedFeed[0].title).toBe('Bitcoin rallies');
     });

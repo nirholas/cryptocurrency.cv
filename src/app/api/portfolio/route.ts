@@ -35,8 +35,9 @@ const PRICE_CACHE_TTL_MS = 60_000;
 const MAX_TICKER_AGE_MS = 60 * 60 * 1000;
 
 // getLatestNews() rebuilds a 300-feed aggregate whenever its 90 s cache lapses, which
-// takes seconds. Past this budget the previous articles are served while it finishes.
-const NEWS_BUDGET_MS = 800;
+// takes seconds. The budget only has to cover a cache hit: past it, the previous articles
+// are served while the rebuild finishes, so waiting longer just delays every request.
+const NEWS_BUDGET_MS = 100;
 const NEWS_MAX_STALE_MS = 60 * 60 * 1000;
 
 // Anything thinner is trivially spoofed, so a symbol search must not return it.
