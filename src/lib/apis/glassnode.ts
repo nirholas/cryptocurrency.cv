@@ -42,78 +42,90 @@ export interface ExchangeFlows {
   source: 'glassnode' | 'coinmetrics';
 }
 
+export type OnChainSource = 'glassnode' | 'coinmetrics' | 'exchanges';
+
+/*
+ * In the shapes below `null` means no configured source publishes the figure.
+ * It is never reported as 0, which would read as a measurement.
+ */
+
 export interface OnChainMetrics {
   asset: string;
   // Market Value to Realized Value
-  mvrv: number;
-  mvrvZScore: number;
+  mvrv: number | null;
+  mvrvZScore: number | null;
   // Spent Output Profit Ratio
-  sopr: number;
-  soprAdjusted: number;
+  sopr: number | null;
+  soprAdjusted: number | null;
   // Network Value to Transactions
-  nvt: number;
-  nvtSignal: number;
+  nvt: number | null;
+  nvtSignal: number | null;
   // Active Addresses
-  activeAddresses: number;
-  activeAddresses24hChange: number;
+  activeAddresses: number | null;
+  activeAddresses24hChange: number | null;
   // Transaction Count
-  transactionCount: number;
-  transactionVolume: number;
+  transactionCount: number | null;
+  transactionVolume: number | null;
   // Realized Price
-  realizedPrice: number;
-  realizedCap: number;
+  realizedPrice: number | null;
+  realizedCap: number | null;
   // Supply Metrics
-  supplyInProfit: number;
-  supplyInLoss: number;
-  profitSupplyPercent: number;
+  supplyInProfit: number | null;
+  supplyInLoss: number | null;
+  profitSupplyPercent: number | null;
   timestamp: string;
+  source: OnChainSource;
 }
 
 export interface MinerMetrics {
   asset: string;
-  hashRate: number;
-  hashRateChange24h: number;
-  difficulty: number;
-  minerRevenue: number;
-  minerRevenueUSD: number;
-  minersBalance: number;
-  minerNetflow: number;
-  puellMultiple: number;
+  hashRate: number | null;
+  hashRateChange24h: number | null;
+  difficulty: number | null;
+  minerRevenue: number | null;
+  minerRevenueUSD: number | null;
+  minersBalance: number | null;
+  minerNetflow: number | null;
+  puellMultiple: number | null;
   timestamp: string;
+  source: OnChainSource;
 }
 
 export interface LongTermHolderMetrics {
   asset: string;
-  lthSupply: number;
-  lthSupplyPercent: number;
-  sthSupply: number;
-  sthSupplyPercent: number;
-  lthNetChange: number;
-  lthSopr: number;
-  sthSopr: number;
-  accumulationTrendScore: number;
+  lthSupply: number | null;
+  lthSupplyPercent: number | null;
+  sthSupply: number | null;
+  sthSupplyPercent: number | null;
+  lthNetChange: number | null;
+  lthSopr: number | null;
+  sthSopr: number | null;
+  accumulationTrendScore: number | null;
   timestamp: string;
+  source: OnChainSource;
 }
 
 export interface WhaleMetrics {
   asset: string;
-  whaleCount: number; // Addresses with 1000+ BTC
-  whaleBalance: number;
-  whaleNetChange: number;
-  top1PercentSupply: number;
-  top10PercentSupply: number;
+  whaleCount: number | null; // Addresses with 1000+ BTC
+  whaleBalance: number | null;
+  whaleNetChange: number | null;
+  top1PercentSupply: number | null;
+  top10PercentSupply: number | null;
   timestamp: string;
+  source: OnChainSource;
 }
 
 export interface FundingData {
   asset: string;
-  fundingRate: number;
-  fundingRatePerpetual: number;
-  openInterest: number;
-  openInterestChange24h: number;
-  longLiquidations: number;
-  shortLiquidations: number;
+  fundingRate: number | null;
+  fundingRatePerpetual: number | null;
+  openInterest: number | null;
+  openInterestChange24h: number | null;
+  longLiquidations: number | null;
+  shortLiquidations: number | null;
   timestamp: string;
+  source: OnChainSource;
 }
 
 // =============================================================================
@@ -159,13 +171,26 @@ async function glassnodeFetch<T>(endpoint: string, params: Record<string, string
   }
 }
 
-/**
- * Get the latest value from a time series
- */
-function getLatestValue(data: Array<{ t: number; v: number }> | null): number {
-  if (!data || data.length === 0) return 0;
-  return data[data.length - 1].v;
+/** Newest value of a time series, or null when the series is missing. */
+function latest(data: SeriesPoint[] | null): number | null {
+  const value = data?.at(-1)?.v;
+  return typeof value === 'number' && Number.isFinite(value) ? value : null;
 }
+
+/** Newest value minus the one before it, or null without two values. */
+function dailyChange(data: SeriesPoint[] | null): number | null {
+  const now = latest(data);
+  const before = data?.at(-2)?.v;
+  return now !== null && typeof before === 'number' ? now - before : null;
+}
+
+function dailyChangePercent(data: SeriesPoint[] | null): number | null {
+  const change = dailyChange(data);
+  const before = data?.at(-2)?.v;
+  return change !== null && before ? (change / before) * 100 : null;
+}
+
+const percent = (ratio: number | null) => (ratio === null ? null : ratio * 100);
 
 type SeriesPoint = { t: number; v: number };
 
@@ -300,232 +325,353 @@ export async function getExchangeFlows(asset: 'BTC' | 'ETH' = 'BTC'): Promise<Ex
   return cached && Date.now() - cached.fetchedAt < FLOWS_STALE_MS ? cached.data : null;
 }
 
+const seriesCache = new Map<string, { data: Record<string, SeriesPoint[]>; fetchedAt: number }>();
+
 /**
- * Get comprehensive on-chain metrics
+ * Daily series from the keyless CoinMetrics Community API, oldest first. The
+ * newest day is left out until every requested metric has been published.
  */
-export async function getOnChainMetrics(asset: 'BTC' | 'ETH' = 'BTC'): Promise<OnChainMetrics | null> {
-  const [mvrv, mvrvZScore, sopr, nvt, activeAddresses, txCount, realizedPrice, supplyProfit] = await Promise.all([
-    glassnodeFetch<Array<{ t: number; v: number }>>('/metrics/market/mvrv', { a: asset, i: '24h' }),
-    glassnodeFetch<Array<{ t: number; v: number }>>('/metrics/market/mvrv_z_score', { a: asset, i: '24h' }),
-    glassnodeFetch<Array<{ t: number; v: number }>>('/metrics/indicators/sopr', { a: asset, i: '24h' }),
-    glassnodeFetch<Array<{ t: number; v: number }>>('/metrics/indicators/nvt', { a: asset, i: '24h' }),
-    glassnodeFetch<Array<{ t: number; v: number }>>('/metrics/addresses/active_count', { a: asset, i: '24h' }),
-    glassnodeFetch<Array<{ t: number; v: number }>>('/metrics/transactions/count', { a: asset, i: '24h' }),
-    glassnodeFetch<Array<{ t: number; v: number }>>('/metrics/market/price_realized_usd', { a: asset, i: '24h' }),
-    glassnodeFetch<Array<{ t: number; v: number }>>('/metrics/supply/profit_relative', { a: asset, i: '24h' }),
-  ]);
+async function coinMetricsSeries(
+  asset: 'BTC' | 'ETH',
+  metrics: string[],
+  days: number,
+): Promise<Record<string, SeriesPoint[]> | null> {
+  const key = `${asset}:${metrics.join(',')}:${days}`;
+  const cached = seriesCache.get(key);
+  if (cached && Date.now() - cached.fetchedAt < FLOWS_CACHE_MS) return cached.data;
 
-  const activeAddressesVal = getLatestValue(activeAddresses);
-  const prevActiveAddresses = activeAddresses && activeAddresses.length > 1 
-    ? activeAddresses[activeAddresses.length - 2].v 
-    : activeAddressesVal;
+  try {
+    const url = `${COINMETRICS_URL}?assets=${asset.toLowerCase()}&metrics=${metrics.join(',')}&frequency=1d&page_size=${days}&paging_from=end`;
+    const response = await resilientFetchResponse(url, {
+      service: 'coinmetrics',
+      timeoutMs: 8000,
+      retries: 1,
+      cache: 'no-store',
+    });
+    if (!response.ok) throw new Error(`CoinMetrics HTTP ${response.status}`);
 
-  return {
-    asset,
-    mvrv: getLatestValue(mvrv),
-    mvrvZScore: getLatestValue(mvrvZScore),
-    sopr: getLatestValue(sopr),
-    soprAdjusted: getLatestValue(sopr),
-    nvt: getLatestValue(nvt),
-    nvtSignal: getLatestValue(nvt),
-    activeAddresses: activeAddressesVal,
-    activeAddresses24hChange: ((activeAddressesVal - prevActiveAddresses) / prevActiveAddresses) * 100,
-    transactionCount: getLatestValue(txCount),
-    transactionVolume: 0,
-    realizedPrice: getLatestValue(realizedPrice),
-    realizedCap: 0,
-    supplyInProfit: getLatestValue(supplyProfit) * 100,
-    supplyInLoss: (1 - getLatestValue(supplyProfit)) * 100,
-    profitSupplyPercent: getLatestValue(supplyProfit) * 100,
-    timestamp: new Date().toISOString(),
-  };
+    const body = (await response.json()) as { data?: Array<Record<string, string>> };
+    const rows = (body.data ?? [])
+      .map((row) => ({
+        day: Date.parse(row.time.slice(0, 10)),
+        values: metrics.map((m) => (row[m] ? Number(row[m]) : NaN)),
+      }))
+      .filter((row) => row.values.every(Number.isFinite))
+      .sort((a, b) => a.day - b.day);
+    const newest = rows.at(-1);
+    if (newest && Date.now() - newest.day <= FLOWS_MAX_AGE_MS) {
+      const data = Object.fromEntries(
+        metrics.map((m, i) => [m, rows.map((row) => ({ t: row.day / 1000, v: row.values[i] }))]),
+      );
+      seriesCache.set(key, { data, fetchedAt: Date.now() });
+      return data;
+    }
+  } catch (error) {
+    console.error('[onchain] CoinMetrics failed:', (error as Error).message);
+  }
+  return cached && Date.now() - cached.fetchedAt < FLOWS_STALE_MS ? cached.data : null;
 }
 
 /**
- * Get miner metrics (Bitcoin only)
+ * Valuation and activity metrics: Glassnode when a key is configured, otherwise
+ * the subset CoinMetrics publishes for free. Null when neither has data.
  */
-export async function getMinerMetrics(): Promise<MinerMetrics | null> {
-  const [hashRate, difficulty, revenue, balance, puell] = await Promise.all([
-    glassnodeFetch<Array<{ t: number; v: number }>>('/metrics/mining/hash_rate_mean', { a: 'BTC', i: '24h' }),
-    glassnodeFetch<Array<{ t: number; v: number }>>('/metrics/mining/difficulty_latest', { a: 'BTC', i: '24h' }),
-    glassnodeFetch<Array<{ t: number; v: number }>>('/metrics/mining/revenue_sum', { a: 'BTC', i: '24h' }),
-    glassnodeFetch<Array<{ t: number; v: number }>>('/metrics/mining/miners_balance', { a: 'BTC', i: '24h' }),
-    glassnodeFetch<Array<{ t: number; v: number }>>('/metrics/indicators/puell_multiple', { a: 'BTC', i: '24h' }),
-  ]);
+export async function getOnChainMetrics(asset: 'BTC' | 'ETH' = 'BTC'): Promise<OnChainMetrics | null> {
+  if (isGlassnodeConfigured()) {
+    const params = { a: asset, i: '24h' };
+    const [mvrv, mvrvZScore, sopr, nvt, active, txCount, realizedPrice, supplyProfit] = await Promise.all(
+      [
+        '/metrics/market/mvrv',
+        '/metrics/market/mvrv_z_score',
+        '/metrics/indicators/sopr',
+        '/metrics/indicators/nvt',
+        '/metrics/addresses/active_count',
+        '/metrics/transactions/count',
+        '/metrics/market/price_realized_usd',
+        '/metrics/supply/profit_relative',
+      ].map((endpoint) => glassnodeFetch<SeriesPoint[]>(endpoint, params)),
+    );
+    const inProfit = latest(supplyProfit);
+    if (latest(mvrv) !== null || latest(active) !== null) {
+      return {
+        asset,
+        mvrv: latest(mvrv),
+        mvrvZScore: latest(mvrvZScore),
+        sopr: latest(sopr),
+        soprAdjusted: null,
+        nvt: latest(nvt),
+        nvtSignal: null,
+        activeAddresses: latest(active),
+        activeAddresses24hChange: dailyChangePercent(active),
+        transactionCount: latest(txCount),
+        transactionVolume: null,
+        realizedPrice: latest(realizedPrice),
+        realizedCap: null,
+        supplyInProfit: percent(inProfit),
+        supplyInLoss: inProfit === null ? null : (1 - inProfit) * 100,
+        profitSupplyPercent: percent(inProfit),
+        timestamp: new Date().toISOString(),
+        source: 'glassnode',
+      };
+    }
+  }
 
-  const hashRateVal = getLatestValue(hashRate);
-  const prevHashRate = hashRate && hashRate.length > 1 ? hashRate[hashRate.length - 2].v : hashRateVal;
-  const balanceVal = getLatestValue(balance);
-  const prevBalance = balance && balance.length > 1 ? balance[balance.length - 2].v : balanceVal;
+  const series = await coinMetricsSeries(
+    asset,
+    ['CapMVRVCur', 'CapMrktCurUSD', 'PriceUSD', 'AdrActCnt', 'TxCnt'],
+    5,
+  );
+  const mvrv = latest(series?.CapMVRVCur ?? null);
+  if (!series || !mvrv) return null;
+
+  return {
+    asset,
+    mvrv,
+    mvrvZScore: null,
+    sopr: null,
+    soprAdjusted: null,
+    nvt: null,
+    nvtSignal: null,
+    activeAddresses: latest(series.AdrActCnt),
+    activeAddresses24hChange: dailyChangePercent(series.AdrActCnt),
+    transactionCount: latest(series.TxCnt),
+    transactionVolume: null,
+    // MVRV is market value divided by realized value
+    realizedPrice: latest(series.PriceUSD)! / mvrv,
+    realizedCap: latest(series.CapMrktCurUSD)! / mvrv,
+    supplyInProfit: null,
+    supplyInLoss: null,
+    profitSupplyPercent: null,
+    timestamp: new Date().toISOString(),
+    source: 'coinmetrics',
+  };
+}
+
+/** Miner metrics (Bitcoin only). `hashRate` is in hashes per second. */
+export async function getMinerMetrics(): Promise<MinerMetrics | null> {
+  if (isGlassnodeConfigured()) {
+    const params = { a: 'BTC', i: '24h' };
+    const [hashRate, difficulty, revenue, balance, puell] = await Promise.all(
+      [
+        '/metrics/mining/hash_rate_mean',
+        '/metrics/mining/difficulty_latest',
+        '/metrics/mining/revenue_sum',
+        '/metrics/mining/miners_balance',
+        '/metrics/indicators/puell_multiple',
+      ].map((endpoint) => glassnodeFetch<SeriesPoint[]>(endpoint, params)),
+    );
+    if (latest(hashRate) !== null) {
+      return {
+        asset: 'BTC',
+        hashRate: latest(hashRate),
+        hashRateChange24h: dailyChangePercent(hashRate),
+        difficulty: latest(difficulty),
+        minerRevenue: latest(revenue),
+        minerRevenueUSD: null,
+        minersBalance: latest(balance),
+        minerNetflow: dailyChange(balance),
+        puellMultiple: latest(puell),
+        timestamp: new Date().toISOString(),
+        source: 'glassnode',
+      };
+    }
+  }
+
+  const series = await coinMetricsSeries(
+    'BTC',
+    ['HashRate', 'IssTotNtv', 'IssTotUSD', 'FeeTotNtv', 'PriceUSD'],
+    366,
+  );
+  const teraHashes = latest(series?.HashRate ?? null);
+  if (!series || teraHashes === null) return null;
+
+  const revenue = latest(series.IssTotNtv)! + latest(series.FeeTotNtv)!;
+  // Puell multiple: today's issuance in USD against its average over the last year
+  const issuance = series.IssTotUSD.slice(-365).map((p) => p.v);
+  const yearlyMean = issuance.reduce((sum, v) => sum + v, 0) / issuance.length;
 
   return {
     asset: 'BTC',
-    hashRate: hashRateVal,
-    hashRateChange24h: ((hashRateVal - prevHashRate) / prevHashRate) * 100,
-    difficulty: getLatestValue(difficulty),
-    minerRevenue: getLatestValue(revenue),
-    minerRevenueUSD: 0,
-    minersBalance: balanceVal,
-    minerNetflow: balanceVal - prevBalance,
-    puellMultiple: getLatestValue(puell),
+    hashRate: teraHashes * 1e12,
+    hashRateChange24h: dailyChangePercent(series.HashRate),
+    difficulty: null,
+    minerRevenue: revenue,
+    minerRevenueUSD: revenue * latest(series.PriceUSD)!,
+    minersBalance: null,
+    minerNetflow: null,
+    puellMultiple: issuance.length >= 365 ? issuance.at(-1)! / yearlyMean : null,
     timestamp: new Date().toISOString(),
+    source: 'coinmetrics',
   };
 }
 
-/**
- * Get long-term holder metrics
- */
+/** Long-term holder metrics. Glassnode only: no free source publishes them. */
 export async function getLongTermHolderMetrics(asset: 'BTC' | 'ETH' = 'BTC'): Promise<LongTermHolderMetrics | null> {
-  const [lthSupply, sthSupply, lthSopr, sthSopr, accumulation] = await Promise.all([
-    glassnodeFetch<Array<{ t: number; v: number }>>('/metrics/supply/lth_sum', { a: asset, i: '24h' }),
-    glassnodeFetch<Array<{ t: number; v: number }>>('/metrics/supply/sth_sum', { a: asset, i: '24h' }),
-    glassnodeFetch<Array<{ t: number; v: number }>>('/metrics/indicators/sopr_less_155', { a: asset, i: '24h' }),
-    glassnodeFetch<Array<{ t: number; v: number }>>('/metrics/indicators/sopr_more_155', { a: asset, i: '24h' }),
-    glassnodeFetch<Array<{ t: number; v: number }>>('/metrics/supply/accumulation_trend_score', { a: asset, i: '24h' }),
-  ]);
-
-  const lthVal = getLatestValue(lthSupply);
-  const sthVal = getLatestValue(sthSupply);
-  const totalSupply = lthVal + sthVal;
-  const prevLth = lthSupply && lthSupply.length > 1 ? lthSupply[lthSupply.length - 2].v : lthVal;
+  if (!isGlassnodeConfigured()) return null;
+  const params = { a: asset, i: '24h' };
+  const [lthSupply, sthSupply, sthSopr, lthSopr, accumulation] = await Promise.all(
+    [
+      '/metrics/supply/lth_sum',
+      '/metrics/supply/sth_sum',
+      // Coins younger than 155 days belong to short-term holders
+      '/metrics/indicators/sopr_less_155',
+      '/metrics/indicators/sopr_more_155',
+      '/metrics/supply/accumulation_trend_score',
+    ].map((endpoint) => glassnodeFetch<SeriesPoint[]>(endpoint, params)),
+  );
+  const lth = latest(lthSupply);
+  const sth = latest(sthSupply);
+  if (lth === null && sth === null && latest(accumulation) === null) return null;
+  const total = lth !== null && sth !== null && lth + sth > 0 ? lth + sth : null;
 
   return {
     asset,
-    lthSupply: lthVal,
-    lthSupplyPercent: totalSupply > 0 ? (lthVal / totalSupply) * 100 : 0,
-    sthSupply: sthVal,
-    sthSupplyPercent: totalSupply > 0 ? (sthVal / totalSupply) * 100 : 0,
-    lthNetChange: lthVal - prevLth,
-    lthSopr: getLatestValue(lthSopr),
-    sthSopr: getLatestValue(sthSopr),
-    accumulationTrendScore: getLatestValue(accumulation),
+    lthSupply: lth,
+    lthSupplyPercent: total && (lth! / total) * 100,
+    sthSupply: sth,
+    sthSupplyPercent: total && (sth! / total) * 100,
+    lthNetChange: dailyChange(lthSupply),
+    lthSopr: latest(lthSopr),
+    sthSopr: latest(sthSopr),
+    accumulationTrendScore: latest(accumulation),
     timestamp: new Date().toISOString(),
+    source: 'glassnode',
   };
 }
 
-/**
- * Get whale address metrics
- */
+/** Whale address metrics. Glassnode only: no free source publishes them. */
 export async function getWhaleMetrics(asset: 'BTC' | 'ETH' = 'BTC'): Promise<WhaleMetrics | null> {
+  if (!isGlassnodeConfigured()) return null;
+  const params = { a: asset, i: '24h' };
   const [whaleCount, top1Percent] = await Promise.all([
-    glassnodeFetch<Array<{ t: number; v: number }>>('/metrics/addresses/min_1k_count', { a: asset, i: '24h' }),
-    glassnodeFetch<Array<{ t: number; v: number }>>('/metrics/distribution/balance_1pct_holders', { a: asset, i: '24h' }),
+    glassnodeFetch<SeriesPoint[]>('/metrics/addresses/min_1k_count', params),
+    glassnodeFetch<SeriesPoint[]>('/metrics/distribution/balance_1pct_holders', params),
   ]);
-
-  const whaleCountVal = getLatestValue(whaleCount);
-  const prevWhaleCount = whaleCount && whaleCount.length > 1 ? whaleCount[whaleCount.length - 2].v : whaleCountVal;
+  if (latest(whaleCount) === null && latest(top1Percent) === null) return null;
 
   return {
     asset,
-    whaleCount: whaleCountVal,
-    whaleBalance: 0,
-    whaleNetChange: whaleCountVal - prevWhaleCount,
-    top1PercentSupply: getLatestValue(top1Percent),
-    top10PercentSupply: 0,
+    whaleCount: latest(whaleCount),
+    whaleBalance: null,
+    whaleNetChange: dailyChange(whaleCount),
+    top1PercentSupply: latest(top1Percent),
+    top10PercentSupply: null,
     timestamp: new Date().toISOString(),
+    source: 'glassnode',
   };
 }
 
 /**
- * Get derivatives/funding metrics
+ * Perpetual funding and open interest: Glassnode when a key is configured,
+ * otherwise the venues themselves, with the rate weighted by open interest.
+ * `fundingRate` is a decimal per 8 hours (0.0001 = 0.01%).
  */
 export async function getFundingMetrics(asset: 'BTC' | 'ETH' = 'BTC'): Promise<FundingData | null> {
-  const [fundingRate, openInterest, longLiq, shortLiq] = await Promise.all([
-    glassnodeFetch<Array<{ t: number; v: number }>>('/metrics/derivatives/funding_rate_perpetual_all', { a: asset, i: '24h' }),
-    glassnodeFetch<Array<{ t: number; v: number }>>('/metrics/derivatives/futures_open_interest_sum', { a: asset, i: '24h' }),
-    glassnodeFetch<Array<{ t: number; v: number }>>('/metrics/derivatives/futures_liquidated_volume_long_sum', { a: asset, i: '24h' }),
-    glassnodeFetch<Array<{ t: number; v: number }>>('/metrics/derivatives/futures_liquidated_volume_short_sum', { a: asset, i: '24h' }),
-  ]);
+  if (isGlassnodeConfigured()) {
+    const params = { a: asset, i: '24h' };
+    const [fundingRate, openInterest, longLiq, shortLiq] = await Promise.all(
+      [
+        '/metrics/derivatives/funding_rate_perpetual_all',
+        '/metrics/derivatives/futures_open_interest_sum',
+        '/metrics/derivatives/futures_liquidated_volume_long_sum',
+        '/metrics/derivatives/futures_liquidated_volume_short_sum',
+      ].map((endpoint) => glassnodeFetch<SeriesPoint[]>(endpoint, params)),
+    );
+    if (latest(fundingRate) !== null) {
+      return {
+        asset,
+        fundingRate: latest(fundingRate),
+        fundingRatePerpetual: latest(fundingRate),
+        openInterest: latest(openInterest),
+        openInterestChange24h: dailyChangePercent(openInterest),
+        longLiquidations: latest(longLiq),
+        shortLiquidations: latest(shortLiq),
+        timestamp: new Date().toISOString(),
+        source: 'glassnode',
+      };
+    }
+  }
 
-  const oiVal = getLatestValue(openInterest);
-  const prevOi = openInterest && openInterest.length > 1 ? openInterest[openInterest.length - 2].v : oiVal;
+  const { getFundingRates } = await import('@/lib/funding-rates');
+  const rates = (await getFundingRates({ symbol: asset })).filter((r) => r.openInterest > 0);
+  const openInterest = rates.reduce((sum, r) => sum + r.openInterest, 0);
+  if (openInterest === 0) return null;
+  const rate = rates.reduce((sum, r) => sum + r.fundingRate8h * r.openInterest, 0) / openInterest / 100;
 
   return {
     asset,
-    fundingRate: getLatestValue(fundingRate),
-    fundingRatePerpetual: getLatestValue(fundingRate),
-    openInterest: oiVal,
-    openInterestChange24h: ((oiVal - prevOi) / prevOi) * 100,
-    longLiquidations: getLatestValue(longLiq),
-    shortLiquidations: getLatestValue(shortLiq),
+    fundingRate: rate,
+    fundingRatePerpetual: rate,
+    openInterest,
+    openInterestChange24h: null,
+    longLiquidations: null,
+    shortLiquidations: null,
     timestamp: new Date().toISOString(),
+    source: 'exchanges',
   };
 }
 
+type Signal = 'bullish' | 'bearish' | 'neutral';
+
+/** Bullish below `low`, bearish above `high`. */
+const contrarian = (value: number, low: number, high: number): Signal =>
+  value < low ? 'bullish' : value > high ? 'bearish' : 'neutral';
+
 /**
- * Get comprehensive on-chain health assessment
+ * On-chain health score from the metrics that are really available. Missing
+ * ones are left out of the score, not counted as neutral. Null when fewer than
+ * two are available, because one signal is not an assessment.
  */
 export async function getOnChainHealthAssessment(asset: 'BTC' | 'ETH' = 'BTC'): Promise<{
   overallScore: number;
-  signals: Array<{ metric: string; value: number; signal: 'bullish' | 'bearish' | 'neutral'; weight: number }>;
+  signals: Array<{ metric: string; value: number; signal: Signal; weight: number }>;
   summary: string;
-}> {
+} | null> {
   const [metrics, exchangeFlows, lthMetrics] = await Promise.all([
     getOnChainMetrics(asset),
     getExchangeFlows(asset),
     getLongTermHolderMetrics(asset),
   ]);
 
-  const signals: Array<{ metric: string; value: number; signal: 'bullish' | 'bearish' | 'neutral'; weight: number }> = [];
+  const signals: Array<{ metric: string; value: number; signal: Signal; weight: number }> = [];
+  const add = (metric: string, value: number | null | undefined, weight: number, judge: (v: number) => Signal) => {
+    if (value !== null && value !== undefined) signals.push({ metric, value, signal: judge(value), weight });
+  };
 
-  // MVRV Z-Score analysis
-  if (metrics) {
-    let mvrvSignal: 'bullish' | 'bearish' | 'neutral' = 'neutral';
-    if (metrics.mvrvZScore < 0) mvrvSignal = 'bullish';
-    else if (metrics.mvrvZScore > 7) mvrvSignal = 'bearish';
-    signals.push({ metric: 'MVRV Z-Score', value: metrics.mvrvZScore, signal: mvrvSignal, weight: 25 });
-
-    // SOPR analysis
-    let soprSignal: 'bullish' | 'bearish' | 'neutral' = 'neutral';
-    if (metrics.sopr < 1) soprSignal = 'bullish';
-    else if (metrics.sopr > 1.05) soprSignal = 'bearish';
-    signals.push({ metric: 'SOPR', value: metrics.sopr, signal: soprSignal, weight: 20 });
-
-    // Supply in profit
-    let profitSignal: 'bullish' | 'bearish' | 'neutral' = 'neutral';
-    if (metrics.profitSupplyPercent < 50) profitSignal = 'bullish';
-    else if (metrics.profitSupplyPercent > 95) profitSignal = 'bearish';
-    signals.push({ metric: 'Supply in Profit', value: metrics.profitSupplyPercent, signal: profitSignal, weight: 15 });
-  }
-
-  // Exchange flows. Without Glassnode every other input here is an empty zero, so
-  // a lone real netflow from the fallback source would swing the whole score.
-  if (exchangeFlows) {
-    const netflow = exchangeFlows.source === 'glassnode' ? exchangeFlows.exchangeNetflow : 0;
-    let flowSignal: 'bullish' | 'bearish' | 'neutral' = 'neutral';
-    if (netflow < 0) flowSignal = 'bullish'; // Outflows are bullish
-    else if (netflow > 0) flowSignal = 'bearish';
-    signals.push({ metric: 'Exchange Netflow', value: netflow, signal: flowSignal, weight: 20 });
-  }
-
-  // LTH behavior
-  if (lthMetrics) {
-    let lthSignal: 'bullish' | 'bearish' | 'neutral' = 'neutral';
-    if (lthMetrics.accumulationTrendScore > 0.5) lthSignal = 'bullish';
-    else if (lthMetrics.accumulationTrendScore < -0.5) lthSignal = 'bearish';
-    signals.push({ metric: 'Accumulation Trend', value: lthMetrics.accumulationTrendScore, signal: lthSignal, weight: 20 });
-  }
-
-  // Calculate overall score
-  let totalWeight = 0;
-  let weightedScore = 0;
-  for (const signal of signals) {
-    totalWeight += signal.weight;
-    if (signal.signal === 'bullish') weightedScore += signal.weight;
-    else if (signal.signal === 'neutral') weightedScore += signal.weight * 0.5;
-  }
-  const overallScore = totalWeight > 0 ? (weightedScore / totalWeight) * 100 : 50;
-
-  // Generate summary
-  const bullishCount = signals.filter(s => s.signal === 'bullish').length;
-  const bearishCount = signals.filter(s => s.signal === 'bearish').length;
-  let summary = '';
-  if (overallScore >= 70) {
-    summary = `Strong bullish on-chain signals for ${asset}. ${bullishCount} of ${signals.length} metrics indicate accumulation.`;
-  } else if (overallScore >= 50) {
-    summary = `Mixed on-chain signals for ${asset}. Market structure is neutral with ${bullishCount} bullish and ${bearishCount} bearish indicators.`;
+  if (metrics?.mvrvZScore != null) {
+    add('MVRV Z-Score', metrics.mvrvZScore, 25, (v) => contrarian(v, 0, 7));
   } else {
-    summary = `Cautionary on-chain signals for ${asset}. ${bearishCount} of ${signals.length} metrics suggest distribution.`;
+    // Below 1 the average coin is held at a loss; tops have formed above about 3.5
+    add('MVRV', metrics?.mvrv, 25, (v) => contrarian(v, 1, 3.5));
+  }
+  add('SOPR', metrics?.sopr, 20, (v) => contrarian(v, 1, 1.05));
+  add('Supply in Profit', metrics?.profitSupplyPercent, 15, (v) => contrarian(v, 50, 95));
+  // Coins leaving exchanges are bullish
+  add('Exchange Netflow', exchangeFlows?.exchangeNetflow, 20, (v) => contrarian(v, 0, 0));
+  add('Accumulation Trend', lthMetrics?.accumulationTrendScore, 20, (v) =>
+    v > 0.5 ? 'bullish' : v < -0.5 ? 'bearish' : 'neutral',
+  );
+
+  if (signals.length < 2) return null;
+
+  const totalWeight = signals.reduce((sum, s) => sum + s.weight, 0);
+  const weighted = signals.reduce(
+    (sum, s) => sum + (s.signal === 'bullish' ? s.weight : s.signal === 'neutral' ? s.weight * 0.5 : 0),
+    0,
+  );
+  const overallScore = Math.round((weighted / totalWeight) * 1000) / 10;
+  const count = (signal: Signal) => signals.filter((s) => s.signal === signal).length;
+
+  let summary: string;
+  if (signals.length < 3) {
+    const lean = overallScore >= 70 ? 'lean bullish' : overallScore >= 50 ? 'are mixed' : 'lean bearish';
+    summary = `On-chain signals for ${asset} ${lean}, but only ${signals.length} of 5 metrics are available, so treat this as a weak reading.`;
+  } else if (overallScore >= 70) {
+    summary = `Strong bullish on-chain signals for ${asset}. ${count('bullish')} of ${signals.length} metrics indicate accumulation.`;
+  } else if (overallScore >= 50) {
+    summary = `Mixed on-chain signals for ${asset}. Market structure is neutral with ${count('bullish')} bullish and ${count('bearish')} bearish indicators.`;
+  } else {
+    summary = `Cautionary on-chain signals for ${asset}. ${count('bearish')} of ${signals.length} metrics suggest distribution.`;
   }
 
   return { overallScore, signals, summary };

@@ -905,7 +905,7 @@ export const TAGS: Record<string, Tag> = {
     icon: '🧪',
     category: 'event',
     keywords: ['testnet', 'devnet', 'beta', 'test network', 'incentivized testnet'],
-    relatedTags: ['developer', 'airdrop'],
+    relatedTags: ['developer', 'airdrops'],
     priority: 60,
   },
   'mainnet': {
@@ -935,7 +935,7 @@ export const TAGS: Record<string, Tag> = {
     icon: '💨',
     category: 'entity',
     keywords: ['blur', 'blur nft', 'blur marketplace'],
-    relatedTags: ['nft', 'ethereum', 'airdrop'],
+    relatedTags: ['nft', 'ethereum', 'airdrops'],
     priority: 60,
   },
   'blackrock': {

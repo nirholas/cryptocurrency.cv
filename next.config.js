@@ -302,20 +302,17 @@ const nextConfig = {
   },
 
   // ================================================================
-  // Rewrites — /llms-full.txt → dynamic API route (static file fallback)
+  // Rewrites. /llms-full.txt, /.well-known/agent.json and ai-plugin.json are
+  // not here: the files in public/ are served as they are.
   // ================================================================
   async rewrites() {
     return {
       // beforeFiles: runs before Next.js checks public/ static files,
-      // so the dynamic API route always wins over public/llms-full.txt.
+      // so the API route wins over a public/ file of the same name.
       beforeFiles: [
         {
           source: '/openapi.json',
           destination: '/api/openapi.json',
-        },
-        {
-          source: '/llms-full.txt',
-          destination: '/api/llms-full.txt',
         },
         {
           source: '/.well-known/x402',
@@ -324,14 +321,6 @@ const nextConfig = {
         {
           source: '/.well-known/agents.json',
           destination: '/api/well-known/agents',
-        },
-        {
-          source: '/.well-known/agent.json',
-          destination: '/api/well-known/agents',
-        },
-        {
-          source: '/.well-known/ai-plugin.json',
-          destination: '/api/well-known/ai-plugin',
         },
         // Common convenience aliases
         {

@@ -140,6 +140,45 @@ describe('claims checked against the code', () => {
     }
   });
 
+  it('states the same tool counts in the README and docs', () => {
+    const counts = new Set([MCP_TOOLS.length, 59]);
+    for (const file of [
+      'README.md',
+      'AGENTS.md',
+      'llms.txt',
+      'llms-full.txt',
+      'docs/AGENTS.md',
+      'docs/ARCHITECTURE.md',
+      'docs/examples/ai-platforms.md',
+      'docs/integrations/index.md',
+      'docs/integrations/mcp.md',
+      'docs/reference/integrations.md',
+    ]) {
+      const stated = [...read(file).matchAll(/\b(\d{2}) (?:hosted |local )?tools\b/g)].map((m) => Number(m[1]));
+      expect(stated.filter((n) => !counts.has(n)), file).toEqual([]);
+    }
+  });
+
+  it('serves the checked documents, not an older copy', async () => {
+    const config = read('next.config.js');
+    for (const path of ['/llms-full.txt', '/.well-known/agent.json', '/.well-known/ai-plugin.json']) {
+      expect(config).not.toMatch(new RegExp(`source: '${path.replaceAll('.', '\\.')}',\\s*destination`));
+    }
+    const plugin = await import('@/app/api/well-known/ai-plugin/route');
+    expect(await plugin.GET().json()).toEqual(JSON.parse(DOCUMENTS['public/.well-known/ai-plugin.json']));
+    const full = await import('@/app/api/llms-full.txt/route');
+    expect(await (await full.GET()).text()).toBe(DOCUMENTS['public/llms-full.txt']);
+  });
+
+  it('agents.json says which endpoints are free and whether payments are on', async () => {
+    const { GET } = await import('@/app/api/well-known/agents/route');
+    const text = await (await GET()).text();
+    expect(text).not.toContain('All API endpoints require x402');
+    expect(text).not.toContain('350+ endpoints');
+    expect(text).toContain(`${FREE_TIER_RATE_LIMIT.requests} requests/hour`);
+    expect(JSON.parse(text).payment.enabled).toBe(false);
+  });
+
   it('only documents hosted MCP tools that exist', () => {
     const section = DOCUMENTS['public/llms-full.txt']
       .split('## MCP Tool Signatures')[1]

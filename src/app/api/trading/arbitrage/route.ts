@@ -25,8 +25,10 @@ import { type NextRequest, NextResponse } from 'next/server';
 import {
   scanArbitrageOpportunities,
   getMonitorState,
+  summarizeOpportunities,
   type ArbitrageOpportunity,
 } from '@/lib/arbitrage-scanner';
+import { normalizeBaseSymbol } from '@/lib/orderbook-aggregator';
 import { intParam, numParam } from '@/lib/query-params';
 
 export const revalidate = 60; // ISR: arbitrage data refreshes every 1 min
@@ -68,9 +70,10 @@ export async function GET(request: NextRequest) {
 
     // Apply filters
     if (symbol) {
-      const upperSymbol = symbol.toUpperCase();
-      opportunities = opportunities.filter((o) => o.symbol.includes(upperSymbol));
-      triangular = triangular.filter((t) => t.path.some((p) => p.includes(upperSymbol)));
+      // Exact asset: matching substrings made SOL return SOLV as well
+      const base = normalizeBaseSymbol(symbol);
+      opportunities = opportunities.filter((o) => normalizeBaseSymbol(o.symbol) === base);
+      triangular = triangular.filter((t) => t.path.includes(base));
     }
 
     if (exchange) {
@@ -102,8 +105,14 @@ export async function GET(request: NextRequest) {
       }
     };
 
-    opportunities = opportunities.sort(sortFn).slice(0, limit);
-    triangular = triangular.sort((a, b) => b.profitPercent - a.profitPercent).slice(0, limit);
+    if (type === 'spot') opportunities = opportunities.filter((o) => o.direction === 'spot');
+
+    // Copies: the scan result is cached and shared between requests
+    opportunities = [...opportunities].sort(sortFn).slice(0, limit);
+    triangular = [...triangular].sort((a, b) => b.profitPercent - a.profitPercent).slice(0, limit);
+
+    // Describes the rows returned, not the whole unfiltered scan
+    const summary = { ...result.summary, ...summarizeOpportunities(opportunities) };
 
     // Prepare response based on type
     let responseData: Record<string, unknown>;
@@ -111,8 +120,8 @@ export async function GET(request: NextRequest) {
     switch (type) {
       case 'spot':
         responseData = {
-          opportunities: opportunities.filter((o) => o.direction === 'spot'),
-          summary: result.summary,
+          opportunities,
+          summary,
         };
         break;
 
@@ -135,7 +144,7 @@ export async function GET(request: NextRequest) {
         responseData = {
           opportunities,
           triangular,
-          summary: result.summary,
+          summary,
           priceData: view === 'full' ? result.priceData : undefined,
         };
     }
@@ -156,10 +165,12 @@ export async function GET(request: NextRequest) {
           },
           sortBy,
           limit,
-          returned: opportunities.length + triangular.length,
+          returned:
+            (type === 'triangular' ? 0 : opportunities.length) +
+            (type === 'spot' ? 0 : triangular.length),
           processingTime: `${processingTime}ms`,
           lastUpdated: result.lastUpdated,
-          exchanges: ['binance', 'bybit', 'okx', 'kraken', 'coinbase', 'kucoin'],
+          exchanges: ['binance', 'bybit', 'okx', 'kraken', 'kucoin'],
         },
       },
       {
@@ -192,7 +203,7 @@ export async function HEAD() {
     headers: {
       'X-API-Version': '1.0',
       'X-Supported-Types': 'all,spot,triangular',
-      'X-Supported-Exchanges': 'binance,bybit,okx,kraken,coinbase,kucoin',
+      'X-Supported-Exchanges': 'binance,bybit,okx,kraken,kucoin',
       'X-Rate-Limit': '60/min',
       'X-Cache-TTL': '10s',
     },

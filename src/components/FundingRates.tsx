@@ -16,12 +16,25 @@ import { Skeleton } from "@/components/ui/Skeleton";
 interface FundingRate {
   symbol: string;
   exchange?: string;
+  /** Decimal per funding interval (0.0001 = 0.01%). */
   fundingRate: number;
-  nextFundingTime?: number;
+  /** Decimal per year. */
+  annualizedRate?: number;
+  fundingIntervalHours?: number;
+  nextFundingTime?: number | string;
   markPrice?: number;
 }
 
 type SortField = "symbol" | "rate" | "annualized";
+
+/**
+ * Yearly rate in percent. Venues settle every 1, 4 or 8 hours, so rates are only
+ * comparable once annualized; 8 hours is assumed when the source does not say.
+ */
+export function annualizedPercent(r: FundingRate): number {
+  const yearly = r.annualizedRate ?? r.fundingRate * (24 / (r.fundingIntervalHours || 8)) * 365;
+  return yearly * 100;
+}
 
 export default function FundingRates() {
   const [rates, setRates] = useState<FundingRate[]>([]);
@@ -75,6 +88,8 @@ export default function FundingRates() {
       let cmp = 0;
       if (sortField === "symbol") {
         cmp = a.symbol.localeCompare(b.symbol);
+      } else if (sortField === "annualized") {
+        cmp = Math.abs(annualizedPercent(b)) - Math.abs(annualizedPercent(a));
       } else {
         // Sort by absolute funding rate value
         cmp = Math.abs(b.fundingRate) - Math.abs(a.fundingRate);
@@ -83,8 +98,6 @@ export default function FundingRates() {
     });
     return copy;
   }, [rates, sortField, sortAsc]);
-
-  const annualized = (rate: number) => rate * 3 * 365 * 100; // 8h funding × 3 × 365
 
   const SortButton = ({
     field,
@@ -171,7 +184,7 @@ export default function FundingRates() {
               ) : (
                 sorted.map((r, idx) => {
                   const rate = r.fundingRate;
-                  const ann = annualized(rate);
+                  const ann = annualizedPercent(r);
                   const isPositive = rate >= 0;
                   const colorClass = isPositive
                     ? "text-green-600 dark:text-green-400"
@@ -188,6 +201,11 @@ export default function FundingRates() {
                       <td className={cn("py-2 text-right font-mono", colorClass)}>
                         {isPositive ? "+" : ""}
                         {(rate * 100).toFixed(4)}%
+                        {r.fundingIntervalHours ? (
+                          <span className="ml-1 text-xs text-text-tertiary">
+                            /{r.fundingIntervalHours}h
+                          </span>
+                        ) : null}
                       </td>
                       <td
                         className={cn(

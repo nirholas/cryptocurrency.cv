@@ -47,8 +47,9 @@ export function formatCurrency(
   }
 
   // Small prices (< $1) need more decimals
-  const defaultMax = value < 1 ? 6 : value < 100 ? 4 : 2;
-  const defaultMin = value < 1 ? 4 : 2;
+  const size = Math.abs(value);
+  const defaultMax = size < 1 ? 6 : size < 100 ? 4 : 2;
+  const defaultMin = size < 1 ? 4 : 2;
 
   return new Intl.NumberFormat('en-US', {
     style: 'currency',

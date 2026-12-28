@@ -1,6 +1,13 @@
 import { NextRequest } from 'next/server';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+// safeFetch sends through undici's own fetch, not the global one
+const pinnedFetch = vi.hoisted(() => vi.fn());
+vi.mock('@/lib/safe-fetch-dispatcher', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/lib/safe-fetch-dispatcher')>()),
+  pinnedFetch,
+}));
+
 import { POST } from './route';
 
 function post(url: string) {
@@ -14,6 +21,7 @@ function post(url: string) {
 describe('POST /api/news/extract', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    pinnedFetch.mockReset();
     vi.spyOn(console, 'error').mockImplementation(() => {});
   });
 
@@ -24,7 +32,7 @@ describe('POST /api/news/extract', () => {
   it.each(['http://[::ffff:a9fe:a9fe]/latest/meta-data/', 'http://0x7f000001/', 'http://100.64.0.1/'])(
     'refuses %s without fetching it',
     async (url) => {
-      const fetchSpy = vi.spyOn(globalThis, 'fetch');
+      const fetchSpy = pinnedFetch;
 
       const res = await POST(post(url));
 
@@ -34,7 +42,7 @@ describe('POST /api/news/extract', () => {
   );
 
   it.each(['{"url":', 'null'])('returns 400 for body %s without fetching', async (body) => {
-    const fetchSpy = vi.spyOn(globalThis, 'fetch');
+    const fetchSpy = pinnedFetch;
 
     const res = await POST(
       new NextRequest('http://localhost/api/news/extract', {
@@ -49,9 +57,7 @@ describe('POST /api/news/extract', () => {
   });
 
   it('refuses a public page that redirects to the metadata server', async () => {
-    const fetchSpy = vi
-      .spyOn(globalThis, 'fetch')
-      .mockResolvedValueOnce(
+    const fetchSpy = pinnedFetch.mockResolvedValueOnce(
         new Response(null, { status: 302, headers: { location: 'http://169.254.169.254/computeMetadata/v1/' } }),
       );
 
@@ -65,7 +71,7 @@ describe('POST /api/news/extract', () => {
     const filler = 'Bitcoin rallied as spot ETF inflows reached a new weekly record. '.repeat(3);
     const html = `<html><body><article><p>${filler}</p>`
       + '<p><scr<script>x</script>ipt>alert(1)</script>Rates &amp;lt;b&amp;gt; up</p></article></body></html>';
-    vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(
+    pinnedFetch.mockResolvedValueOnce(
       new Response(html, { status: 200, headers: { 'content-type': 'text/html' } }),
     );
 

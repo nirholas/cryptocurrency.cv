@@ -27,7 +27,7 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
   return generateSEOMetadata({
     title: "Crypto Events Calendar",
     description:
-      "Stay up to date with upcoming crypto conferences, network upgrades, token launches, AMAs, and community events. Never miss an important date in crypto.",
+      "Stay up to date with upcoming crypto conferences, network upgrades, token unlocks, Fed meetings and US inflation releases. Never miss an important date in crypto.",
     path: "/events",
     locale,
     tags: [
@@ -35,7 +35,7 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
       "crypto calendar",
       "blockchain conferences",
       "network upgrades",
-      "token launches",
+      "token unlocks",
     ],
   });
 }
@@ -61,8 +61,8 @@ export default async function EventsPage({ params }: Props) {
             </h1>
           </div>
           <p className="max-w-2xl text-text-secondary">
-            Track upcoming crypto conferences, network upgrades, token launches,
-            AMAs, and community events. Click any date to see scheduled events.
+            Track upcoming crypto conferences, network upgrades, token unlocks and
+            the macro dates that move markets. Click any date to see scheduled events.
           </p>
         </div>
 

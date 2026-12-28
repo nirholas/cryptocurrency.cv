@@ -1,6 +1,13 @@
 import { NextRequest } from 'next/server';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+// safeFetch sends through undici's own fetch, not the global one
+const pinnedFetch = vi.hoisted(() => vi.fn());
+vi.mock('@/lib/safe-fetch-dispatcher', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/lib/safe-fetch-dispatcher')>()),
+  pinnedFetch,
+}));
+
 import { POST } from './route';
 
 function testWebhook(webhook_url: unknown) {
@@ -14,6 +21,7 @@ function testWebhook(webhook_url: unknown) {
 describe('POST /api/arbitrage action=test', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    pinnedFetch.mockReset();
   });
 
   afterEach(() => {
@@ -21,7 +29,7 @@ describe('POST /api/arbitrage action=test', () => {
   });
 
   it('refuses a private webhook_url without sending anything', async () => {
-    const fetchSpy = vi.spyOn(globalThis, 'fetch');
+    const fetchSpy = pinnedFetch;
 
     const res = await POST(testWebhook('http://169.254.169.254/latest/meta-data/'));
 
@@ -31,9 +39,7 @@ describe('POST /api/arbitrage action=test', () => {
   });
 
   it('does not follow a webhook redirect into private address space', async () => {
-    const fetchSpy = vi
-      .spyOn(globalThis, 'fetch')
-      .mockResolvedValueOnce(new Response(null, { status: 307, headers: { location: 'http://10.0.0.5:8080/admin' } }));
+    const fetchSpy = pinnedFetch.mockResolvedValueOnce(new Response(null, { status: 307, headers: { location: 'http://10.0.0.5:8080/admin' } }));
 
     const res = await POST(testWebhook('https://93.184.216.34/hook'));
 
@@ -42,7 +48,7 @@ describe('POST /api/arbitrage action=test', () => {
   });
 
   it('reports a non-2xx webhook response as unsuccessful without echoing errors', async () => {
-    vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(new Response('nope', { status: 500 }));
+    pinnedFetch.mockResolvedValueOnce(new Response('nope', { status: 500 }));
 
     const res = await POST(testWebhook('https://93.184.216.34/hook'));
     const body = await res.json();

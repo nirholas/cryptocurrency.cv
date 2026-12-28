@@ -24,14 +24,18 @@ import {
 interface CalendarEvent {
   id: string;
   title: string;
+  /** First day, YYYY-MM-DD */
   date: string;
-  type: "conference" | "upgrade" | "launch" | "ama" | "other";
-  description?: string;
+  /** Last day, for events longer than one day */
+  endDate?: string;
+  category: "conference" | "upgrade" | "macro" | "halving" | "unlock";
+  location?: string;
+  importance: "critical" | "high" | "medium" | "low";
   link?: string;
-  featured?: boolean;
+  estimated?: boolean;
 }
 
-type EventType = CalendarEvent["type"];
+type EventType = CalendarEvent["category"];
 
 /* ---------- Helpers ------------------------------------------------------- */
 
@@ -51,20 +55,20 @@ const EVENT_TYPE_CONFIG: Record<
     dot: "bg-purple-500",
     bg: "bg-purple-500/10",
   },
-  launch: {
-    label: "Launch",
+  macro: {
+    label: "Macro",
     color: "text-green-500",
     dot: "bg-green-500",
     bg: "bg-green-500/10",
   },
-  ama: {
-    label: "AMA",
+  halving: {
+    label: "Halving",
     color: "text-orange-500",
     dot: "bg-orange-500",
     bg: "bg-orange-500/10",
   },
-  other: {
-    label: "Other",
+  unlock: {
+    label: "Token Unlock",
     color: "text-text-tertiary",
     dot: "bg-text-tertiary",
     bg: "bg-surface-secondary",
@@ -81,9 +85,17 @@ function toDateKey(d: Date): string {
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
 }
 
+/**
+ * A YYYY-MM-DD day as local midnight. `new Date("2027-01-26")` is midnight UTC,
+ * which is still the day before in the Americas.
+ */
+export function parseDay(day: string): Date {
+  const [year, month, date] = day.split("-").map(Number);
+  return new Date(year, month - 1, date);
+}
+
 function formatDate(dateStr: string): string {
-  const d = new Date(dateStr);
-  return d.toLocaleDateString("en-US", {
+  return parseDay(dateStr).toLocaleDateString("en-US", {
     weekday: "short",
     month: "short",
     day: "numeric",
@@ -91,15 +103,31 @@ function formatDate(dateStr: string): string {
   });
 }
 
-function isThisWeek(dateStr: string): boolean {
-  const now = new Date();
-  const target = new Date(dateStr);
-  const startOfWeek = new Date(now);
-  startOfWeek.setDate(now.getDate() - now.getDay());
-  startOfWeek.setHours(0, 0, 0, 0);
-  const endOfWeek = new Date(startOfWeek);
-  endOfWeek.setDate(startOfWeek.getDate() + 7);
-  return target >= startOfWeek && target < endOfWeek;
+function formatEventDate(evt: CalendarEvent): string {
+  const range = evt.endDate
+    ? `${formatDate(evt.date)} – ${formatDate(evt.endDate)}`
+    : formatDate(evt.date);
+  return evt.estimated ? `${range} (estimated)` : range;
+}
+
+/** Every day an event covers, as YYYY-MM-DD. */
+export function eventDays(evt: Pick<CalendarEvent, "date" | "endDate">): string[] {
+  const last = evt.endDate ?? evt.date;
+  const days = [evt.date];
+  const day = parseDay(evt.date);
+  while (days[days.length - 1] < last) {
+    day.setDate(day.getDate() + 1);
+    days.push(toDateKey(day));
+  }
+  return days;
+}
+
+function isThisWeek(evt: CalendarEvent): boolean {
+  const start = new Date();
+  start.setDate(start.getDate() - start.getDay());
+  const end = new Date(start);
+  end.setDate(start.getDate() + 6);
+  return (evt.endDate ?? evt.date) >= toDateKey(start) && evt.date <= toDateKey(end);
 }
 
 function getCalendarDays(year: number, month: number) {
@@ -127,30 +155,11 @@ function getCalendarDays(year: number, month: number) {
   return days;
 }
 
-/* ---------- Demo data ---------------------------------------------------- */
-
-const DEMO_EVENTS: CalendarEvent[] = [
-  { id: "1", title: "Bitcoin 2026 Conference", date: "2026-03-04", type: "conference", description: "The world's largest Bitcoin conference returns with 30,000+ attendees, keynotes from industry leaders, and major product announcements.", link: "https://b.tc/conference", featured: true },
-  { id: "2", title: "Ethereum Dencun v2 Upgrade", date: "2026-03-08", type: "upgrade", description: "Major Ethereum network upgrade focusing on further scaling improvements and proto-danksharding enhancements.", featured: true },
-  { id: "3", title: "Solana Breakpoint", date: "2026-03-12", type: "conference", description: "Solana's annual developer and ecosystem conference featuring new product launches and partnership announcements.", featured: true },
-  { id: "4", title: "Chainlink CCIP v2 Launch", date: "2026-03-06", type: "launch", description: "Cross-Chain Interoperability Protocol v2 launch with enhanced security and new chain support." },
-  { id: "5", title: "Uniswap v5 Launch", date: "2026-03-10", type: "launch", description: "Next generation of the leading DEX with hooks framework and gas optimizations." },
-  { id: "6", title: "Polygon zkEVM Type 1 Upgrade", date: "2026-03-14", type: "upgrade", description: "Polygon achieving full Ethereum bytecode compatibility for its zkEVM." },
-  { id: "7", title: "Vitalik AMA on /r/ethereum", date: "2026-03-15", type: "ama", description: "Monthly community AMA session with Ethereum co-founder Vitalik Buterin." },
-  { id: "8", title: "ETHDenver Side Events", date: "2026-03-17", type: "conference", description: "Week-long hackathon and community events in Denver, Colorado." },
-  { id: "9", title: "Arbitrum Stylus Mainnet", date: "2026-03-19", type: "launch", description: "Rust and C++ smart contract support goes live on Arbitrum mainnet." },
-  { id: "10", title: "Cosmos Hub v20 Upgrade", date: "2026-03-22", type: "upgrade", description: "Interchain Security v2 and Partial Set Security updates." },
-  { id: "11", title: "Token2049 Dubai", date: "2026-03-25", type: "conference", description: "Premier crypto conference in Dubai with 10,000+ attendees." },
-  { id: "12", title: "CZ AMA on X Spaces", date: "2026-03-26", type: "ama", description: "Changpeng Zhao discusses market outlook and future of Binance." },
-  { id: "13", title: "Sui Move 2 Launch", date: "2026-03-28", type: "launch", description: "Major upgrade to the Move programming language on Sui network." },
-  { id: "14", title: "zkSync Boojum Upgrade", date: "2026-03-30", type: "upgrade", description: "New proof system upgrade improving throughput and reducing costs." },
-  { id: "15", title: "Aptos Community Call", date: "2026-03-20", type: "ama", description: "Monthly developer call covering ecosystem updates and roadmap." },
-];
-
 /* ---------- Component ---------------------------------------------------- */
 
 export default function EventCalendar() {
   const [events, setEvents] = useState<CalendarEvent[]>([]);
+  const [failed, setFailed] = useState(false);
   const [loading, setLoading] = useState(true);
   const [currentMonth, setCurrentMonth] = useState(() => {
     const now = new Date();
@@ -160,22 +169,20 @@ export default function EventCalendar() {
 
   const fetchEvents = useCallback(async () => {
     try {
-      const res = await fetch("/api/events");
-      if (res.ok) {
-        const data = await res.json();
-        if (Array.isArray(data) && data.length > 0) {
-          setEvents(data);
-          return;
-        }
-      }
+      const res = await fetch("/api/events?limit=200");
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const data: { events?: CalendarEvent[] } = await res.json();
+      setEvents((data.events ?? []).filter((e) => e.category in EVENT_TYPE_CONFIG));
+      setFailed(false);
     } catch {
-      /* fall through */
+      setFailed(true);
+    } finally {
+      setLoading(false);
     }
-    setEvents(DEMO_EVENTS);
   }, []);
 
   useEffect(() => {
-    fetchEvents().finally(() => setLoading(false));
+    fetchEvents();
   }, [fetchEvents]);
 
   /* ── Derived data ─────────────────────────────────────────── */
@@ -183,9 +190,10 @@ export default function EventCalendar() {
   const eventsByDate = useMemo(() => {
     const map = new Map<string, CalendarEvent[]>();
     for (const evt of events) {
-      const key = evt.date;
-      if (!map.has(key)) map.set(key, []);
-      map.get(key)!.push(evt);
+      for (const key of eventDays(evt)) {
+        if (!map.has(key)) map.set(key, []);
+        map.get(key)!.push(evt);
+      }
     }
     return map;
   }, [events]);
@@ -196,15 +204,18 @@ export default function EventCalendar() {
   );
 
   const featuredEvents = useMemo(
-    () => events.filter((e) => e.featured && isThisWeek(e.date)).slice(0, 3),
+    () =>
+      events
+        .filter((e) => (e.importance === "critical" || e.importance === "high") && isThisWeek(e))
+        .slice(0, 3),
     [events]
   );
 
   const upcomingEvents = useMemo(() => {
-    const now = new Date();
+    const today = toDateKey(new Date());
     return [...events]
-      .filter((e) => new Date(e.date) >= now)
-      .sort((a, b) => new Date(a.date).getTime() - new Date(b.date).getTime())
+      .filter((e) => (e.endDate ?? e.date) >= today)
+      .sort((a, b) => a.date.localeCompare(b.date))
       .slice(0, 30);
   }, [events]);
 
@@ -251,6 +262,17 @@ export default function EventCalendar() {
     );
   }
 
+  if (failed) {
+    return (
+      <div className="flex flex-col items-center justify-center gap-4 rounded-lg border border-border bg-(--color-surface) py-16">
+        <p className="text-text-secondary">Events could not be loaded.</p>
+        <Button variant="outline" size="sm" onClick={fetchEvents}>
+          Try Again
+        </Button>
+      </div>
+    );
+  }
+
   return (
     <div className="space-y-10">
       {/* ── Featured Events ─────────────────────────────────── */}
@@ -261,7 +283,7 @@ export default function EventCalendar() {
           </h2>
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
             {featuredEvents.map((evt) => {
-              const cfg = EVENT_TYPE_CONFIG[evt.type];
+              const cfg = EVENT_TYPE_CONFIG[evt.category];
               return (
                 <Card
                   key={evt.id}
@@ -277,11 +299,11 @@ export default function EventCalendar() {
                       {evt.title}
                     </h3>
                     <p className="mb-3 text-sm text-text-secondary line-clamp-2">
-                      {evt.description}
+                      {evt.location}
                     </p>
                     <div className="flex items-center justify-between">
                       <span className="text-sm text-text-tertiary">
-                        {formatDate(evt.date)}
+                        {formatEventDate(evt)}
                       </span>
                       {evt.link && (
                         <a
@@ -365,7 +387,7 @@ export default function EventCalendar() {
                             key={evt.id}
                             className={cn(
                               "inline-block h-1.5 w-1.5 rounded-full",
-                              EVENT_TYPE_CONFIG[evt.type].dot
+                              EVENT_TYPE_CONFIG[evt.category].dot
                             )}
                           />
                         ))}
@@ -408,7 +430,7 @@ export default function EventCalendar() {
             ) : (
               <div className="space-y-3">
                 {selectedEvents.map((evt) => {
-                  const cfg = EVENT_TYPE_CONFIG[evt.type];
+                  const cfg = EVENT_TYPE_CONFIG[evt.category];
                   return (
                     <Card key={evt.id}>
                       <CardContent className="p-4">
@@ -418,9 +440,9 @@ export default function EventCalendar() {
                               {cfg.label}
                             </Badge>
                             <h4 className="font-semibold">{evt.title}</h4>
-                            {evt.description && (
+                            {evt.location && (
                               <p className="mt-1 text-sm text-text-secondary">
-                                {evt.description}
+                                {evt.location}
                               </p>
                             )}
                           </div>
@@ -459,7 +481,7 @@ export default function EventCalendar() {
         ) : (
           <div className="space-y-3">
             {upcomingEvents.map((evt) => {
-              const cfg = EVENT_TYPE_CONFIG[evt.type];
+              const cfg = EVENT_TYPE_CONFIG[evt.category];
               return (
                 <Card
                   key={evt.id}
@@ -482,16 +504,16 @@ export default function EventCalendar() {
                             {cfg.label}
                           </Badge>
                         </div>
-                        {evt.description && (
+                        {evt.location && (
                           <p className="mt-1 text-sm text-text-secondary line-clamp-1">
-                            {evt.description}
+                            {evt.location}
                           </p>
                         )}
                       </div>
                     </div>
 
                     <div className="flex shrink-0 items-center gap-3 text-sm text-text-tertiary">
-                      <span>{formatDate(evt.date)}</span>
+                      <span>{formatEventDate(evt)}</span>
                       {evt.link && (
                         <a
                           href={evt.link}

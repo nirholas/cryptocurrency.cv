@@ -32,6 +32,8 @@ describe('AI Enhanced Utilities', () => {
     delete process.env.ANTHROPIC_API_KEY;
     delete process.env.GROQ_API_KEY;
     delete process.env.OPENROUTER_API_KEY;
+    // Keyless providers count as configured
+    process.env.AI_DISABLE_KEYLESS = '1';
   });
 
   describe('isAIConfigured', () => {
@@ -303,7 +305,7 @@ describe('AI Enhanced Utilities', () => {
     it('throws error when no AI provider configured', async () => {
       // Use unique title to avoid cache hits
       await expect(summarizeArticle('No Provider Test ' + Date.now(), 'Content'))
-        .rejects.toThrow('No AI provider configured');
+        .rejects.toThrow('No AI provider available');
     });
 
     it('throws after exhausting the provider chain on API failure', async () => {

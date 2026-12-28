@@ -11,7 +11,8 @@ import { cn } from "@/lib/utils";
 import { Badge } from "@/components/ui/Badge";
 import { Card, CardContent } from "@/components/ui/Card";
 import { Skeleton } from "@/components/ui/Skeleton";
-import { Lock, Unlock, TrendingDown, Calendar, DollarSign, Percent, Coins } from "lucide-react";
+import { Button } from "@/components/ui/Button";
+import { Lock, Unlock, AlertTriangle, Calendar, DollarSign, Percent, Coins } from "lucide-react";
 
 /* ---------- Types -------------------------------------------------------- */
 
@@ -20,17 +21,33 @@ interface TokenUnlock {
   token: string;
   symbol: string;
   unlockDate: string;
-  amount: number;
-  valueUsd: number;
-  circulatingSupplyPercent: number;
-  previousUnlockPriceImpact?: number;
+  /** Null when the API only knows the date. */
+  amount: number | null;
+  valueUsd: number | null;
+  circulatingSupplyPercent: number | null;
 }
 
-type SeverityLevel = "critical" | "warning" | "safe";
+/** The part of `GET /api/unlocks?calendar=true` this page uses. */
+interface UnlockCalendarResponse {
+  calendar?: Array<{
+    date: string;
+    projects: Array<{
+      name: string;
+      symbol: string;
+      amount: number | null;
+      valueUsd: number | null;
+      percentCirculating: number | null;
+    }>;
+  }>;
+  note?: string;
+}
+
+type SeverityLevel = "critical" | "warning" | "safe" | "unknown";
 
 /* ---------- Helpers ------------------------------------------------------- */
 
-function getSeverity(percent: number): SeverityLevel {
+function getSeverity(percent: number | null): SeverityLevel {
+  if (percent === null) return "unknown";
   if (percent > 5) return "critical";
   if (percent >= 2) return "warning";
   return "safe";
@@ -58,16 +75,29 @@ const severityConfig: Record<
     border: "border-green-500/30",
     label: "Low Impact",
   },
+  unknown: {
+    dot: "bg-text-tertiary",
+    bg: "bg-surface-secondary",
+    border: "border-border",
+    label: "Size Unknown",
+  },
 };
 
-function formatUsd(v: number): string {
+function formatUsd(v: number | null): string {
+  if (v === null) return "—";
   if (v >= 1_000_000_000) return `$${(v / 1_000_000_000).toFixed(2)}B`;
   if (v >= 1_000_000) return `$${(v / 1_000_000).toFixed(2)}M`;
   if (v >= 1_000) return `$${(v / 1_000).toFixed(1)}K`;
   return `$${v.toFixed(0)}`;
 }
 
-function formatAmount(v: number): string {
+function formatPercent(v: number | null): string {
+  if (v === null) return "—";
+  return v > 0 && v < 0.1 ? "<0.1%" : `${v.toFixed(1)}%`;
+}
+
+function formatAmount(v: number | null): string {
+  if (v === null) return "—";
   if (v >= 1_000_000_000) return `${(v / 1_000_000_000).toFixed(2)}B`;
   if (v >= 1_000_000) return `${(v / 1_000_000).toFixed(2)}M`;
   if (v >= 1_000) return `${(v / 1_000).toFixed(1)}K`;
@@ -80,13 +110,16 @@ function formatDate(dateStr: string): string {
     month: "short",
     day: "numeric",
     year: "numeric",
+    // Unlock dates are calendar days at midnight UTC
+    timeZone: "UTC",
   });
 }
 
+/** Whole UTC days from today, 0 for today. */
 function daysUntil(dateStr: string): number {
-  const now = new Date();
-  const target = new Date(dateStr);
-  return Math.ceil((target.getTime() - now.getTime()) / (1000 * 60 * 60 * 24));
+  const today = new Date();
+  today.setUTCHours(0, 0, 0, 0);
+  return Math.round((Date.parse(dateStr) - today.getTime()) / 86_400_000);
 }
 
 function isThisWeek(dateStr: string): boolean {
@@ -94,45 +127,52 @@ function isThisWeek(dateStr: string): boolean {
   return days >= 0 && days <= 7;
 }
 
-/* ---------- Demo data ---------------------------------------------------- */
+/* ---------- Data --------------------------------------------------------- */
 
-const DEMO_UNLOCKS: TokenUnlock[] = [
-  { id: "1", token: "Arbitrum", symbol: "ARB", unlockDate: "2026-03-03", amount: 92_650_000, valueUsd: 148_000_000, circulatingSupplyPercent: 2.8, previousUnlockPriceImpact: -8.5 },
-  { id: "2", token: "Aptos", symbol: "APT", unlockDate: "2026-03-05", amount: 11_310_000, valueUsd: 95_000_000, circulatingSupplyPercent: 1.3, previousUnlockPriceImpact: -4.2 },
-  { id: "3", token: "Optimism", symbol: "OP", unlockDate: "2026-03-07", amount: 31_340_000, valueUsd: 72_000_000, circulatingSupplyPercent: 1.8, previousUnlockPriceImpact: -6.1 },
-  { id: "4", token: "Sui", symbol: "SUI", unlockDate: "2026-03-10", amount: 64_190_000, valueUsd: 210_000_000, circulatingSupplyPercent: 5.2, previousUnlockPriceImpact: -12.3 },
-  { id: "5", token: "Worldcoin", symbol: "WLD", unlockDate: "2026-03-12", amount: 37_230_000, valueUsd: 56_000_000, circulatingSupplyPercent: 3.1, previousUnlockPriceImpact: -7.8 },
-  { id: "6", token: "Starknet", symbol: "STRK", unlockDate: "2026-03-14", amount: 64_000_000, valueUsd: 43_000_000, circulatingSupplyPercent: 4.5, previousUnlockPriceImpact: -9.2 },
-  { id: "7", token: "Celestia", symbol: "TIA", unlockDate: "2026-03-18", amount: 15_830_000, valueUsd: 128_000_000, circulatingSupplyPercent: 6.1, previousUnlockPriceImpact: -15.1 },
-  { id: "8", token: "Jito", symbol: "JTO", unlockDate: "2026-03-20", amount: 8_600_000, valueUsd: 24_000_000, circulatingSupplyPercent: 0.9, previousUnlockPriceImpact: -2.1 },
-  { id: "9", token: "Pyth Network", symbol: "PYTH", unlockDate: "2026-03-22", amount: 125_000_000, valueUsd: 50_000_000, circulatingSupplyPercent: 1.6, previousUnlockPriceImpact: -3.9 },
-  { id: "10", token: "Wormhole", symbol: "W", unlockDate: "2026-03-28", amount: 600_000_000, valueUsd: 180_000_000, circulatingSupplyPercent: 7.4, previousUnlockPriceImpact: -18.5 },
-];
+/** Below this an unlock is too small to list; the API has every one. */
+const MIN_VALUE_USD = 1_000_000;
+
+export function toUnlocks(response: UnlockCalendarResponse): TokenUnlock[] {
+  return (response.calendar ?? []).flatMap(({ date, projects }) =>
+    projects
+      .filter((p) => p.valueUsd === null || p.valueUsd >= MIN_VALUE_USD)
+      .map((p) => ({
+        id: `${p.name}-${date}`,
+        token: p.name,
+        symbol: p.symbol,
+        unlockDate: date,
+        amount: p.amount,
+        valueUsd: p.valueUsd,
+        circulatingSupplyPercent: p.percentCirculating,
+      })),
+  );
+}
 
 /* ---------- Component ---------------------------------------------------- */
 
 export default function UnlocksTimeline() {
   const [unlocks, setUnlocks] = useState<TokenUnlock[]>([]);
+  const [note, setNote] = useState<string | null>(null);
+  const [failed, setFailed] = useState(false);
   const [loading, setLoading] = useState(true);
 
   const fetchUnlocks = useCallback(async () => {
     try {
-      const res = await fetch("/api/unlocks");
-      if (res.ok) {
-        const data = await res.json();
-        if (Array.isArray(data) && data.length > 0) {
-          setUnlocks(data);
-          return;
-        }
-      }
+      const res = await fetch("/api/unlocks?calendar=true&days=30&limit=50");
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const data: UnlockCalendarResponse = await res.json();
+      setUnlocks(toUnlocks(data));
+      setNote(data.note ?? null);
+      setFailed(false);
     } catch {
-      /* fall through to demo data */
+      setFailed(true);
+    } finally {
+      setLoading(false);
     }
-    setUnlocks(DEMO_UNLOCKS);
   }, []);
 
   useEffect(() => {
-    fetchUnlocks().finally(() => setLoading(false));
+    fetchUnlocks();
   }, [fetchUnlocks]);
 
   const sortedUnlocks = [...unlocks].sort(
@@ -140,7 +180,7 @@ export default function UnlocksTimeline() {
   );
 
   const thisWeek = sortedUnlocks.filter((u) => isThisWeek(u.unlockDate));
-  const totalWeekValue = thisWeek.reduce((s, u) => s + u.valueUsd, 0);
+  const totalWeekValue = thisWeek.reduce((s, u) => s + (u.valueUsd ?? 0), 0);
 
   if (loading) {
     return (
@@ -172,6 +212,18 @@ export default function UnlocksTimeline() {
     );
   }
 
+  if (failed) {
+    return (
+      <div className="flex flex-col items-center justify-center gap-4 rounded-lg border border-border bg-(--color-surface) py-16">
+        <AlertTriangle className="h-10 w-10 text-amber-500" />
+        <p className="text-text-secondary">Unlock data could not be loaded.</p>
+        <Button variant="outline" size="sm" onClick={fetchUnlocks}>
+          Try Again
+        </Button>
+      </div>
+    );
+  }
+
   return (
     <div className="space-y-10">
       {/* ── This Week's Unlocks ───────────────────────────────────── */}
@@ -193,7 +245,7 @@ export default function UnlocksTimeline() {
                   <Calendar className="h-4 w-4" />
                   This Week Total
                 </div>
-                <p className="text-2xl font-bold">{formatUsd(totalWeekValue)}</p>
+                <p className="text-2xl font-bold">{formatUsd(totalWeekValue || null)}</p>
                 <p className="mt-1 text-sm text-text-tertiary">
                   {thisWeek.length} unlock{thisWeek.length !== 1 ? "s" : ""}
                 </p>
@@ -228,7 +280,7 @@ export default function UnlocksTimeline() {
                     <p className="text-xl font-bold">{formatUsd(u.valueUsd)}</p>
                     <p className="mt-1 text-sm text-text-secondary">
                       {formatAmount(u.amount)} {u.symbol} ·{" "}
-                      {u.circulatingSupplyPercent.toFixed(1)}% of supply
+                      {formatPercent(u.circulatingSupplyPercent)} of supply
                     </p>
                     <p className="mt-1 text-xs text-text-tertiary">
                       {formatDate(u.unlockDate)}
@@ -246,6 +298,14 @@ export default function UnlocksTimeline() {
         <h2 className="mb-5 font-serif text-2xl font-bold tracking-tight">
           Upcoming Unlocks — Next 30 Days
         </h2>
+        <p className="mb-5 text-sm text-text-secondary">
+          Unlocks worth $1M or more at the current price.{note ? ` ${note}` : ""}
+        </p>
+        {sortedUnlocks.length === 0 && (
+          <p className="text-text-secondary">
+            No unlocks of this size in the next 30 days.
+          </p>
+        )}
 
         <div className="relative pl-8">
           {/* Vertical line */}
@@ -330,18 +390,9 @@ export default function UnlocksTimeline() {
                                 severity === "safe" && "text-green-500"
                               )}
                             >
-                              {u.circulatingSupplyPercent.toFixed(1)}% of supply
+                              {formatPercent(u.circulatingSupplyPercent)} of supply
                             </span>
                           </div>
-
-                          {u.previousUnlockPriceImpact != null && (
-                            <div className="flex items-center gap-1.5">
-                              <TrendingDown className="h-4 w-4 text-red-400" />
-                              <span className="text-red-400">
-                                {u.previousUnlockPriceImpact.toFixed(1)}% avg
-                              </span>
-                            </div>
-                          )}
 
                           <Badge
                             className={cn(
@@ -364,92 +415,9 @@ export default function UnlocksTimeline() {
         </div>
       </section>
 
-      {/* ── Impact Analysis ───────────────────────────────────────── */}
-      <section>
-        <h2 className="mb-5 font-serif text-2xl font-bold tracking-tight">
-          Historical Impact Analysis
-        </h2>
-        <p className="mb-4 text-sm text-text-secondary">
-          Average price impact in the 7 days following previous token unlock events.
-        </p>
-
-        <div className="overflow-x-auto">
-          <table className="w-full text-sm">
-            <thead>
-              <tr className="border-b border-border text-left text-text-secondary">
-                <th className="pb-3 pr-4 font-medium">Token</th>
-                <th className="pb-3 pr-4 font-medium">Unlock Value</th>
-                <th className="pb-3 pr-4 font-medium">% of Supply</th>
-                <th className="pb-3 pr-4 font-medium">Avg. Price Impact</th>
-                <th className="pb-3 font-medium">Risk</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-border">
-              {sortedUnlocks
-                .filter((u) => u.previousUnlockPriceImpact != null)
-                .sort(
-                  (a, b) =>
-                    Math.abs(b.previousUnlockPriceImpact!) -
-                    Math.abs(a.previousUnlockPriceImpact!)
-                )
-                .slice(0, 8)
-                .map((u) => {
-                  const severity = getSeverity(u.circulatingSupplyPercent);
-                  const cfg = severityConfig[severity];
-                  return (
-                    <tr
-                      key={u.id}
-                      className="transition-colors hover:bg-surface-secondary"
-                    >
-                      <td className="py-3 pr-4 font-medium">
-                        {u.token}{" "}
-                        <span className="text-text-tertiary">
-                          {u.symbol}
-                        </span>
-                      </td>
-                      <td className="py-3 pr-4">{formatUsd(u.valueUsd)}</td>
-                      <td className="py-3 pr-4">
-                        <span
-                          className={cn(
-                            severity === "critical" && "text-red-500",
-                            severity === "warning" && "text-amber-500",
-                            severity === "safe" && "text-green-500"
-                          )}
-                        >
-                          {u.circulatingSupplyPercent.toFixed(1)}%
-                        </span>
-                      </td>
-                      <td className="py-3 pr-4 text-red-400">
-                        {u.previousUnlockPriceImpact!.toFixed(1)}%
-                      </td>
-                      <td className="py-3">
-                        <Badge
-                          className={cn(
-                            "text-xs",
-                            severity === "critical" && "bg-red-500/10 text-red-500",
-                            severity === "warning" && "bg-amber-500/10 text-amber-500",
-                            severity === "safe" && "bg-green-500/10 text-green-500"
-                          )}
-                        >
-                          {cfg.label}
-                        </Badge>
-                      </td>
-                    </tr>
-                  );
-                })}
-            </tbody>
-          </table>
-        </div>
-
-        <p className="mt-4 text-xs text-text-tertiary">
-          Historical data is for informational purposes only. Past performance
-          does not guarantee future results.
-        </p>
-      </section>
-
       {/* ── Legend ─────────────────────────────────────────────────── */}
       <div className="flex flex-wrap gap-4 text-xs text-text-secondary">
-        {(["critical", "warning", "safe"] as SeverityLevel[]).map((level) => {
+        {(["critical", "warning", "safe"] as const).map((level) => {
           const cfg = severityConfig[level];
           return (
             <div key={level} className="flex items-center gap-1.5">

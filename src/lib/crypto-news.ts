@@ -5013,7 +5013,7 @@ export async function searchNews(keywords: string, limit: number = 10): Promise<
   const allArticles = await fetchMultipleSources(Object.keys(RSS_SOURCES) as SourceKey[]);
 
   const matchingArticles = allArticles.filter((article) => {
-    if (!article?.title) return false;
+    if (!article?.title || isSyntheticArticle(article)) return false;
     const searchText = `${article.title} ${article.description || ''}`.toLowerCase();
     return searchTerms.some((term) => searchText.includes(term));
   });

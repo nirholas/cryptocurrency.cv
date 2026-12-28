@@ -671,6 +671,8 @@ describe('AI Products Tests', () => {
       delete process.env.ANTHROPIC_API_KEY;
       delete process.env.GROQ_API_KEY;
       delete process.env.OPENROUTER_API_KEY;
+      // Keyless providers count as configured
+      process.env.AI_DISABLE_KEYLESS = '1';
 
       // Need to re-import to get updated env
       vi.resetModules();

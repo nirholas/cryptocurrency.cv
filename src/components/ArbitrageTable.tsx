@@ -20,6 +20,8 @@ import {
   AlertTriangle,
 } from "lucide-react";
 
+const PROFIT_DIGITS = { minimumFractionDigits: 2, maximumFractionDigits: 2 };
+
 interface ArbitrageOpportunity {
   id: string;
   symbol: string;
@@ -30,8 +32,8 @@ interface ArbitrageOpportunity {
   sellPrice: number;
   spreadPercent: number;
   estimatedProfit: number;
-  volume24h?: number;
-  updatedAt?: string;
+  /** Too wide to be a normal gap; see SUSPICIOUS_SPREAD_PERCENT. */
+  suspicious: boolean;
 }
 
 type SortKey =
@@ -49,6 +51,49 @@ const MIN_SPREAD_OPTIONS = [
   { value: 2, label: "≥ 2%" },
   { value: 5, label: "≥ 5%" },
 ];
+
+/** Rows of `GET /api/arbitrage`, which answers `{ data: { opportunities: [...] } }`. */
+interface ArbitrageResponse {
+  data?: {
+    opportunities?: Array<{
+      id: string;
+      symbol: string;
+      baseAsset: string;
+      quoteAsset: string;
+      buyExchange: string;
+      sellExchange: string;
+      buyPrice: number;
+      sellPrice: number;
+      spreadPercent: number;
+      netProfitPercent: number;
+    }>;
+  };
+}
+
+/** Trade size the "Est. Profit" column is quoted for. */
+const PROFIT_BASIS_USD = 1_000;
+
+/**
+ * A wider spread than this usually means closed withdrawals or two coins that
+ * share a ticker, not a trade anyone can make. The scanner uses the same limit.
+ */
+const SUSPICIOUS_SPREAD_PERCENT = 10;
+
+export function toOpportunities(response: ArbitrageResponse): ArbitrageOpportunity[] {
+  return (response.data?.opportunities ?? []).map((o) => ({
+    id: o.id,
+    symbol: `${o.baseAsset}/${o.quoteAsset}`,
+    coin: o.baseAsset,
+    buyExchange: o.buyExchange,
+    buyPrice: o.buyPrice,
+    sellExchange: o.sellExchange,
+    sellPrice: o.sellPrice,
+    spreadPercent: o.spreadPercent,
+    // After fees, so it can be negative
+    estimatedProfit: (o.netProfitPercent / 100) * PROFIT_BASIS_USD,
+    suspicious: o.spreadPercent > SUSPICIOUS_SPREAD_PERCENT,
+  }));
+}
 
 function spreadColorIntensity(spread: number): string {
   if (spread >= 5) return "bg-green-500/20 text-green-400";
@@ -74,41 +119,9 @@ export default function ArbitrageTable() {
   const fetchData = useCallback(async () => {
     try {
       setRefreshing(true);
-      const res = await fetch(`/api/arbitrage?limit=50`);
+      const res = await fetch(`/api/arbitrage?limit=100`);
       if (!res.ok) throw new Error("Failed to fetch arbitrage data");
-      const data = await res.json();
-
-      const items: ArbitrageOpportunity[] = (
-        data.opportunities || data.data || data || []
-      ).map(
-        // eslint-disable-next-line @typescript-eslint/no-explicit-any
-        (item: any, idx: number) => ({
-          id: item.id || `arb-${idx}`,
-          symbol: item.symbol || item.pair || "BTC/USDT",
-          coin:
-            item.coin ||
-            item.symbol?.split("/")?.[0] ||
-            item.pair?.split("/")?.[0] ||
-            "BTC",
-          buyExchange: item.buyExchange || item.buy_exchange || "Unknown",
-          buyPrice: item.buyPrice || item.buy_price || 0,
-          sellExchange: item.sellExchange || item.sell_exchange || "Unknown",
-          sellPrice: item.sellPrice || item.sell_price || 0,
-          spreadPercent:
-            item.spreadPercent ||
-            item.spread_percent ||
-            item.profitPercent ||
-            item.profit_percent ||
-            0,
-          estimatedProfit:
-            item.estimatedProfit ||
-            item.estimated_profit ||
-            item.potentialProfit ||
-            0,
-          volume24h: item.volume24h || item.volume,
-          updatedAt: item.updatedAt || item.timestamp,
-        })
-      );
+      const items = toOpportunities(await res.json());
 
       setOpportunities(items);
       setError(null);
@@ -166,7 +179,8 @@ export default function ArbitrageTable() {
 
   const topThree = useMemo(
     () =>
-      [...opportunities]
+      opportunities
+        .filter((o) => !o.suspicious)
         .sort((a, b) => b.spreadPercent - a.spreadPercent)
         .slice(0, 3),
     [opportunities]
@@ -266,7 +280,7 @@ export default function ArbitrageTable() {
                 </span>
               </p>
               <p className="mt-0.5 text-xs text-text-tertiary">
-                Est. profit: {formatCurrency(opp.estimatedProfit)}
+                Est. profit per $1,000 after fees: {formatCurrency(opp.estimatedProfit, PROFIT_DIGITS)}
               </p>
             </div>
           ))}
@@ -351,7 +365,7 @@ export default function ArbitrageTable() {
                   },
                   {
                     key: "estimatedProfit" as SortKey,
-                    label: "Est. Profit",
+                    label: "Profit / $1K",
                     cls: "hidden lg:table-cell",
                   },
                 ] as { key: SortKey; label: string; cls: string }[]
@@ -420,9 +434,25 @@ export default function ArbitrageTable() {
                     >
                       +{opp.spreadPercent.toFixed(2)}%
                     </span>
+                    {opp.suspicious && (
+                      <span
+                        className="ml-2 inline-flex items-center gap-1 text-xs text-amber-600 dark:text-amber-400"
+                        title="Usually closed withdrawals, or two different coins with the same ticker"
+                      >
+                        <AlertTriangle className="h-3 w-3" />
+                        Likely not tradable
+                      </span>
+                    )}
                   </td>
-                  <td className="hidden whitespace-nowrap px-4 py-3 text-green-600 dark:text-green-400 lg:table-cell">
-                    {formatCurrency(opp.estimatedProfit)}
+                  <td
+                    className={cn(
+                      "hidden whitespace-nowrap px-4 py-3 lg:table-cell",
+                      opp.estimatedProfit >= 0
+                        ? "text-green-600 dark:text-green-400"
+                        : "text-red-600 dark:text-red-400"
+                    )}
+                  >
+                    {formatCurrency(opp.estimatedProfit, PROFIT_DIGITS)}
                   </td>
                 </tr>
               ))
@@ -437,7 +467,8 @@ export default function ArbitrageTable() {
         <p>
           Arbitrage profits are theoretical. Account for trading fees,
           withdrawal fees, transfer times, and slippage before executing any
-          trades. Past spreads do not guarantee future opportunities.
+          trades. A spread above 10% usually means withdrawals are closed or the
+          two exchanges list different coins under one ticker.
         </p>
       </div>
     </div>

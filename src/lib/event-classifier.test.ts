@@ -35,6 +35,8 @@ describe('Event Classifier', () => {
     delete process.env.ANTHROPIC_API_KEY;
     delete process.env.GROQ_API_KEY;
     delete process.env.OPENROUTER_API_KEY;
+    // Keyless providers count as configured
+    process.env.AI_DISABLE_KEYLESS = '1';
   });
 
   describe('isClassifierConfigured', () => {
@@ -235,7 +237,7 @@ describe('Event Classifier', () => {
     it('throws when no AI provider configured', async () => {
       await expect(
         classifyEvent('Test', 'Content')
-      ).rejects.toThrow('No AI provider configured');
+      ).rejects.toThrow('No AI provider available');
     });
   });
 });
@@ -247,6 +249,8 @@ describe('Claim Extractor', () => {
     delete process.env.ANTHROPIC_API_KEY;
     delete process.env.GROQ_API_KEY;
     delete process.env.OPENROUTER_API_KEY;
+    // Keyless providers count as configured
+    process.env.AI_DISABLE_KEYLESS = '1';
   });
 
   describe('isExtractorConfigured', () => {
@@ -459,7 +463,7 @@ describe('Claim Extractor', () => {
     it('throws when no AI provider configured', async () => {
       await expect(
         extractClaims('Test', 'Content')
-      ).rejects.toThrow('No AI provider configured');
+      ).rejects.toThrow('No AI provider available');
     });
   });
 });

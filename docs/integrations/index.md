@@ -92,7 +92,7 @@ Access 10+ professional crypto data sources.
 
 <div class="card" markdown>
 ### :robot: MCP Server40
-Connect Claude Desktop to real-time crypto news with 14 tools.
+Connect Claude Desktop to real-time crypto news with 69 hosted tools.
 
 [:material-arrow-right: Setup Guide](mcp.md)
 </div>

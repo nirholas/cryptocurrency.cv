@@ -47,7 +47,7 @@ interface GasData {
   low: GasLevel;
   medium: GasLevel;
   high: GasLevel;
-  lastBlock: string | null;
+  lastBlock: number | string | null;
   timestamp: string;
   source: string;
 }
@@ -306,7 +306,9 @@ function L2Comparison({ gas }: { gas: GasData }) {
 
 // ---------- Page component ---------------------------------------------------
 
-export const revalidate = 30;
+// Rendered per request: a prerendered copy is served hours old after a quiet spell,
+// under a "Live" badge.
+export const dynamic = "force-dynamic";
 
 export default async function GasPage({ params }: Props) {
   const { locale } = await params;
@@ -352,7 +354,7 @@ export default async function GasPage({ params }: Props) {
           <Card className="p-10 text-center">
             <Fuel className="h-10 w-10 mx-auto mb-3 text-text-tertiary" />
             <p className="text-text-secondary mb-2">Unable to load gas data. Please try again shortly.</p>
-            <p className="text-xs text-text-tertiary">Gas data is fetched live from Etherscan.</p>
+            <p className="text-xs text-text-tertiary">Gas data is read live from the Ethereum network.</p>
           </Card>
         ) : (
           <>

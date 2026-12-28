@@ -102,8 +102,8 @@ export default async function UnlocksPage({ params }: Props) {
               <div>
                 <p className="font-medium">How to Use This Data</p>
                 <p className="mt-1 text-sm text-text-secondary">
-                  Monitor high-impact unlocks (red) and plan accordingly. Check historical
-                  impact to see how previous unlocks affected price.
+                  Monitor high-impact unlocks (red) and plan accordingly.
+                  Dates are calendar days in UTC and can move by a day or two.
                 </p>
               </div>
             </CardContent>

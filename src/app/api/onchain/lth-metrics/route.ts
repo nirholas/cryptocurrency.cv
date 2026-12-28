@@ -9,38 +9,40 @@
  */
 
 import { type NextRequest, NextResponse } from 'next/server';
-import { getLongTermHolderMetrics } from '@/lib/apis/glassnode';
+import { getLongTermHolderMetrics, isGlassnodeConfigured } from '@/lib/apis/glassnode';
 
 export const runtime = 'edge';
 export const revalidate = 3600;
 
+const CORS = { 'Access-Control-Allow-Origin': '*' };
+
 /**
  * GET /api/onchain/lth-metrics
- * Returns Long-Term Holder (LTH) metrics (HODL waves, supply held 1yr+, etc.) from Glassnode
+ * Returns Long-Term Holder (LTH) supply and SOPR for BTC or ETH. Needs GLASSNODE_API_KEY
+ *
+ * A figure no source publishes is null. Answers 503 when there is no data at all.
  */
 export async function GET(request: NextRequest): Promise<NextResponse> {
-  const searchParams = request.nextUrl.searchParams;
-  const assetParam = searchParams.get('asset') || 'BTC';
-  const asset = assetParam.toUpperCase() as 'BTC' | 'ETH';
+  const asset = (request.nextUrl.searchParams.get('asset') || 'BTC').trim().toUpperCase();
   if (asset !== 'BTC' && asset !== 'ETH') {
     return NextResponse.json(
       { error: 'Invalid asset', message: "asset must be 'BTC' or 'ETH'" },
-      { status: 400 }
+      { status: 400, headers: CORS },
     );
   }
 
-  try {
-    const data = await getLongTermHolderMetrics(asset);
-    return NextResponse.json(data, {
-      headers: {
-        'Cache-Control': 'public, s-maxage=3600, stale-while-revalidate=7200',
-        'Access-Control-Allow-Origin': '*',
-      },
-    });
-  } catch {
+  const data = await getLongTermHolderMetrics(asset).catch(() => null);
+  if (!data) {
+    const message = isGlassnodeConfigured()
+      ? 'Long-term holder metrics are temporarily unavailable'
+      : 'Long-term holder metrics need a Glassnode API key, which this server does not have';
     return NextResponse.json(
-      { error: 'Failed to fetch long-term holder metrics' },
-      { status: 500 }
+      { error: message, asset },
+      { status: 503, headers: { ...CORS, 'Cache-Control': 'no-store' } },
     );
   }
+
+  return NextResponse.json(data, {
+    headers: { ...CORS, 'Cache-Control': 'public, s-maxage=3600, stale-while-revalidate=7200' },
+  });
 }

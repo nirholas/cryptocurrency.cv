@@ -14,36 +14,32 @@ import { getOnChainHealthAssessment } from '@/lib/apis/glassnode';
 export const runtime = 'edge';
 export const revalidate = 300;
 
+const CORS = { 'Access-Control-Allow-Origin': '*' };
+
 /**
  * GET /api/onchain/health
- * Returns an on-chain health score and signal summary for BTC or ETH from Glassnode
+ * Returns an on-chain health score for BTC or ETH, built only from the signals that have data
+ *
+ * A figure no source publishes is null. Answers 503 when there is no data at all.
  */
 export async function GET(request: NextRequest): Promise<NextResponse> {
-  const searchParams = request.nextUrl.searchParams;
-  const assetParam = searchParams.get('asset') || 'BTC';
-  const asset = assetParam.toUpperCase() as 'BTC' | 'ETH';
+  const asset = (request.nextUrl.searchParams.get('asset') || 'BTC').trim().toUpperCase();
   if (asset !== 'BTC' && asset !== 'ETH') {
     return NextResponse.json(
       { error: 'Invalid asset', message: "asset must be 'BTC' or 'ETH'" },
-      { status: 400 }
+      { status: 400, headers: CORS },
     );
   }
 
-  try {
-    const { overallScore, signals, summary } = await getOnChainHealthAssessment(asset);
+  const data = await getOnChainHealthAssessment(asset).catch(() => null);
+  if (!data) {
     return NextResponse.json(
-      { asset, score: overallScore, signals, summary },
-      {
-        headers: {
-          'Cache-Control': 'public, s-maxage=300, stale-while-revalidate=600',
-          'Access-Control-Allow-Origin': '*',
-        },
-      }
-    );
-  } catch {
-    return NextResponse.json(
-      { error: 'Failed to fetch on-chain health assessment' },
-      { status: 500 }
+      { error: 'On-chain health is temporarily unavailable' },
+      { status: 503, headers: { ...CORS, 'Cache-Control': 'no-store', 'Retry-After': '60' } },
     );
   }
+
+  return NextResponse.json({ asset, score: data.overallScore, signals: data.signals, summary: data.summary }, {
+    headers: { ...CORS, 'Cache-Control': 'public, s-maxage=300, stale-while-revalidate=600' },
+  });
 }

@@ -181,21 +181,45 @@ const NEGATIVE_WORDS = [
 ];
 
 /**
+ * Terms match from the start of a word with any ending ("crashed", "profitable").
+ * The ones here need exact forms, because plain substrings count "bank" as "ban",
+ * "window" as "win", "hackathon" as "hack" and "launchpad" as "launch".
+ */
+const WORD_FORMS: Record<string, string> = {
+  surge: 'surg(?:e[sd]?|ing)',
+  rally: 'rall(?:y|ies|ied|ying)',
+  record: 'records?',
+  win: 'win(?:s|ning|ners?)?',
+  launch: 'launch(?:es|ed|ing)?',
+  innovation: 'innovat\\w*',
+  plunge: 'plung(?:e[sd]?|ing)',
+  loss: 'loss(?:es)?',
+  hack: 'hack(?:s|ed|ing|ers?)?',
+  ban: 'ban(?:s|ned|ning)?',
+  risk: 'risk(?:s|y|ed|ing)?',
+  collapse: 'collaps(?:e[sd]?|ing)',
+  crisis: 'cris[ei]s',
+};
+
+const termPatterns = (terms: string[]) =>
+  terms.map((term) => ({
+    term,
+    pattern: new RegExp(`\\b(?:${WORD_FORMS[term] ?? `${term}\\w*`})\\b`, 'i'),
+  }));
+
+const POSITIVE_PATTERNS = termPatterns(POSITIVE_WORDS);
+const NEGATIVE_PATTERNS = termPatterns(NEGATIVE_WORDS);
+
+/**
  * Simple sentiment score (-1 to 1)
  */
 export function calculateSentiment(text: string): number {
-  const words = text.toLowerCase().split(/\s+/);
   let score = 0;
-  
-  for (const word of words) {
-    if (POSITIVE_WORDS.some(pw => word.includes(pw))) {
-      score += 1;
-    }
-    if (NEGATIVE_WORDS.some(nw => word.includes(nw))) {
-      score -= 1;
-    }
+  for (const word of text.split(/\s+/)) {
+    if (POSITIVE_PATTERNS.some(({ pattern }) => pattern.test(word))) score += 1;
+    if (NEGATIVE_PATTERNS.some(({ pattern }) => pattern.test(word))) score -= 1;
   }
-  
+
   // Normalize to -1 to 1
   if (score === 0) return 0;
   return score > 0 ? Math.min(score / 3, 1) : Math.max(score / 3, -1);
@@ -206,11 +230,9 @@ export function calculateSentiment(text: string): number {
  * behind calculateSentiment, for callers that explain a score.
  */
 export function sentimentTerms(text: string): { positive: string[]; negative: string[] } {
-  const words = text.toLowerCase().split(/\s+/);
-  return {
-    positive: POSITIVE_WORDS.filter((pw) => words.some((word) => word.includes(pw))),
-    negative: NEGATIVE_WORDS.filter((nw) => words.some((word) => word.includes(nw))),
-  };
+  const found = (patterns: typeof POSITIVE_PATTERNS) =>
+    patterns.filter(({ pattern }) => pattern.test(text)).map(({ term }) => term);
+  return { positive: found(POSITIVE_PATTERNS), negative: found(NEGATIVE_PATTERNS) };
 }
 
 /**

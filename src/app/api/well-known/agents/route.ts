@@ -9,7 +9,7 @@
  */
 
 /**
- * Agents.json Discovery Route
+ * Agents.json Discovery Route, served at /.well-known/agents.json
  *
  * Machine-readable agent capabilities discovery.
  * Tells AI agents what this API does, how to pay, and how to call it.
@@ -18,27 +18,55 @@
 import { NextResponse } from 'next/server';
 import { SITE_URL } from '@/lib/constants';
 import { ROUTE_COUNT } from '@/lib/openapi/routes.generated';
+import { isPaymentsConfigured } from '@/lib/x402/config';
+import {
+  API_CLIENT_RATE_LIMIT,
+  FREE_TIER_RATE_LIMIT,
+  PUBLIC_RATE_LIMIT,
+  TIER_LIMITS,
+} from '@/middleware/config';
 
 export const runtime = 'nodejs';
+// Whether payments are on depends on the running server, not on the build
+export const dynamic = 'force-dynamic';
+
+const thousands = (n: number) => n.toLocaleString('en-US');
 
 export async function GET() {
+  const paymentsEnabled = isPaymentsConfigured();
   const agents = {
     version: '1.1.0',
     name: 'Crypto Vision News API',
     description:
-      'Real-time cryptocurrency news and market intelligence API with 350+ endpoints. ' +
+      'Real-time cryptocurrency news and market intelligence API: 450+ API operations across 390+ REST paths. ' +
       'Covers news, market data, DeFi, derivatives, on-chain analytics, AI analysis, ' +
       'social intelligence, NFTs, and multi-chain data (EVM, Solana, Aptos, Sui). ' +
-      'Pay per request with USDC via x402 micropayments.',
+      'Public endpoints need no API key; /api/v1/* and /api/premium/* use an API key or x402 USDC micropayments.',
     homepage: SITE_URL,
 
-    // How agents should pay
+    access: {
+      free:
+        'Public endpoints (/api/news, /api/market/*, /api/rss, etc.) are free with no API key required.',
+      paid: '/api/v1/* and /api/premium/* endpoints use API keys (X-API-Key header) or x402 USDC micropayments.',
+      rateLimits: {
+        anonymous:
+          `${FREE_TIER_RATE_LIMIT.requests} requests/hour per IP on free-tier routes; ` +
+          `${API_CLIENT_RATE_LIMIT.requests} requests/hour per IP (${PUBLIC_RATE_LIMIT.requests} for browsers) on other routes`,
+        apiKey:
+          `Pro ${thousands(TIER_LIMITS.pro.daily)} requests/day, ` +
+          `Enterprise ${thousands(TIER_LIMITS.enterprise.daily)} requests/day`,
+      },
+    },
+
+    // How agents pay for /api/v1/* and /api/premium/*
     payment: {
       protocol: 'x402',
-      description:
-        'All API endpoints require x402 micropayment in USDC. ' +
-        'Use @x402/fetch (npm), x402-client (Python/Go), or any x402-compatible SDK. ' +
-        'Prices range from $0.001 to $0.20 per request — see x-payment-info on each OpenAPI operation.',
+      enabled: paymentsEnabled,
+      description: paymentsEnabled
+        ? 'Paid endpoints accept x402 micropayments in USDC. ' +
+          'Use @x402/fetch (npm), x402-client (Python/Go), or any x402-compatible SDK. ' +
+          'Prices range from $0.001 to $0.20 per request — see x-payment-info on each OpenAPI operation.'
+        : 'x402 payments are switched off on this server, so paid endpoints answer 503 without an API key.',
       network: 'eip155:42161',
       networkName: 'Arbitrum',
       asset: 'USDC',
@@ -68,8 +96,8 @@ export async function GET() {
     // API stats
     stats: {
       totalEndpoints: ROUTE_COUNT,
-      pricingModel: 'pay-per-request',
-      priceRange: { min: '$0.001', max: '$0.20' },
+      pricingModel: 'free public endpoints; API key or pay-per-request for /api/v1/* and /api/premium/*',
+      paidPriceRange: { min: '$0.001', max: '$0.20' },
       responseFormat: 'JSON',
     },
 
@@ -269,16 +297,17 @@ export async function GET() {
     integrations: {
       mcp: {
         available: true,
-        description: 'Claude MCP server for direct integration',
-        package: 'io.github.nirholas/free-crypto-news',
+        description: 'Hosted Streamable-HTTP MCP server, plus a local stdio package',
+        url: `${SITE_URL}/api/mcp`,
+        package: '@nirholas/free-crypto-news-mcp',
       },
       chatgpt: {
         available: true,
         openapi: `${SITE_URL}/.well-known/ai-plugin.json`,
       },
       x402: {
-        available: true,
-        description: 'x402 micropayment protocol (primary payment method)',
+        available: paymentsEnabled,
+        description: 'x402 micropayments for /api/v1/* and /api/premium/*',
         discovery: `${SITE_URL}/.well-known/x402`,
         openapi: `${SITE_URL}/openapi.json`,
       },

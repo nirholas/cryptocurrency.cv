@@ -94,7 +94,7 @@ archive/                         # Static JSON data store
 └── YYYY/MM/DD/                  # Daily archives (2021–present)
 
 mcp/                             # MCP server (TypeScript, builds to dist/)
-├── src/tools.ts                 # 55-tool registry, one entry per REST route
+├── src/tools.ts                 # 59-tool registry, one entry per REST route
 ├── src/resources.ts             # 6 MCP resources
 ├── src/prompts.ts               # 3 MCP prompts
 ├── src/index.ts                 # stdio transport (Claude Desktop, Cursor)
