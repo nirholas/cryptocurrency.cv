@@ -70,6 +70,18 @@ describe('GET /api/token-unlocks', () => {
     expect((await call('?impact=high')).unlocks[0].symbol).toBe('SUI');
   });
 
+  it('leaves out small unlocks unless one token is asked for, largest first within a day', async () => {
+    const sized = (id: string, valueUsd: number) => ({
+      id, name: id, symbol: id, events: [{ ...event(2, 1), valueUsd }],
+    });
+    getUnlockFeed.mockResolvedValue({
+      source: 'defillama',
+      projects: [sized('DUST', 900), sized('MID', 2_000_000), sized('BIG', 30_000_000)],
+    });
+    expect((await call()).unlocks.map((u: { symbol: string }) => u.symbol)).toEqual(['BIG', 'MID']);
+    expect((await call('?symbol=dust')).total).toBe(1);
+  });
+
   it('answers 500, not stale rows, when the feed fails', async () => {
     getUnlockFeed.mockRejectedValue(new Error('down'));
     vi.spyOn(console, 'error').mockImplementation(() => {});

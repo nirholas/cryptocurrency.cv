@@ -169,7 +169,7 @@ export default function EventCalendar() {
 
   const fetchEvents = useCallback(async () => {
     try {
-      const res = await fetch("/api/events?limit=200");
+      const res = await fetch("/api/events?limit=200&includePast=true");
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
       const data: { events?: CalendarEvent[] } = await res.json();
       setEvents((data.events ?? []).filter((e) => e.category in EVENT_TYPE_CONFIG));
@@ -215,8 +215,10 @@ export default function EventCalendar() {
     const today = toDateKey(new Date());
     return [...events]
       .filter((e) => (e.endDate ?? e.date) >= today)
+      // Small unlocks fall on most days and would push everything else off the list
+      .filter((e) => e.category !== "unlock" || e.importance !== "low")
       .sort((a, b) => a.date.localeCompare(b.date))
-      .slice(0, 30);
+      .slice(0, 40);
   }, [events]);
 
   const selectedEvents = selectedDate ? eventsByDate.get(selectedDate) ?? [] : [];

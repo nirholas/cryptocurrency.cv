@@ -176,10 +176,14 @@ export default function UnlocksTimeline() {
   }, [fetchUnlocks]);
 
   const sortedUnlocks = [...unlocks].sort(
-    (a, b) => new Date(a.unlockDate).getTime() - new Date(b.unlockDate).getTime()
+    (a, b) =>
+      a.unlockDate.localeCompare(b.unlockDate) || (b.valueUsd ?? 0) - (a.valueUsd ?? 0)
   );
 
   const thisWeek = sortedUnlocks.filter((u) => isThisWeek(u.unlockDate));
+  const largestThisWeek = [...thisWeek]
+    .sort((a, b) => (b.valueUsd ?? 0) - (a.valueUsd ?? 0))
+    .slice(0, 2);
   const totalWeekValue = thisWeek.reduce((s, u) => s + (u.valueUsd ?? 0), 0);
 
   if (loading) {
@@ -252,8 +256,8 @@ export default function UnlocksTimeline() {
               </CardContent>
             </Card>
 
-            {/* Individual cards for this week */}
-            {thisWeek.slice(0, 2).map((u) => {
+            {/* The largest unlocks of the week */}
+            {largestThisWeek.map((u) => {
               const severity = getSeverity(u.circulatingSupplyPercent);
               const cfg = severityConfig[severity];
               return (

@@ -15,7 +15,8 @@
  * The same data as /api/unlocks (DefiLlama, then Token Unlocks when
  * TOKEN_UNLOCKS_API_KEY is set, then recurring calendar schedules), one row per
  * unlock with the figures formatted for display. Upcoming unlocks only, soonest
- * first. Figures the source does not have are null.
+ * first and largest first within a day. Figures the source does not have are null.
+ * Unlocks worth under $1M are listed only when asking for one token.
  *
  * Query params:
  *   ?symbol=ARB    — one token
@@ -27,6 +28,7 @@
 import { type NextRequest, NextResponse } from 'next/server';
 import {
   getUnlockFeed,
+  NOTABLE_UNLOCK_USD,
   unlockImpact,
   type UnlockEvent,
   type UnlockProject,
@@ -86,11 +88,17 @@ export async function GET(req: NextRequest) {
 
     const unlocks = projects
       .filter((p) => !symbol || p.symbol.toUpperCase() === symbol)
-      .flatMap((p) => p.events.map((e) => toEntry(p, e)))
-      .filter((u) => Date.parse(u.unlockDate) <= lastDay)
-      .filter((u) => !impact || u.impact === impact)
-      .sort((a, b) => a.unlockDate.localeCompare(b.unlockDate))
-      .slice(0, limit);
+      .flatMap((p) => p.events.map((e) => ({ valueUsd: e.valueUsd, entry: toEntry(p, e) })))
+      .filter((u) => symbol || u.valueUsd === null || u.valueUsd >= NOTABLE_UNLOCK_USD)
+      .filter(({ entry }) => Date.parse(entry.unlockDate) <= lastDay)
+      .filter(({ entry }) => !impact || entry.impact === impact)
+      .sort(
+        (a, b) =>
+          a.entry.unlockDate.localeCompare(b.entry.unlockDate) ||
+          (b.valueUsd ?? 0) - (a.valueUsd ?? 0),
+      )
+      .slice(0, limit)
+      .map(({ entry }) => entry);
 
     return NextResponse.json(
       {

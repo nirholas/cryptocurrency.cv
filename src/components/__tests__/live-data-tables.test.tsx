@@ -62,6 +62,22 @@ describe('UnlocksTimeline', () => {
     expect(screen.queryByText(/Historical Impact/)).toBeNull();
   });
 
+  it('puts the largest unlocks of the week in the cards, not the first ones', async () => {
+    const day = (days: number, ...projects: unknown[]) => ({ date: `${inDays(days)}T00:00:00.000Z`, projects });
+    answer({
+      calendar: [
+        day(1, unlock('Smallest', 2_000_000, 1), unlock('Second', 20_000_000, 1)),
+        day(4, unlock('Largest', 90_000_000, 1)),
+      ],
+    });
+    render(<UnlocksTimeline />);
+
+    // Once in the timeline, and once more in a card
+    expect(await screen.findAllByText('$90.00M')).toHaveLength(2);
+    expect(screen.getAllByText('$20.00M')).toHaveLength(2);
+    expect(screen.getAllByText('$2.00M')).toHaveLength(1);
+  });
+
   it('renders fallback schedules that have dates but no figures', async () => {
     answer({
       calendar: [{ date: `${inDays(3)}T00:00:00.000Z`, projects: [unlock('Arbitrum', null, null)] }],
@@ -111,6 +127,27 @@ describe('EventCalendar', () => {
     fetchMock.mockRejectedValue(new TypeError('offline'));
     render(<EventCalendar />);
     expect(await screen.findByText('Events could not be loaded.')).toBeInTheDocument();
+  });
+
+  it('keeps small unlocks and past events out of the upcoming list', async () => {
+    const item = (title: string, days: number, category: string, importance: string) => ({
+      id: title, title, date: inDays(days), category, importance, tags: [],
+    });
+    answer({
+      events: [
+        item('Past Summit', -40, 'conference', 'high'),
+        item('Small Unlock', 40, 'unlock', 'low'),
+        item('Big Unlock', 40, 'unlock', 'high'),
+        item('FOMC Meeting', 41, 'macro', 'low'),
+      ],
+    });
+    render(<EventCalendar />);
+
+    expect(await screen.findByText('Big Unlock')).toBeInTheDocument();
+    expect(screen.getByText('FOMC Meeting')).toBeInTheDocument();
+    expect(screen.queryByText('Small Unlock')).toBeNull();
+    expect(screen.queryByText('Past Summit')).toBeNull();
+    expect(String(fetchMock.mock.calls[0][0])).toContain('includePast=true');
   });
 
   it('keeps a calendar day on that day in every time zone', () => {
