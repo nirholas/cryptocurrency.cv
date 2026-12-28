@@ -54,9 +54,9 @@ describe('dollarScore', () => {
     expect(dollarScore(obs(50, 100))).toBe(100);
   });
 
-  it('is neutral without history', () => {
-    expect(dollarScore([])).toBe(50);
-    expect(dollarScore(obs(121))).toBe(50);
+  it('is unknown without history', () => {
+    expect(dollarScore([])).toBeNull();
+    expect(dollarScore(obs(121))).toBeNull();
   });
 });
 
@@ -67,6 +67,8 @@ describe('fredAdapter without FRED_API_KEY', () => {
     DGS2: ['2026-10-28,4.10', '2026-10-29,4.00'],
     DGS30: ['2026-10-28,5.40', '2026-10-29,5.35'],
     DTWEXBGS: ['2026-10-27,121.20', '2026-10-28,.'],
+    VIXCLS: ['2026-10-28,20.00', '2026-10-29,18.00'],
+    SP500: ['2026-10-28,7000.00', '2026-10-29,7070.00'],
   };
 
   beforeEach(() => {
@@ -96,11 +98,15 @@ describe('fredAdapter without FRED_API_KEY', () => {
     expect(us10y).toMatchObject({ value: 4.98, previousValue: 5.05, timestamp: '2026-10-29', source: 'fred' });
     expect(us10y?.change).toBeCloseTo(-0.07);
     expect(data.indicators.find((i) => i.id === 'DXY')).toMatchObject({ value: 121.2, previousValue: null });
-    expect(data.indicators).toHaveLength(5);
-    // 10Y - 2Y = 0.98 -> 50 + 19.6; one dollar observation -> neutral
-    expect(data.riskAppetite.components.yieldSpread).toBeCloseTo(69.6);
-    expect(data.riskAppetite.components.dxy).toBe(50);
-    expect(data.riskAppetite.score).toBe(60);
+    expect(data.indicators).toHaveLength(7);
+    // VIX 18 -> 80; 10Y - 2Y = 0.98 -> 69.6; stocks +1% -> 60; one dollar
+    // observation -> unknown, so the other three carry the score
+    const risk = data.riskAppetite!;
+    expect(risk.components.vix).toBe(80);
+    expect(risk.components.yieldSpread).toBeCloseTo(69.6);
+    expect(risk.components.equityMomentum).toBeCloseTo(60);
+    expect(risk.components.dxy).toBeNull();
+    expect(risk).toMatchObject({ score: 70, label: 'risk-on' });
   });
 
   it('keeps the series that answered when others fail', async () => {
@@ -113,7 +119,8 @@ describe('fredAdapter without FRED_API_KEY', () => {
     const data = await fredAdapter.fetch({});
 
     expect(data.indicators.map((i) => i.id)).toEqual(['FED_RATE']);
-    expect(data.riskAppetite).toMatchObject({ score: 50, label: 'neutral' });
+    // A rate alone says nothing about risk appetite: no score, not a neutral one
+    expect(data.riskAppetite).toBeUndefined();
   });
 
   it('fails when no series returns data', async () => {

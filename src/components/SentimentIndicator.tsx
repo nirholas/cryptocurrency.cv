@@ -112,10 +112,13 @@ export function SentimentBadge({
 export function SentimentMeter({
   sentiment,
   confidence,
+  score,
   className,
 }: {
   sentiment: string;
   confidence?: number;
+  /** 0 to 100, when known more exactly than the level. */
+  score?: number;
   className?: string;
 }) {
   const config = getSentimentConfig(sentiment);
@@ -136,7 +139,7 @@ export function SentimentMeter({
       <div className="h-2 rounded-full bg-surface-tertiary overflow-hidden">
         <div
           className={cn("h-full rounded-full transition-all duration-500", config.barColor)}
-          style={{ width: `${config.score}%` }}
+          style={{ width: `${score ?? config.score}%` }}
         />
       </div>
       <div className="flex justify-between text-[10px] text-text-tertiary">
@@ -167,9 +170,18 @@ interface SentimentDistProps {
 /*  SentimentBanner — Compact banner for homepage market mood          */
 /* ------------------------------------------------------------------ */
 
-export function SentimentBanner({ className }: { className?: string }) {
-  // Default to neutral - in production this would come from API
-  const sentiment = "neutral" as const;
+/** `value` is the Fear & Greed Index, 0 to 100. */
+export function SentimentBanner({ value, className }: { value: number; className?: string }) {
+  const sentiment: SentimentLevel =
+    value < 25
+      ? "very_negative"
+      : value < 45
+        ? "negative"
+        : value <= 55
+          ? "neutral"
+          : value <= 75
+            ? "positive"
+            : "very_positive";
   const config = getSentimentConfig(sentiment);
   const t = useTranslations("sentimentIndicator");
 
@@ -181,11 +193,14 @@ export function SentimentBanner({ className }: { className?: string }) {
             <span className="text-sm font-semibold text-text-secondary">
               {t("marketMood")}
             </span>
-            <span className={cn("px-2.5 py-0.5 rounded-full text-xs font-bold", config.bgColor, config.color)}>
-              {config.emoji} {config.label}
+            <span
+              className={cn("px-2.5 py-0.5 rounded-full text-xs font-bold", config.bgColor, config.color)}
+              title={`Fear & Greed Index: ${value}/100`}
+            >
+              {config.emoji} {t(config.label)} · {value}/100
             </span>
           </div>
-          <SentimentMeter sentiment={sentiment} className="hidden sm:flex w-48" />
+          <SentimentMeter sentiment={sentiment} score={value} className="hidden sm:flex w-48" />
         </div>
       </div>
     </section>

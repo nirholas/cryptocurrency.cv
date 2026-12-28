@@ -19,7 +19,7 @@ interface ActivityEvent {
   type: "whale" | "liquidation" | "volume_spike" | "price_alert" | "listing" | "governance";
   title: string;
   description: string;
-  timestamp: string;
+  timestamp: string | number;
   amount?: string;
   coin?: string;
   direction?: "in" | "out" | "up" | "down";
@@ -39,6 +39,11 @@ const EVENT_CONFIG: Record<ActivityEvent["type"], { icon: string; color: string;
   governance: { icon: "🏛️", color: "border-l-indigo-500", label: "governance" },
 };
 
+function partyName(party: { address?: string; owner?: string } | undefined): string {
+  if (party?.owner) return party.owner;
+  return party?.address && party.address !== "unknown" ? `${party.address.slice(0, 8)}…` : "an unknown wallet";
+}
+
 /* ------------------------------------------------------------------ */
 /*  Hook                                                              */
 /* ------------------------------------------------------------------ */
@@ -51,44 +56,38 @@ function useLiveActivity() {
 
   const fetchActivity = useCallback(async () => {
     try {
-      // Try whale alerts endpoint first, fallback to generating from market data
-      const [whaleRes, trendingRes] = await Promise.allSettled([
-        fetch("/api/whale-alerts?limit=5").then((r) => r.ok ? r.json() : null),
-        fetch("/api/trending?limit=5").then((r) => r.ok ? r.json() : null),
+      const [whaleRes, moversRes] = await Promise.allSettled([
+        fetch("/api/whale-alerts?limit=5&minValue=1000000").then((r) => (r.ok ? r.json() : null)),
+        fetch("/api/market/pumps").then((r) => (r.ok ? r.json() : null)),
       ]);
 
       const activityEvents: ActivityEvent[] = [];
 
-      // Whale alerts
-      if (whaleRes.status === "fulfilled" && whaleRes.value?.alerts) {
-        for (const alert of whaleRes.value.alerts.slice(0, 5)) {
+      if (whaleRes.status === "fulfilled") {
+        for (const alert of whaleRes.value?.alerts ?? []) {
+          const usd = `$${Math.round(alert.amountUsd).toLocaleString()}`;
           activityEvents.push({
-            id: `whale-${alert.hash || alert.id || Math.random()}`,
+            id: `whale-${alert.id}`,
             type: "whale",
-            title: `${alert.symbol || "BTC"} Whale Transfer`,
-            description: `${alert.amount_usd ? `$${Number(alert.amount_usd).toLocaleString()}` : alert.amount} moved ${alert.from ? `from ${alert.from.slice(0, 8)}...` : ""} ${alert.to ? `to ${alert.to.slice(0, 8)}...` : ""}`,
-            timestamp: alert.timestamp || new Date().toISOString(),
-            amount: alert.amount_usd ? `$${Number(alert.amount_usd).toLocaleString()}` : undefined,
+            title: `${alert.symbol} Whale Transfer`,
+            description: `${usd} moved from ${partyName(alert.from)} to ${partyName(alert.to)}`,
+            timestamp: alert.timestamp,
+            amount: usd,
             coin: alert.symbol,
-            direction: "out",
           });
         }
       }
 
-      // Trending items as market events
-      if (trendingRes.status === "fulfilled") {
-        const tData = trendingRes.value;
-        const articles = tData?.articles || tData?.coins || [];
-        for (const item of articles.slice(0, 3)) {
-          const itemObj = item?.item || item;
+      if (moversRes.status === "fulfilled") {
+        for (const move of (moversRes.value?.alerts ?? []).slice(0, 3)) {
           activityEvents.push({
-            id: `trend-${itemObj.id || itemObj.title || Math.random()}`,
+            id: `move-${move.id}`,
             type: "volume_spike",
-            title: itemObj.name || itemObj.title || "Trending",
-            description: itemObj.description || `${itemObj.name || "Asset"} is trending with high volume`,
-            timestamp: itemObj.pubDate || itemObj.timestamp || new Date().toISOString(),
-            coin: itemObj.symbol,
-            direction: "up",
+            title: `${move.symbol} ${move.priceChange > 0 ? "+" : ""}${move.priceChange.toFixed(1)}% in ${move.timeFrame}`,
+            description: `Volume ${Math.round(move.volumeChange)}% above average on ${move.exchange}`,
+            timestamp: move.detectedAt,
+            coin: move.symbol,
+            direction: move.priceChange > 0 ? "up" : "down",
           });
         }
       }
@@ -124,7 +123,7 @@ function useLiveActivity() {
 /*  Time ago helper                                                   */
 /* ------------------------------------------------------------------ */
 
-function timeAgo(ts: string): string {
+function timeAgo(ts: string | number): string {
   const diff = Date.now() - new Date(ts).getTime();
   if (diff < 60_000) return "just now";
   if (diff < 3_600_000) return `${Math.floor(diff / 60_000)}m ago`;

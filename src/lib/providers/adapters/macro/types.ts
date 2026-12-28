@@ -35,14 +35,16 @@ export interface MacroIndicator {
 /** Full macro data payload returned by the chain */
 export interface MacroData {
   indicators: MacroIndicator[];
-  riskAppetite: {
+  /** Missing when none of its components could be read. */
+  riskAppetite?: {
     score: number;        // 0–100 (0 = extreme risk-off, 100 = extreme risk-on)
     label: 'risk-off' | 'neutral' | 'risk-on';
+    /** Each 0–100; null when its source did not answer, and then not counted. */
     components: {
-      vix: number;
-      dxy: number;
-      yieldSpread: number;
-      equityMomentum: number;
+      vix: number | null;
+      dxy: number | null;
+      yieldSpread: number | null;
+      equityMomentum: number | null;
     };
   };
   source: string;

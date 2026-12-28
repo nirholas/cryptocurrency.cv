@@ -25,33 +25,33 @@ cd cryptocurrency.cv/cli && npm install && node index.js
 - `node index.js --minimal` - Headlines only
 - Press `q` to quit, `r` to refresh
 
-## 📊 Trading Signal Backtester
+## 📊 Trading Strategy Backtester
 
-Backtest trading strategies based on news sentiment.
+Replays a trading strategy over published history: the daily Fear & Greed Index against Binance daily candles.
 
 **Endpoint:** `GET /api/backtest`
 
-**Available Strategies:**
-
-| Strategy | Description | Win Rate |
+| Strategy | Description | Backtest |
 |----------|-------------|----------|
-| sentiment_momentum | Trade with sentiment swings | ~58% |
-| breaking_news_scalp | Quick trades on breaking news | ~54% |
-| whale_follow | Follow large wallet movements | ~61% |
-| narrative_momentum | Ride trending narratives | ~56% |
-| fear_greed_contrarian | Buy fear, sell greed | ~52% |
+| fear_greed_contrarian | Buy fear, sell greed | Yes, from 2018-02-01 |
+| sentiment_momentum | Trade with sentiment swings | No history of the signal |
+| breaking_news_scalp | Quick trades on breaking news | No history of the signal |
+| whale_follow | Follow large wallet movements | No history of the signal |
+| narrative_momentum | Ride trending narratives | No history of the signal |
+
+A strategy without history answers `422`. The response states the fee and execution assumptions.
 
 ```bash
-# Get available strategies
-curl /api/backtest?action=strategies
+# List strategies
+curl "https://cryptocurrency.cv/api/backtest?action=strategies"
 
-# Get performance data
-curl /api/backtest?action=performance
+# Results over the last year
+curl "https://cryptocurrency.cv/api/backtest?action=performance"
 
-# Run backtest
-curl -X POST /api/backtest \
+# Choose the asset and period
+curl -X POST https://cryptocurrency.cv/api/backtest \
   -H "Content-Type: application/json" \
-  -d '{"strategy": "sentiment_momentum", "period": "7d"}'
+  -d '{"asset": "ETH", "startDate": "2024-01-01", "endDate": "2025-12-31"}'
 ```
 
 ## 🖼️ Farcaster Frames
@@ -151,24 +151,13 @@ curl -X POST /api/nostr \
 
 ## 🎬 AI News Anchor
 
-Generate AI video summaries with virtual anchors.
+Writes a read-aloud news script from the latest headlines, in a professional, casual or energetic style. Video generation is not available: `"action": "generate"` answers 501.
 
-**Endpoint:** `GET /api/ai-anchor`
-
-**Anchors:**
-- Alex Chen (Professional)
-- Sarah Mitchell (Casual)
-- Max Turner (Energetic)
-- Luna Hayes (Institutional)
+**Endpoint:** `GET /api/ai-anchor`, `POST /api/ai-anchor`
 
 ```bash
-# Preview script
 curl -X POST /api/ai-anchor \
   -d '{"action": "preview", "style": "professional"}'
-
-# Generate video
-curl -X POST /api/ai-anchor \
-  -d '{"action": "generate", "anchorId": "anchor_01"}'
 ```
 
 ## 🎰 Prediction Markets

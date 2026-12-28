@@ -372,6 +372,52 @@ async function coinMetricsSeries(
   return cached && Date.now() - cached.fetchedAt < FLOWS_STALE_MS ? cached.data : null;
 }
 
+/** Enough days to hold every daily market cap since 2010. */
+const WHOLE_HISTORY_DAYS = 10_000;
+
+/**
+ * MVRV Z-score: market cap less realized cap, over the standard deviation of
+ * market cap across the asset's whole history. Null when that history is out of
+ * reach; a few recent days would give a different number under the same name.
+ */
+async function mvrvZScoreFromHistory(
+  asset: 'BTC' | 'ETH',
+  marketCap: number,
+  realizedCap: number,
+): Promise<number | null> {
+  const series = await coinMetricsSeries(asset, ['CapMrktCurUSD'], WHOLE_HISTORY_DAYS);
+  const caps = series?.CapMrktCurUSD.map((p) => p.v) ?? [];
+  if (caps.length < 1000) return null;
+  const mean = caps.reduce((sum, cap) => sum + cap, 0) / caps.length;
+  const deviation = Math.sqrt(caps.reduce((sum, cap) => sum + (cap - mean) ** 2, 0) / caps.length);
+  return deviation > 0 ? (marketCap - realizedCap) / deviation : null;
+}
+
+let difficultyCache: { value: number; fetchedAt: number } | null = null;
+
+/** Current Bitcoin mining difficulty, from mempool.space. It changes every two weeks. */
+async function getMiningDifficulty(): Promise<number | null> {
+  if (difficultyCache && Date.now() - difficultyCache.fetchedAt < FLOWS_CACHE_MS) {
+    return difficultyCache.value;
+  }
+  try {
+    const response = await resilientFetchResponse('https://mempool.space/api/v1/mining/hashrate/3d', {
+      service: 'mempool-space',
+      timeoutMs: 8000,
+      retries: 1,
+      cache: 'no-store',
+    });
+    if (!response.ok) throw new Error(`HTTP ${response.status}`);
+    const { currentDifficulty: value } = (await response.json()) as { currentDifficulty?: number };
+    if (!value || !Number.isFinite(value)) throw new Error('no difficulty in the answer');
+    difficultyCache = { value, fetchedAt: Date.now() };
+    return value;
+  } catch (error) {
+    console.error('[onchain] mempool.space failed:', (error as Error).message);
+    return null;
+  }
+}
+
 /**
  * Valuation and activity metrics: Glassnode when a key is configured, otherwise
  * the subset CoinMetrics publishes for free. Null when neither has data.
@@ -423,11 +469,14 @@ export async function getOnChainMetrics(asset: 'BTC' | 'ETH' = 'BTC'): Promise<O
   );
   const mvrv = latest(series?.CapMVRVCur ?? null);
   if (!series || !mvrv) return null;
+  // MVRV is market value divided by realized value
+  const marketCap = latest(series.CapMrktCurUSD)!;
+  const realizedCap = marketCap / mvrv;
 
   return {
     asset,
     mvrv,
-    mvrvZScore: null,
+    mvrvZScore: await mvrvZScoreFromHistory(asset, marketCap, realizedCap),
     sopr: null,
     soprAdjusted: null,
     nvt: null,
@@ -436,9 +485,8 @@ export async function getOnChainMetrics(asset: 'BTC' | 'ETH' = 'BTC'): Promise<O
     activeAddresses24hChange: dailyChangePercent(series.AdrActCnt),
     transactionCount: latest(series.TxCnt),
     transactionVolume: null,
-    // MVRV is market value divided by realized value
     realizedPrice: latest(series.PriceUSD)! / mvrv,
-    realizedCap: latest(series.CapMrktCurUSD)! / mvrv,
+    realizedCap,
     supplyInProfit: null,
     supplyInLoss: null,
     profitSupplyPercent: null,
@@ -477,11 +525,10 @@ export async function getMinerMetrics(): Promise<MinerMetrics | null> {
     }
   }
 
-  const series = await coinMetricsSeries(
-    'BTC',
-    ['HashRate', 'IssTotNtv', 'IssTotUSD', 'FeeTotNtv', 'PriceUSD'],
-    366,
-  );
+  const [series, difficulty] = await Promise.all([
+    coinMetricsSeries('BTC', ['HashRate', 'IssTotNtv', 'IssTotUSD', 'FeeTotNtv', 'PriceUSD'], 366),
+    getMiningDifficulty(),
+  ]);
   const teraHashes = latest(series?.HashRate ?? null);
   if (!series || teraHashes === null) return null;
 
@@ -494,7 +541,7 @@ export async function getMinerMetrics(): Promise<MinerMetrics | null> {
     asset: 'BTC',
     hashRate: teraHashes * 1e12,
     hashRateChange24h: dailyChangePercent(series.HashRate),
-    difficulty: null,
+    difficulty,
     minerRevenue: revenue,
     minerRevenueUSD: revenue * latest(series.PriceUSD)!,
     minersBalance: null,

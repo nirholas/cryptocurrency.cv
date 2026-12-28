@@ -32,7 +32,6 @@ interface WhaleAlert {
 
 interface Signal {
   id: string;
-  type: string;
   title: string;
   description: string;
   strength: "strong" | "moderate" | "weak";
@@ -67,6 +66,16 @@ function toEpochMs(value: unknown): number {
   return 0;
 }
 
+const WHALE_LABELS: Record<string, string> = {
+  exchange_deposit: "to exchange",
+  exchange_withdrawal: "from exchange",
+  whale_transfer: "transfer",
+};
+
+function signalStrength(confidence: number): Signal["strength"] {
+  return confidence >= 70 ? "strong" : confidence >= 40 ? "moderate" : "weak";
+}
+
 export default function IntelligenceCards() {
   const [whales, setWhales] = useState<WhaleAlert[]>([]);
   const [signals, setSignals] = useState<Signal[]>([]);
@@ -78,7 +87,7 @@ export default function IntelligenceCards() {
     try {
       const [whaleRes, signalRes, gainersRes, losersRes] = await Promise.allSettled([
         fetch("/api/whale-alerts?limit=4").then((r) => (r.ok ? r.json() : null)),
-        fetch("/api/signals?limit=3").then((r) => (r.ok ? r.json() : null)),
+        fetch("/api/signals").then((r) => (r.ok ? r.json() : null)),
         fetch("/api/market/gainers?limit=4").then((r) => (r.ok ? r.json() : null)),
         fetch("/api/market/losers?limit=4").then((r) => (r.ok ? r.json() : null)),
       ]);
@@ -88,11 +97,9 @@ export default function IntelligenceCards() {
         setWhales(
           alerts.slice(0, 4).map((a: Record<string, unknown>, i: number) => ({
             id: String(a.id || a.hash || i),
-            symbol: String(a.symbol || a.coin || "BTC"),
-            amount: a.amount_usd
-              ? `$${Number(a.amount_usd).toLocaleString()}`
-              : String(a.amount || "Unknown"),
-            direction: String(a.direction || a.type || "transfer"),
+            symbol: String(a.symbol),
+            amount: `$${Math.round(Number(a.amountUsd)).toLocaleString()}`,
+            direction: WHALE_LABELS[String(a.transactionType)] ?? "transfer",
             timestamp: toEpochMs(a.timestamp),
           })),
         );
@@ -102,11 +109,10 @@ export default function IntelligenceCards() {
         const sigs = signalRes.value.signals || signalRes.value.data || [];
         setSignals(
           sigs.slice(0, 3).map((s: Record<string, unknown>, i: number) => ({
-            id: String(s.id || i),
-            type: String(s.type || s.signal_type || "market"),
-            title: String(s.title || s.name || "Market Signal"),
-            description: String(s.description || s.summary || ""),
-            strength: (s.strength as Signal["strength"]) || "moderate",
+            id: String(s.ticker || i),
+            title: `${s.ticker}: ${String(s.signal).replace("_", " ")}`,
+            description: String(s.reasoning || ""),
+            strength: signalStrength(Number(s.confidence)),
           })),
         );
       }
@@ -195,7 +201,7 @@ export default function IntelligenceCards() {
                 <h3 className="text-text-primary text-sm font-semibold">Whale Moves</h3>
               </div>
               <Link
-                href="/whale-alerts"
+                href="/whales"
                 className="text-accent hover:text-accent-hover text-xs transition-colors"
               >
                 View all
@@ -237,7 +243,7 @@ export default function IntelligenceCards() {
                 <h3 className="text-text-primary text-sm font-semibold">Signals</h3>
               </div>
               <Link
-                href="/signals"
+                href="/intelligence"
                 className="text-accent hover:text-accent-hover text-xs transition-colors"
               >
                 View all

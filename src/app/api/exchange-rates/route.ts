@@ -13,7 +13,7 @@ import { COINGECKO_BASE } from '@/lib/constants';
 
 import { resilientFetch } from '@/lib/resilient-fetch';
 import { staleCache } from '@/lib/cache';
-export const revalidate = 300; // 5 minutes
+export const dynamic = 'force-dynamic'; // live data: never answer with a prerendered copy
 
 /**
  * GET /api/exchange-rates
@@ -37,7 +37,6 @@ export async function GET() {
         retries: 1,
         staleCache,
         staleCacheKey: STALE_KEY,
-        next: { revalidate: 300 },
       },
     );
 

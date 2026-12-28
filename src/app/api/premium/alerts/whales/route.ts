@@ -29,6 +29,7 @@ import { getCoinDetails } from '@/lib/market-data';
 
 import { resilientFetchResponse } from '@/lib/resilient-fetch';
 import { intParam } from '@/lib/query-params';
+import { getWhaleTransfers, transferDirection } from '@/lib/whale-transfers';
 export const runtime = 'nodejs';
 
 interface WhaleTransaction {
@@ -59,11 +60,12 @@ interface WhaleStats {
 }
 
 interface ConcentrationData {
-  top10HoldersPercent: number;
-  top50HoldersPercent: number;
-  top100HoldersPercent: number;
-  concentrationTrend: 'increasing' | 'decreasing' | 'stable';
-  giniCoefficient: number;
+  top10HoldersPercent: number | null;
+  /** Null when the source does not report it. */
+  top50HoldersPercent: number | null;
+  top100HoldersPercent: number | null;
+  concentrationTrend: 'increasing' | 'decreasing' | 'stable' | null;
+  giniCoefficient: number | null;
 }
 
 interface WhaleAlertsResponse {
@@ -127,8 +129,7 @@ async function fetchWhaleTransactions(
           );
           if (!coinId || !coins.includes(coinId)) continue;
 
-          const price = coinPrices.get(coinId) || 1;
-          const valueUsd = tx.amount_usd || tx.amount * price;
+          const valueUsd = tx.amount_usd || tx.amount * (coinPrices.get(coinId) ?? 0);
 
           if (valueUsd < minThreshold) continue;
 
@@ -180,57 +181,33 @@ async function fetchWhaleTransactions(
     }
   }
 
-  // Fallback to Blockchair API for Bitcoin and Ethereum if no Whale Alert data
-  if (transactions.length === 0) {
-    for (const coin of coins) {
-      const price = coinPrices.get(coin) || 1;
-      const minAmount = minThreshold / price;
-
-      // Try Blockchair for large transactions
-      try {
-        const chain = coin === 'bitcoin' ? 'bitcoin' : coin === 'ethereum' ? 'ethereum' : null;
-        if (!chain) continue;
-
-        const response = await resilientFetchResponse(
-          `https://api.blockchair.com/${chain}/transactions?a=time,value&q=value(${Math.floor(minAmount * 1e8)}..)&s=time(desc)&limit=10`,
-          { service: 'blockchair', timeoutMs: 8000, retries: 1, next: { revalidate: 120 } },
-        );
-
-        if (response.ok) {
-          const data = await response.json();
-          for (const tx of data.data || []) {
-            const amount = chain === 'bitcoin' ? tx.value / 1e8 : tx.value / 1e18;
-            const valueUsd = amount * price;
-
-            const multiplier = valueUsd / minThreshold;
-            const significance: 'low' | 'medium' | 'high' | 'critical' =
-              multiplier > 8
-                ? 'critical'
-                : multiplier > 5
-                  ? 'high'
-                  : multiplier > 2
-                    ? 'medium'
-                    : 'low';
-
-            transactions.push({
-              id: `${coin}-${tx.time}-${transactions.length}`,
-              coin,
-              amount: Math.round(amount * 1000) / 1000,
-              valueUsd: Math.round(valueUsd),
-              fromType: 'unknown',
-              toType: 'unknown',
-              fromAddress: 'unknown',
-              toAddress: 'unknown',
-              timestamp: new Date(tx.time).getTime(),
-              txHash: tx.hash || '',
-              significance,
-              signal: 'neutral',
-            });
-          }
-        }
-      } catch {
-        // Blockchair may not respond
-      }
+  // Without Whale Alert data, read BTC and ETH transfers from the chains.
+  const chains = (['bitcoin', 'ethereum'] as const).filter((chain) => coins.includes(chain));
+  if (transactions.length === 0 && chains.length > 0) {
+    const { transfers } = await getWhaleTransfers({ minUsd: minThreshold, chains: [...chains] });
+    for (const t of transfers) {
+      const multiplier = t.amountUsd / minThreshold;
+      const direction = transferDirection(t);
+      transactions.push({
+        id: `${t.chain}-${t.hash}`,
+        coin: t.chain,
+        amount: Math.round(t.amount * 1000) / 1000,
+        valueUsd: Math.round(t.amountUsd),
+        fromType: t.from.owner ? 'exchange' : 'unknown',
+        toType: t.to.owner ? 'exchange' : 'unknown',
+        fromAddress: t.from.address,
+        toAddress: t.to.address,
+        timestamp: t.timestamp,
+        txHash: t.hash,
+        significance:
+          multiplier > 8 ? 'critical' : multiplier > 5 ? 'high' : multiplier > 2 ? 'medium' : 'low',
+        signal:
+          direction === 'exchange_withdrawal'
+            ? 'bullish'
+            : direction === 'exchange_deposit'
+              ? 'bearish'
+              : 'neutral',
+      });
     }
   }
 
@@ -294,44 +271,16 @@ async function fetchConcentrationData(coin: string): Promise<ConcentrationData |
       if (response.ok) {
         const data = await response.json();
         return {
-          top10HoldersPercent: data.top10Holders?.percentage || 0,
-          top50HoldersPercent: data.top50Holders?.percentage || 0,
-          top100HoldersPercent: data.top100Holders?.percentage || 0,
-          concentrationTrend: data.trend || 'stable',
-          giniCoefficient: data.giniCoefficient || 0,
+          top10HoldersPercent: data.top10Holders?.percentage ?? null,
+          top50HoldersPercent: data.top50Holders?.percentage ?? null,
+          top100HoldersPercent: data.top100Holders?.percentage ?? null,
+          concentrationTrend: data.trend ?? null,
+          giniCoefficient: data.giniCoefficient ?? null,
         };
       }
     }
   } catch {
     // IntoTheBlock may not respond
-  }
-
-  // Try Nansen or Glassnode alternatives
-  try {
-    const apiKey = process.env.GLASSNODE_API_KEY;
-    if (apiKey && (coin === 'bitcoin' || coin === 'ethereum')) {
-      const symbol = coin === 'bitcoin' ? 'BTC' : 'ETH';
-      const response = await resilientFetchResponse(
-        `https://api.glassnode.com/v1/metrics/distribution/balance_1pct_holders?a=${symbol}&api_key=${apiKey}`,
-        { service: 'glassnode', timeoutMs: 8000, retries: 1, next: { revalidate: 3600 } },
-      );
-
-      if (response.ok) {
-        const data = await response.json();
-        const latestData = data[data.length - 1];
-        if (latestData) {
-          return {
-            top10HoldersPercent: latestData.v || 0,
-            top50HoldersPercent: 0, // Not available from this endpoint
-            top100HoldersPercent: 0,
-            concentrationTrend: 'stable',
-            giniCoefficient: 0,
-          };
-        }
-      }
-    }
-  } catch {
-    // Glassnode may not respond
   }
 
   // Return null if no data available
@@ -355,8 +304,8 @@ async function handler(
     const coinPrices = new Map<string, number>();
     const pricePromises = coins.map(async (coin) => {
       const details = await getCoinDetails(coin);
-      const price = details?.market_data?.current_price?.usd || 1;
-      coinPrices.set(coin, price);
+      const price = details?.market_data?.current_price?.usd;
+      if (price) coinPrices.set(coin, price);
     });
     await Promise.all(pricePromises);
 

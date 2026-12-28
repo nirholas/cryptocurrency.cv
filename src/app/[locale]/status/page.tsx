@@ -143,13 +143,6 @@ function formatUptime(seconds: number): string {
   return `${minutes}m`;
 }
 
-function formatUptimePercent(seconds: number): string {
-  // Estimate uptime percentage based on 30-day window
-  const thirtyDays = 30 * 86400;
-  const pct = Math.min(100, (seconds / thirtyDays) * 100);
-  return pct >= 99.9 ? '99.99' : pct.toFixed(2);
-}
-
 function formatTimeAgo(dateString: string): string {
   const date = new Date(dateString);
   const now = new Date();
@@ -332,38 +325,6 @@ function EndpointRow({
   );
 }
 
-/** Simulated 30-day uptime bar (based on current status) */
-function UptimeBar({ status }: { status: 'healthy' | 'degraded' | 'unhealthy' }) {
-  // Generate a 30-day simulated history based on current status
-  const days = Array.from({ length: 30 }, (_, i) => {
-    if (status === 'unhealthy' && i >= 28) return 'unhealthy';
-    if (status === 'degraded' && i >= 29) return 'degraded';
-    // Random minor incidents in the past
-    const rng = (i * 7919 + 31) % 100;
-    if (rng > 97) return 'degraded';
-    return 'healthy';
-  });
-
-  return (
-    <div className="flex items-center gap-0.5">
-      {days.map((day, i) => (
-        <div
-          key={i}
-          className={cn(
-            'h-7 min-w-0.75 flex-1 rounded-xs transition-colors',
-            day === 'healthy'
-              ? 'bg-green-500'
-              : day === 'degraded'
-                ? 'bg-yellow-500'
-                : 'bg-red-500',
-          )}
-          title={`${30 - i} days ago: ${day}`}
-        />
-      ))}
-    </div>
-  );
-}
-
 /** Category distribution bar chart */
 function CategoryDistribution({
   categories,
@@ -417,7 +378,6 @@ export default async function StatusPage() {
   const stats = statsResult.status === 'fulfilled' ? statsResult.value : null;
 
   const overallStatus = health?.status || 'unhealthy';
-  const uptimePct = health ? formatUptimePercent(health.uptime) : '—';
 
   // Count healthy services
   const serviceCount = health
@@ -490,7 +450,7 @@ export default async function StatusPage() {
               </h1>
             </div>
             <p className="text-text-secondary mb-2 text-sm">
-              {healthyCount}/{serviceCount} services operational · {uptimePct}% uptime (30d)
+              {healthyCount}/{serviceCount} services operational
             </p>
             {health && (
               <p className="text-text-tertiary text-xs">
@@ -500,35 +460,6 @@ export default async function StatusPage() {
             )}
           </div>
         </div>
-
-        {/* ── 30-Day Uptime Bar ── */}
-        <Card className="mb-8">
-          <CardContent className="p-6">
-            <div className="mb-3 flex items-center justify-between">
-              <h2 className="text-text-primary flex items-center gap-2 font-serif text-lg font-bold">
-                <CheckCircle className="h-4 w-4 text-green-500" />
-                30-Day Uptime
-              </h2>
-              <span className="text-text-tertiary text-sm">{uptimePct}%</span>
-            </div>
-            <UptimeBar status={overallStatus} />
-            <div className="mt-2 flex justify-between">
-              <span className="text-text-tertiary text-[10px]">30 days ago</span>
-              <div className="text-text-tertiary flex items-center gap-3 text-[10px]">
-                <span className="flex items-center gap-1">
-                  <span className="h-2 w-2 rounded-[1px] bg-green-500" /> Operational
-                </span>
-                <span className="flex items-center gap-1">
-                  <span className="h-2 w-2 rounded-[1px] bg-yellow-500" /> Degraded
-                </span>
-                <span className="flex items-center gap-1">
-                  <span className="h-2 w-2 rounded-[1px] bg-red-500" /> Down
-                </span>
-              </div>
-              <span className="text-text-tertiary text-[10px]">Today</span>
-            </div>
-          </CardContent>
-        </Card>
 
         {/* ── System Metrics ── */}
         {health && (
@@ -540,11 +471,10 @@ export default async function StatusPage() {
               subtext="Current deployment"
             />
             <MetricCard
-              label="Uptime"
+              label="Running for"
               value={formatUptime(health.uptime)}
               icon={Clock}
-              subtext={`${uptimePct}% (30d)`}
-              trend="up"
+              subtext="Since the last restart"
             />
             <MetricCard
               label="Active Sources"

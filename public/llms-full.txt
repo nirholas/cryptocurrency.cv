@@ -182,7 +182,7 @@ Standalone article summarisation endpoint.
 Streaming article summarisation (SSE).
 
 ### GET /api/ai-anchor
-AI news anchor / presenter mode.
+Read-aloud news script (POST with action "preview"). No video generation.
 
 ### GET /api/summarize
 Summarise any URL or article text.
@@ -393,7 +393,7 @@ Cross-exchange arbitrage opportunities.
 Aggregated order book.
 
 ### GET /api/backtest
-News sentiment backtesting against price data.
+Fear & Greed strategy backtest on real price history. Strategies without historical signal data answer 422.
 
 ---
 
@@ -681,7 +681,7 @@ Premium endpoints take an API key (header: `X-API-Key`) or an x402 USDC micropay
 - `GET /api/premium/screener/advanced` - advanced screener
 - `GET /api/premium/smart-money` - smart money tracking
 - `GET /api/premium/streams/prices` - real-time price streams
-- `GET /api/premium/whales/alerts` - whale alert stream
+- `GET /api/premium/whales/alerts` - newest large BTC and ETH transfers, for polling
 - `GET /api/premium/whales/transactions` - whale transaction details
 
 ---

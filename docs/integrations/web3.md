@@ -11,7 +11,7 @@ Decentralized features for Web3-native news consumption. Archive news to IPFS/Ar
 | Chainlink Oracle | `/api/oracle/chainlink` | On-chain sentiment data |
 | Farcaster Frames | `/api/frames` | Interactive Farcaster frames |
 | Prediction Markets | `/api/predictions/markets` | Bet on news outcomes |
-| AI Anchor | `/api/ai-anchor` | AI video news anchor |
+| AI Anchor | `/api/ai-anchor` | News script for a presenter |
 
 ---
 
@@ -312,52 +312,15 @@ curl -X POST "https://cryptocurrency.cv/api/predictions/markets" \
 
 ## 🎬 AI News Anchor
 
-Generate AI video summaries of crypto news.
-
-### Get Available Anchors
-
-```bash
-curl "https://cryptocurrency.cv/api/ai-anchor"
-```
-
-### Generate Video
+Writes a read-aloud news script from the latest headlines. Video generation is not available.
 
 ```bash
 curl -X POST "https://cryptocurrency.cv/api/ai-anchor" \
   -H "Content-Type: application/json" \
-  -d '{
-    "style": "professional",
-    "anchor": "anchor_01",
-    "topic": "bitcoin",
-    "duration": 60
-  }'
+  -d '{"action": "preview", "style": "casual"}'
 ```
 
-### Response
-
-```json
-{
-  "jobId": "vid_abc123",
-  "status": "queued",
-  "estimatedTime": 120,
-  "checkUrl": "/api/ai-anchor?jobId=vid_abc123"
-}
-```
-
-### Check Video Status
-
-```bash
-curl "https://cryptocurrency.cv/api/ai-anchor?jobId=vid_abc123"
-```
-
-### Available Anchors
-
-| ID | Name | Style | Description |
-|----|------|-------|-------------|
-| anchor_01 | Alex Chen | Professional | Clear, authoritative delivery |
-| anchor_02 | Sarah Mitchell | Casual | Friendly, approachable style |
-| anchor_03 | Max Turner | Energetic | High-energy market updates |
-| anchor_04 | Luna Hayes | Technical | Deep-dive analysis |
+The answer has `script`, `wordCount`, `estimatedDuration` (seconds) and `articleCount`.
 
 ---
 

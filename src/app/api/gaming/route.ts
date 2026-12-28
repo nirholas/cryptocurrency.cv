@@ -19,7 +19,7 @@
 import { NextResponse } from 'next/server';
 import { gamingDataChain } from '@/lib/providers/adapters/gaming-data';
 
-export const revalidate = 300; // ISR: gaming data refreshes every 5 min
+export const dynamic = 'force-dynamic'; // live data: never answer with a prerendered copy
 
 export async function GET() {
   try {

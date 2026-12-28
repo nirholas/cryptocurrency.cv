@@ -25,6 +25,11 @@ const nextConfig = {
   // Compress responses
   compress: true,
 
+  // The oldest prerendered copy anyone is served, in seconds. Next's default is a
+  // year: the first visitor after a quiet spell got prices from hours or days ago
+  // while the page refreshed behind them. Past this age they wait for the refresh.
+  expireTime: 3600,
+
   // Security headers
   async headers() {
     return [

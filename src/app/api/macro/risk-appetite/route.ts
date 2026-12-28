@@ -11,18 +11,20 @@
 /**
  * GET /api/macro/risk-appetite
  *
- * Composite risk-appetite signal combining VIX + DXY + yield spread + funding rates.
+ * Composite risk-appetite signal combining VIX, the dollar, the yield spread and the S&P 500.
+ * A component whose source did not answer is null and is left out of the score.
  * Score 0-100: 0 = extreme risk-off, 100 = extreme risk-on.
  */
 
 import { NextResponse } from 'next/server';
 import { macroChain } from '@/lib/providers/adapters/macro';
 
-export const revalidate = 300; // ISR: risk appetite refreshes every 5 min
+export const dynamic = 'force-dynamic'; // live data: never answer with a prerendered copy
 
 export async function GET() {
   try {
     const result = await macroChain.fetch({});
+    if (!result.data.riskAppetite) throw new Error('no risk component available');
 
     return NextResponse.json(
       {

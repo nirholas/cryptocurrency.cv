@@ -19,6 +19,7 @@
  * - Consumer Price Index (CPIAUCSL)
  * - M2 Money Supply (M2SL)
  * - US Dollar Index (DTWEXBGS — broad trade-weighted)
+ * - CBOE Volatility Index (VIXCLS) and S&P 500 (SP500), at the daily close
  *
  * Without FRED_API_KEY the same series are read from the public, keyless
  * fredgraph.csv download that backs the charts on fred.stlouisfed.org.
@@ -30,6 +31,7 @@
 import MemoryCache, { withCache } from '@/lib/cache';
 import { resilientFetchResponse } from '@/lib/resilient-fetch';
 import type { DataProvider, FetchParams, RateLimitConfig } from '../../types';
+import { clampScore, equityScore, riskAppetite, vixScore } from './risk-appetite';
 import type { MacroData, MacroIndicator } from './types';
 
 const FRED_BASE = 'https://api.stlouisfed.org/fred/series/observations';
@@ -42,15 +44,13 @@ const RATE_LIMIT: RateLimitConfig = { maxRequests: 120, windowMs: 60_000 };
 const SERIES_TTL_SECONDS = 900;
 export const fredCache = new MemoryCache(50);
 
-const clampScore = (value: number) => Math.max(0, Math.min(100, value));
-
 /**
  * Dollar component: 50 at the index's own 90-day mean, 10 points lower per
  * percent above it. DTWEXBGS is the broad trade-weighted index (Jan 2006 = 100),
- * not ICE DXY, so it has no fixed neutral level.
+ * not ICE DXY, so it has no fixed neutral level. Null without a history.
  */
-export function dollarScore(observations: FredObservation[]): number {
-  if (observations.length < 2) return 50;
+export function dollarScore(observations: FredObservation[]): number | null {
+  if (observations.length < 2) return null;
   const values = observations.map((o) => parseFloat(o.value));
   const mean = values.reduce((sum, v) => sum + v, 0) / values.length;
   return clampScore(50 - ((values[0] - mean) / mean) * 100 * 10);
@@ -63,6 +63,8 @@ const SERIES_MAP: Record<string, { id: string; name: string; unit: string }> = {
   DGS2:     { id: 'US2Y',    name: '2-Year Treasury Yield', unit: '%' },
   DGS30:    { id: 'US30Y',   name: '30-Year Treasury Yield', unit: '%' },
   DTWEXBGS: { id: 'DXY',     name: 'US Dollar Index (Broad)', unit: 'index' },
+  VIXCLS:   { id: 'VIX',     name: 'CBOE Volatility Index', unit: 'index' },
+  SP500:    { id: 'SP500',   name: 'S&P 500', unit: 'index' },
 };
 
 export interface FredObservation {
@@ -165,23 +167,22 @@ export const fredAdapter: DataProvider<MacroData> = {
 
     if (indicators.length === 0) throw new Error('No FRED data returned');
 
-    // Strong dollar = risk-off, yield curve inversion = risk-off; a missing input scores neutral
-    const us10y = indicators.find(i => i.id === 'US10Y')?.value;
-    const us2y = indicators.find(i => i.id === 'US2Y')?.value;
-    const dxyScore = dollarScore(observations.DTWEXBGS ?? []);
-    const spreadScore = us10y !== undefined && us2y !== undefined
-      ? clampScore(50 + (us10y - us2y) * 20)
-      : 50;
-
-    const riskScore = Math.round((dxyScore + spreadScore) / 2);
+    // A strong dollar, an inverted yield curve, volatility and falling stocks are risk-off
+    const find = (id: MacroIndicator['id']) => indicators.find((i) => i.id === id);
+    const us10y = find('US10Y')?.value;
+    const us2y = find('US2Y')?.value;
+    const vix = find('VIX')?.value;
+    const stocks = find('SP500')?.changePercent;
 
     return {
       indicators,
-      riskAppetite: {
-        score: riskScore,
-        label: riskScore < 35 ? 'risk-off' : riskScore > 65 ? 'risk-on' : 'neutral',
-        components: { vix: 50, dxy: dxyScore, yieldSpread: spreadScore, equityMomentum: 50 },
-      },
+      riskAppetite: riskAppetite({
+        vix: vix === undefined ? null : vixScore(vix),
+        dxy: dollarScore(observations.DTWEXBGS ?? []),
+        yieldSpread:
+          us10y === undefined || us2y === undefined ? null : clampScore(50 + (us10y - us2y) * 20),
+        equityMomentum: stocks == null ? null : equityScore(stocks),
+      }),
       source: 'fred',
       timestamp: new Date().toISOString(),
     };

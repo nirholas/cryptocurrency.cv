@@ -24,7 +24,7 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
   return generateSEOMetadata({
     title: 'Pump Screener — Detect Crypto Pump Patterns in Real-Time',
     description:
-      'Detect and analyze cryptocurrency pump patterns in real-time. Monitor price surges, volume spikes, and unusual activity across major exchanges.',
+      'Detect and analyze cryptocurrency pump patterns in real-time. Monitor price surges, volume spikes, and unusual activity on Binance.',
     path: '/pump-screener',
     locale,
     tags: [

@@ -17,7 +17,7 @@
 import { NextResponse } from 'next/server';
 import { depegMonitor } from '@/lib/stablecoin/depeg-monitor';
 
-export const revalidate = 60; // ISR: depeg alerts refresh every 1 min
+export const dynamic = 'force-dynamic'; // live data: never answer with a prerendered copy
 
 export async function GET() {
   try {

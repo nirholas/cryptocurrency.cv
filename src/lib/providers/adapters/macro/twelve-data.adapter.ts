@@ -19,6 +19,7 @@
  */
 
 import type { DataProvider, FetchParams, RateLimitConfig } from '../../types';
+import { clampScore, equityScore, riskAppetite, vixScore } from './risk-appetite';
 import type { MacroData, MacroIndicator, MacroIndicatorId } from './types';
 
 const TD_BASE = 'https://api.twelvedata.com';
@@ -81,25 +82,19 @@ export const twelveDataAdapter: DataProvider<MacroData> = {
 
     if (indicators.length === 0) throw new Error('No Twelve Data returned');
 
-    // VIX-based risk score
-    const vix = indicators.find(i => i.id === 'VIX')?.value ?? 20;
-    const vixScore = Math.max(0, Math.min(100, 100 - (vix - 10) * 2.5));
-
-    const dxy = indicators.find(i => i.id === 'DXY')?.value ?? 100;
-    const dxyScore = Math.max(0, Math.min(100, 50 + (105 - dxy) * 5));
-
-    const spxChange = indicators.find(i => i.id === 'SP500')?.changePercent ?? 0;
-    const eqScore = Math.max(0, Math.min(100, 50 + spxChange * 10));
-
-    const riskScore = Math.round(vixScore * 0.4 + dxyScore * 0.3 + eqScore * 0.3);
+    const find = (id: MacroIndicator['id']) => indicators.find((i) => i.id === id);
+    const vix = find('VIX')?.value;
+    const dxy = find('DXY')?.value;
+    const stocks = find('SP500')?.changePercent;
 
     return {
       indicators,
-      riskAppetite: {
-        score: riskScore,
-        label: riskScore < 35 ? 'risk-off' : riskScore > 65 ? 'risk-on' : 'neutral',
-        components: { vix: vixScore, dxy: dxyScore, yieldSpread: 50, equityMomentum: eqScore },
-      },
+      riskAppetite: riskAppetite({
+        vix: vix === undefined ? null : vixScore(vix),
+        dxy: dxy === undefined ? null : clampScore(50 + (105 - dxy) * 5),
+        yieldSpread: null,
+        equityMomentum: stocks == null ? null : equityScore(stocks),
+      }),
       source: 'twelve-data',
       timestamp: new Date().toISOString(),
     };

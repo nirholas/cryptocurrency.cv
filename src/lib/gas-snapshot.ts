@@ -64,13 +64,8 @@ export interface GasSnapshotCore {
   low: GasLevel;
   medium: GasLevel;
   high: GasLevel;
-  /**
-   * Block number as an integer; null only when no node would report one.
-   * Typed `any` because the gas page declares this field as `string | null` in
-   * its own props type and only prints it.
-   */
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  lastBlock: any;
+  /** Null only when no node would report one. */
+  lastBlock: number | null;
   timestamp: string;
   source: string;
 }

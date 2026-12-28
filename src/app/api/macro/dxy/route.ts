@@ -59,11 +59,13 @@ export async function GET(request: Request) {
             cryptoCorrelation: 'BTC typically inversely correlated with the dollar',
             periodChangePercent: ((latest.value - oldest.value) / oldest.value) * 100,
             strongDollar:
-              score < 40
-                ? `Headwind for crypto (dollar above its ${days}-day average)`
-                : score > 60
-                  ? `Tailwind for crypto (dollar below its ${days}-day average)`
-                  : 'Neutral',
+              score === null
+                ? null // a single reading has no average to compare with
+                : score < 40
+                  ? `Headwind for crypto (dollar above its ${days}-day average)`
+                  : score > 60
+                    ? `Tailwind for crypto (dollar below its ${days}-day average)`
+                    : 'Neutral',
           },
         },
         count: historical.length,

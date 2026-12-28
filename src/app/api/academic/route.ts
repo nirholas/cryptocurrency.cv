@@ -39,7 +39,6 @@ import {
   checkRateLimits,
   getAPIConfig,
   getProgramStats,
-  initializeSampleData,
   type InstitutionType,
   type DataType,
   type CitationStyle,
@@ -51,20 +50,8 @@ import { readJsonBody } from '@/lib/json-body';
 
 export const runtime = 'edge';
 
-// Initialize sample data on first load
-let initialized = false;
-
-function ensureInitialized() {
-  if (!initialized) {
-    initializeSampleData();
-    initialized = true;
-  }
-}
-
 export async function GET(request: NextRequest) {
   try {
-    ensureInitialized();
-
     const { searchParams } = new URL(request.url);
     const action = searchParams.get('action') || 'stats';
     const apiKey = request.headers.get('x-academic-key');
@@ -353,8 +340,6 @@ export async function GET(request: NextRequest) {
 
 export async function POST(request: NextRequest) {
   try {
-    ensureInitialized();
-
     const jsonBody = await readJsonBody(request);
     if (!jsonBody.ok) return jsonBody.response;
     const body = jsonBody.body;

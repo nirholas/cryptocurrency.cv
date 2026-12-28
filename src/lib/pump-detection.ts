@@ -4,15 +4,30 @@
  * @see https://github.com/nirholas/free-crypto-news
  */
 
+/**
+ * Pump detection from live Binance spot candles.
+ *
+ * Scans the most traded and the most moved USDT pairs, and flags a pair when both
+ * its price and its traded volume over the last few minutes to hours stand out
+ * from its own previous 24 hours.
+ *
+ * @module lib/pump-detection
+ */
+
+import { getFearGreedIndex, getGlobalMarketData } from '@/lib/market-data';
+import { resilientFetchResponse } from '@/lib/resilient-fetch';
+
 export interface PumpAlert {
   id: string;
   symbol: string;
   pair: string;
   exchange: string;
+  /** Percent over the time frame. */
   priceChange: number;
+  /** Percent above the pair's average volume for a window of the same length. */
   volumeChange: number;
   timeFrame: string;
-  risk: 'Low' | 'Medium' | 'High' | 'Very high';
+  risk: RiskLevel;
   confidence: number;
   price: number;
   volume24h: number;
@@ -20,12 +35,14 @@ export interface PumpAlert {
   isFavorite?: boolean;
 }
 
+/** Null marks a figure whose source did not answer. */
 export interface MarketOverview {
-  totalMarketCap: number;
-  volume24h: number;
-  btcDominance: number;
-  fearGreedValue: number;
-  fearGreedLabel: string;
+  totalMarketCap: number | null;
+  volume24h: number | null;
+  btcDominance: number | null;
+  fearGreedValue: number | null;
+  fearGreedLabel: string | null;
+  /** Counts among the scanned pairs. */
   pumpingCoins: number;
   dumpingCoins: number;
   unusualActivity: number;
@@ -36,6 +53,7 @@ export interface PumpScreenerData {
   alerts: PumpAlert[];
   marketOverview: MarketOverview;
   totalAlerts: number;
+  scannedPairs: number;
 }
 
 export type RiskLevel = 'Low' | 'Medium' | 'High' | 'Very high';
@@ -53,105 +71,195 @@ export function calculateConfidence(priceChange: number, volumeChange: number): 
   return Math.round(Math.max(20, Math.min(99, base)));
 }
 
-export function classifyFearGreed(value: number): string {
-  if (value <= 20) return 'Extreme Fear';
-  if (value <= 40) return 'Fear';
-  if (value <= 60) return 'Neutral';
-  if (value <= 80) return 'Greed';
-  return 'Extreme Greed';
-}
+/** Binance's public mirror: api.binance.com answers 451 to US servers. */
+const BINANCE = 'https://data-api.binance.vision/api/v3';
+const EXCHANGE = 'Binance';
+const CACHE_MS = 60_000;
 
-const TIME_FRAMES = ['1m', '5m', '15m', '30m', '1h', '4h'] as const;
-const EXCHANGES = ['Binance', 'Coinbase', 'Bybit', 'OKX', 'Kraken'] as const;
-
-const COIN_PAIRS = [
-  { symbol: 'BTC', pair: 'BTC/USDT' },
-  { symbol: 'ETH', pair: 'ETH/USDT' },
-  { symbol: 'SOL', pair: 'SOL/USDT' },
-  { symbol: 'XRP', pair: 'XRP/USDT' },
-  { symbol: 'DOGE', pair: 'DOGE/USDT' },
-  { symbol: 'ADA', pair: 'ADA/USDT' },
-  { symbol: 'AVAX', pair: 'AVAX/USDT' },
-  { symbol: 'DOT', pair: 'DOT/USDT' },
-  { symbol: 'LINK', pair: 'LINK/USDT' },
-  { symbol: 'MATIC', pair: 'MATIC/USDT' },
-  { symbol: 'PEPE', pair: 'PEPE/USDT' },
-  { symbol: 'SHIB', pair: 'SHIB/USDT' },
-  { symbol: 'ARB', pair: 'ARB/USDT' },
-  { symbol: 'OP', pair: 'OP/USDT' },
-  { symbol: 'APT', pair: 'APT/USDT' },
-  { symbol: 'SUI', pair: 'SUI/USDT' },
-  { symbol: 'INJ', pair: 'INJ/USDT' },
-  { symbol: 'TIA', pair: 'TIA/USDT' },
-  { symbol: 'SEI', pair: 'SEI/USDT' },
-  { symbol: 'FET', pair: 'FET/USDT' },
-  { symbol: 'RENDER', pair: 'RENDER/USDT' },
-  { symbol: 'WIF', pair: 'WIF/USDT' },
-  { symbol: 'JUP', pair: 'JUP/USDT' },
-  { symbol: 'NEAR', pair: 'NEAR/USDT' },
-  { symbol: 'FIL', pair: 'FIL/USDT' },
+/** A day of 5-minute candles, plus the one still open. */
+const CANDLE_MINUTES = 5;
+const CANDLES = 289;
+/** Windows compared with the rest of the day, as a number of candles. */
+const WINDOWS = [
+  { timeFrame: '5m', candles: 1 },
+  { timeFrame: '15m', candles: 3 },
+  { timeFrame: '30m', candles: 6 },
+  { timeFrame: '1h', candles: 12 },
+  { timeFrame: '4h', candles: 48 },
 ] as const;
 
-function seededRandom(seed: number): () => number {
-  let s = seed;
-  return () => {
-    s = (s * 16807 + 0) % 2147483647;
-    return (s - 1) / 2147483646;
+/** The screener's lowest filter settings; anything below is ordinary noise. */
+const MIN_PRICE_CHANGE = 1;
+const MIN_VOLUME_CHANGE = 50;
+/** Volume this far above average counts as unusual even without a price move. */
+const UNUSUAL_VOLUME_CHANGE = 200;
+
+const MOST_TRADED = 40;
+const MOST_MOVED = 40;
+const MIN_QUOTE_VOLUME = 500_000; // USDT per day; thinner pairs move on single orders
+const PARALLEL_REQUESTS = 20;
+
+/** Pegged to a currency or a metal, so their moves are not pumps. */
+const PEGGED = new Set([
+  'USDC', 'FDUSD', 'TUSD', 'USDP', 'DAI', 'USDE', 'USD1', 'XUSD', 'BFUSD', 'RLUSD', 'USDS', 'USTC',
+  'PYUSD', 'EUR', 'EURI', 'AEUR', 'GBP', 'TRY', 'BRL', 'PAXG', 'XAUT',
+]);
+
+export interface Candle {
+  openTime: number;
+  open: number;
+  close: number;
+  quoteVolume: number;
+}
+
+/**
+ * The strongest window that clears both thresholds, or null. `candles` are closed
+ * 5-minute candles, oldest first. Each window is compared with the average window
+ * of the same length in the candles before it.
+ */
+export function detectMove(candles: Candle[]) {
+  let best: { timeFrame: string; priceChange: number; volumeChange: number; confidence: number } | null = null;
+  let maxVolumeChange = 0;
+
+  for (const { timeFrame, candles: size } of WINDOWS) {
+    const recent = candles.slice(-size);
+    const earlier = candles.slice(0, -size);
+    if (recent.length < size || earlier.length < size * 2) continue;
+
+    const sum = (rows: Candle[]) => rows.reduce((total, c) => total + c.quoteVolume, 0);
+    const usual = (sum(earlier) / earlier.length) * size;
+    if (!(usual > 0) || !(recent[0].open > 0)) continue;
+
+    const volumeChange = (sum(recent) / usual - 1) * 100;
+    const priceChange = ((recent[size - 1].close - recent[0].open) / recent[0].open) * 100;
+    maxVolumeChange = Math.max(maxVolumeChange, volumeChange);
+    if (Math.abs(priceChange) < MIN_PRICE_CHANGE || volumeChange < MIN_VOLUME_CHANGE) continue;
+
+    const confidence = calculateConfidence(priceChange, volumeChange);
+    if (!best || confidence > best.confidence) best = { timeFrame, priceChange, volumeChange, confidence };
+  }
+  return { move: best, unusual: maxVolumeChange >= UNUSUAL_VOLUME_CHANGE };
+}
+
+async function binance<T>(path: string): Promise<T> {
+  const response = await resilientFetchResponse(`${BINANCE}${path}`, {
+    service: 'binance-vision',
+    timeoutMs: 6000,
+    retries: 1,
+    cache: 'no-store',
+  });
+  if (!response.ok) throw new Error(`Binance HTTP ${response.status}`);
+  return (await response.json()) as T;
+}
+
+interface Ticker {
+  symbol: string;
+  openPrice: string;
+  lastPrice: string;
+  quoteVolume: string;
+  closeTime: number;
+}
+
+/** The most traded and the most moved USDT pairs of the last 24 hours. */
+export function choosePairs(tickers: Ticker[], now = Date.now()) {
+  const pairs = tickers
+    .filter((t) => t.symbol.endsWith('USDT') && now - t.closeTime < 3_600_000) // halted pairs keep an old close
+    .map((t) => ({
+      symbol: t.symbol.slice(0, -4),
+      price: Number(t.lastPrice),
+      volume24h: Number(t.quoteVolume),
+      change24h: Math.abs(Number(t.lastPrice) / Number(t.openPrice) - 1),
+    }))
+    .filter((p) => !PEGGED.has(p.symbol) && p.price > 0 && p.volume24h >= MIN_QUOTE_VOLUME);
+  const traded = [...pairs].sort((a, b) => b.volume24h - a.volume24h).slice(0, MOST_TRADED);
+  const moved = [...pairs].sort((a, b) => b.change24h - a.change24h).slice(0, MOST_MOVED);
+  return [...new Map([...traded, ...moved].map((p) => [p.symbol, p])).values()];
+}
+
+async function scan(): Promise<PumpScreenerData> {
+  const overviewPromise = Promise.all([
+    getGlobalMarketData().catch(() => null),
+    getFearGreedIndex().catch(() => null),
+  ]);
+  const pairs = choosePairs(await binance<Ticker[]>('/ticker/24hr?type=MINI'));
+
+  const alerts: PumpAlert[] = [];
+  let scannedPairs = 0;
+  let unusualActivity = 0;
+  const queue = [...pairs];
+  await Promise.all(
+    Array.from({ length: PARALLEL_REQUESTS }, async () => {
+      for (let pair = queue.shift(); pair; pair = queue.shift()) {
+        const rows = await binance<Array<[number, string, string, string, string, string, number, string]>>(
+          `/klines?symbol=${encodeURIComponent(pair.symbol)}USDT&interval=${CANDLE_MINUTES}m&limit=${CANDLES}`,
+        ).catch(() => null);
+        if (!rows) continue;
+        scannedPairs++;
+
+        const closed = rows
+          .filter((row) => row[6] < Date.now())
+          .map((row) => ({
+            openTime: row[0],
+            open: Number(row[1]),
+            close: Number(row[4]),
+            quoteVolume: Number(row[7]),
+          }));
+        const { move, unusual } = detectMove(closed);
+        if (unusual) unusualActivity++;
+        if (!move) continue;
+        alerts.push({
+          id: `${pair.symbol}-${EXCHANGE}-${move.timeFrame}`,
+          symbol: pair.symbol,
+          pair: `${pair.symbol}/USDT`,
+          exchange: EXCHANGE,
+          ...move,
+          risk: calculateRisk(move.priceChange, move.volumeChange),
+          price: pair.price,
+          volume24h: pair.volume24h,
+          detectedAt: new Date((closed.at(-1)?.openTime ?? 0) + CANDLE_MINUTES * 60_000).toISOString(),
+        });
+      }
+    }),
+  );
+  // "Nothing is pumping" is only true if most of the market was actually read.
+  if (scannedPairs === 0 || scannedPairs < pairs.length / 2) {
+    throw new Error(`only ${scannedPairs} of ${pairs.length} pairs answered`);
+  }
+  alerts.sort((a, b) => b.confidence - a.confidence || b.volumeChange - a.volumeChange);
+
+  const [global, fearGreed] = await overviewPromise;
+  const fearGreedValue = Number(fearGreed?.value ?? NaN);
+  return {
+    alerts,
+    totalAlerts: alerts.length,
+    scannedPairs,
+    marketOverview: {
+      totalMarketCap: global?.total_market_cap.usd ?? null,
+      volume24h: global?.total_volume.usd ?? null,
+      btcDominance: global?.market_cap_percentage.btc ?? null,
+      fearGreedValue: Number.isFinite(fearGreedValue) ? fearGreedValue : null,
+      fearGreedLabel: fearGreed?.value_classification ?? null,
+      pumpingCoins: alerts.filter((a) => a.priceChange > 0).length,
+      dumpingCoins: alerts.filter((a) => a.priceChange < 0).length,
+      unusualActivity,
+      lastUpdated: new Date().toISOString(),
+    },
   };
 }
 
-export function generatePumpAlerts(seed?: number): PumpScreenerData {
-  const now = new Date();
-  const rand = seededRandom(seed ?? Math.floor(now.getTime() / 60000));
+let latest: { data: PumpScreenerData; at: number } | null = null;
+let inFlight: Promise<PumpScreenerData> | null = null;
 
-  const alerts: PumpAlert[] = [];
-
-  for (const coinPair of COIN_PAIRS) {
-    const shouldPump = rand() > 0.55;
-    if (!shouldPump) continue;
-
-    const priceChange = (rand() * 20 + 3) * (rand() > 0.15 ? 1 : -1);
-    const volumeChange = rand() * 1200 + 200;
-    const timeFrame = TIME_FRAMES[Math.floor(rand() * TIME_FRAMES.length)];
-    const exchange = EXCHANGES[Math.floor(rand() * EXCHANGES.length)];
-    const risk = calculateRisk(priceChange, volumeChange);
-    const confidence = calculateConfidence(priceChange, volumeChange);
-
-    alerts.push({
-      id: `${coinPair.symbol}-${exchange}-${timeFrame}`,
-      symbol: coinPair.symbol,
-      pair: coinPair.pair,
-      exchange,
-      priceChange,
-      volumeChange,
-      timeFrame,
-      risk,
-      confidence,
-      price: rand() * 50000 + 0.01,
-      volume24h: rand() * 1e9 + 1e6,
-      detectedAt: new Date(now.getTime() - Math.floor(rand() * 300000)).toISOString(),
+/** The current scan, at most a minute old. Throws when Binance cannot be read. */
+export async function getPumpScreenerData(): Promise<PumpScreenerData> {
+  if (latest && Date.now() - latest.at < CACHE_MS) return latest.data;
+  inFlight ??= scan()
+    .then((data) => {
+      latest = { data, at: Date.now() };
+      return data;
+    })
+    .finally(() => {
+      inFlight = null;
     });
-  }
-
-  alerts.sort((a, b) => b.confidence - a.confidence);
-
-  const fearGreedValue = Math.round(rand() * 40 + 40);
-
-  const marketOverview: MarketOverview = {
-    totalMarketCap: 2.47e12 + (rand() - 0.5) * 1e11,
-    volume24h: 98.5e9 + (rand() - 0.5) * 1e10,
-    btcDominance: 52.8 + (rand() - 0.5) * 3,
-    fearGreedValue,
-    fearGreedLabel: classifyFearGreed(fearGreedValue),
-    pumpingCoins: 60 + Math.floor(rand() * 50),
-    dumpingCoins: 20 + Math.floor(rand() * 40),
-    unusualActivity: 15 + Math.floor(rand() * 30),
-    lastUpdated: now.toISOString(),
-  };
-
-  return {
-    alerts,
-    marketOverview,
-    totalAlerts: alerts.length,
-  };
+  return inFlight;
 }

@@ -19,6 +19,7 @@
  */
 
 import type { DataProvider, FetchParams, RateLimitConfig } from '../../types';
+import { equityScore, riskAppetite } from './risk-appetite';
 import type { MacroData, MacroIndicator, MacroIndicatorId } from './types';
 
 const AV_BASE = 'https://www.alphavantage.co/query';
@@ -89,17 +90,16 @@ export const alphaVantageAdapter: DataProvider<MacroData> = {
 
     if (indicators.length === 0) throw new Error('No Alpha Vantage data returned');
 
-    // Risk appetite from equity momentum
-    const spyChange = indicators.find(i => i.id === 'SP500')?.changePercent ?? 0;
-    const equityScore = Math.max(0, Math.min(100, 50 + spyChange * 10));
+    const stocks = indicators.find((i) => i.id === 'SP500')?.changePercent;
 
     return {
       indicators,
-      riskAppetite: {
-        score: Math.round(equityScore),
-        label: equityScore < 35 ? 'risk-off' : equityScore > 65 ? 'risk-on' : 'neutral',
-        components: { vix: 50, dxy: 50, yieldSpread: 50, equityMomentum: equityScore },
-      },
+      riskAppetite: riskAppetite({
+        vix: null,
+        dxy: null,
+        yieldSpread: null,
+        equityMomentum: stocks == null ? null : equityScore(stocks),
+      }),
       source: 'alpha-vantage',
       timestamp: new Date().toISOString(),
     };

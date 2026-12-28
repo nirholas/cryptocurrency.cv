@@ -8,7 +8,7 @@
  * AUTO-GENERATED — Do not edit manually.
  * Run: node scripts/generate-endpoint-metadata.js
  *
- * Generated: 2026-12-28T06:03:03.949Z
+ * Generated: 2026-12-28T06:37:33.671Z
  * Total endpoints: 398
  *
  * Comprehensive endpoint metadata for OpenAPI spec generation,
@@ -62,9 +62,9 @@ export const ENDPOINT_METADATA_FULL: Record<string, EndpointMetaExtended> = {
     methods: ["GET", "POST"],
     parameters: {
       action: { type: "string", description: "API action to perform", default: "info" },
-      jobId: { type: "string", description: "Async job identifier" },
+      style: { type: "string", description: "Output style or format", default: "professional" },
     },
-    outputSchemas: {"GET":{"type":"object","properties":{"success":{"type":"boolean"},"anchors":{},"job":{},"videos":{"type":"array"},"service":{"type":"string"},"description":{"type":"string"},"features":{"type":"array"},"pricing":{"type":"object"},"integrations":{"type":"object"},"_links":{"type":"object"}}},"POST":{"type":"object","properties":{"success":{"type":"boolean"},"jobId":{},"job":{},"message":{"type":"string"},"estimatedTime":{"type":"string"},"checkStatus":{"type":"string"},"script":{},"wordCount":{"type":"number"},"estimatedDuration":{},"articleCount":{"type":"number"}}}},
+    outputSchemas: {"GET":{"type":"object","properties":{"success":{"type":"boolean"},"service":{"type":"string"},"description":{"type":"string"},"styles":{},"videoGeneration":{"type":"boolean"},"_links":{"type":"object"}}},"POST":{"type":"object","properties":{"success":{"type":"boolean"},"script":{},"wordCount":{"type":"number"},"estimatedDuration":{},"articleCount":{"type":"number"}}}},
   },
 
   "/api/ai/blog-generator": {
@@ -501,7 +501,7 @@ export const ENDPOINT_METADATA_FULL: Record<string, EndpointMetaExtended> = {
 
   "/api/archive/status": {
     description: "Archive indexing status and statistics",
-    outputSchemas: {"GET":{"type":"object","properties":{"timestamp":{"type":"string"},"endpoints":{"type":"object"},"zeroConfigMode":{"type":"boolean"},"setupInstructions":{"type":"object"}},"additionalProperties":true}},
+    outputSchemas: {"GET":{"type":"object","properties":{"timestamp":{"type":"string"},"endpoints":{"type":"object"},"setup":{"type":"string"}},"additionalProperties":true}},
   },
 
   "/api/archive/v2": {
@@ -596,13 +596,13 @@ export const ENDPOINT_METADATA_FULL: Record<string, EndpointMetaExtended> = {
     methods: ["GET", "POST"],
     parameters: {
       action: { type: "string", description: "API action to perform", default: "backtest" },
-      strategy: { type: "string", description: "Filter by strategy", default: "sentiment_momentum" },
+      strategy: { type: "string", description: "Filter by strategy" },
       asset: { type: "string", description: "Asset identifier (e.g., BTC, ETH)", default: "BTC" },
-      start: { type: "string", description: "Start position for pagination", default: "2025-01-01" },
-      end: { type: "string", description: "Filter by end", default: "2026-02-01" },
+      start: { type: "string", description: "Start position for pagination" },
+      end: { type: "string", description: "Filter by end" },
       capital: { type: "number", description: "Filter by capital", default: "10000" },
     },
-    outputSchemas: {"GET":{"type":"object","properties":{"success":{"type":"boolean"},"strategies":{"type":"array"},"strategy":{},"performance":{}}}},
+    outputSchemas: {"GET":{"type":"object","properties":{"success":{"type":"boolean"},"strategies":{"type":"array"}}}},
   },
 
   "/api/batch": {
@@ -2768,7 +2768,7 @@ export const ENDPOINT_METADATA_FULL: Record<string, EndpointMetaExtended> = {
     parameters: {
       impact: { type: "string", description: "Filter by impact" },
       symbol: { type: "string", description: "Trading symbol (e.g., BTC, ETH)" },
-      includePast: { type: "string", description: "Filter by includePast" },
+      days: { type: "number", description: "Number of days of historical data" },
       limit: { type: "number", description: "Maximum number of results to return", default: "50" },
     },
     outputSchemas: {"GET":{"type":"object","properties":{"unlocks":{},"total":{"type":"number"},"highImpact":{"type":"number"},"source":{},"generatedAt":{"type":"string"}}}},
@@ -3219,10 +3219,10 @@ export const ENDPOINT_METADATA_FULL: Record<string, EndpointMetaExtended> = {
     description: "Large cryptocurrency transaction alerts",
     parameters: {
       blockchain: { type: "string", description: "Blockchain to filter by", default: "all" },
-      minValue: { type: "number", description: "Minimum transaction value in USD", default: "100000" },
+      minValue: { type: "number", description: "Minimum transaction value in USD" },
       limit: { type: "number", description: "Maximum number of results to return", default: "50" },
     },
-    outputSchemas: {"GET":{"type":"object","properties":{"alerts":{},"summary":{"type":"object"},"lastUpdated":{"type":"string"},"version":{"type":"string"},"meta":{"type":"object"}}}},
+    outputSchemas: {"GET":{"type":"object","properties":{"alerts":{},"summary":{},"coverage":{},"lastUpdated":{"type":"string"},"version":{"type":"string"},"meta":{"type":"object"}}}},
   },
 
   "/api/v1/x402": {
@@ -3283,10 +3283,11 @@ export const ENDPOINT_METADATA_FULL: Record<string, EndpointMetaExtended> = {
   "/api/whale-alerts": {
     description: "Real-time large transaction monitoring",
     parameters: {
-      blockchain: { type: "string", description: "Blockchain to filter by", default: "all" },
-      minValue: { type: "number", description: "Minimum transaction value in USD", default: "100000" },
+      blockchain: { type: "string", description: "Blockchain to filter by" },
+      minValue: { type: "number", description: "Minimum transaction value in USD" },
       limit: { type: "number", description: "Maximum number of results to return", default: "50" },
     },
+    outputSchemas: {"GET":{"type":"object","properties":{"alerts":{},"summary":{},"coverage":{},"lastUpdated":{"type":"string"}}}},
   },
 
   "/api/whale-alerts/context": {

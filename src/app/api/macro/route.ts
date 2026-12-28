@@ -20,7 +20,7 @@
 import { NextResponse } from 'next/server';
 import { macroChain } from '@/lib/providers/adapters/macro';
 
-export const revalidate = 300; // ISR: macro data refreshes every 5 min
+export const dynamic = 'force-dynamic'; // live data: never answer with a prerendered copy
 
 export async function GET() {
   try {

@@ -34,6 +34,7 @@ import { Badge } from '@/components/ui/Badge';
 import { Skeleton } from '@/components/ui/Skeleton';
 import { TrendingTopicsWidget } from '@/components/TrendingTopics';
 import { SentimentBanner } from '@/components/SentimentIndicator';
+import { getFearGreedIndex } from '@/lib/market-data';
 import { LiveActivityFeed } from '@/components/LiveActivityFeed';
 import { SmartFeed, FeedStatsWidget } from '@/components/SmartFeed';
 import DataUnavailable from '@/components/DataUnavailable';
@@ -73,6 +74,12 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
       'crypto API',
     ],
   });
+}
+
+/** Nothing when the index cannot be read: a made-up "neutral" is worse. */
+async function MarketMood() {
+  const value = Number((await getFearGreedIndex())?.value ?? NaN);
+  return Number.isFinite(value) ? <SentimentBanner value={value} /> : null;
 }
 
 export default async function HomePage({ params }: Props) {
@@ -376,7 +383,7 @@ export default async function HomePage({ params }: Props) {
 
         {/* ── Market Sentiment Banner ── */}
         <Suspense fallback={null}>
-          <SentimentBanner />
+          <MarketMood />
         </Suspense>
 
         {/* ── Latest + Sidebar ── */}

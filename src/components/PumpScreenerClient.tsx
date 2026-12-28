@@ -39,7 +39,6 @@ interface Filters {
   minVolumeChange: number;
   timeFrame: string;
   riskLevel: string;
-  exchange: string;
   favoritesOnly: boolean;
 }
 
@@ -49,13 +48,11 @@ const DEFAULT_FILTERS: Filters = {
   minVolumeChange: 200,
   timeFrame: 'All',
   riskLevel: 'All',
-  exchange: 'All',
   favoritesOnly: false,
 };
 
-const TIME_FRAME_OPTIONS = ['All', '1m', '5m', '15m', '30m', '1h', '4h'];
+const TIME_FRAME_OPTIONS = ['All', '5m', '15m', '30m', '1h', '4h'];
 const RISK_OPTIONS = ['All', 'Low', 'Medium', 'High', 'Very high'];
-const EXCHANGE_OPTIONS = ['All', 'Binance', 'Coinbase', 'Bybit', 'OKX', 'Kraken'];
 const PAGE_SIZE_OPTIONS = [10, 25, 50];
 
 const RISK_COLORS: Record<RiskLevel, string> = {
@@ -71,6 +68,10 @@ function formatLargeNumber(n: number): string {
   if (n >= 1e9) return `$${(n / 1e9).toFixed(1)}B`;
   if (n >= 1e6) return `$${(n / 1e6).toFixed(1)}M`;
   return `$${n.toLocaleString()}`;
+}
+
+function formatTime(iso: string | undefined): string {
+  return iso ? new Date(iso).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : '—';
 }
 
 function formatPercentage(n: number): string {
@@ -101,35 +102,41 @@ function MarketOverviewPanel({ data }: { data: MarketOverview }) {
         <div className="mb-4 flex items-center justify-between">
           <h2 className="text-text-primary text-lg font-bold">Market Overview</h2>
           <span className="flex items-center gap-1.5 text-xs text-green-400">
-            <Wifi className="h-3 w-3" /> Just now
+            <Wifi className="h-3 w-3" /> {formatTime(data.lastUpdated)}
           </span>
         </div>
         <p className="text-text-secondary mb-4 text-xs">
-          Real-time cryptocurrency market statistics
+          Coin counts cover the Binance pairs scanned
         </p>
 
         <div className="mb-5 grid grid-cols-2 gap-4">
           <div>
             <p className="text-text-secondary text-xs">Total Market Cap</p>
             <p className="text-text-primary text-xl font-bold">
-              {formatLargeNumber(data.totalMarketCap)}
+              {data.totalMarketCap === null ? '—' : formatLargeNumber(data.totalMarketCap)}
             </p>
           </div>
           <div>
             <p className="text-text-secondary text-xs">24h Volume</p>
             <p className="text-text-primary text-xl font-bold">
-              {formatLargeNumber(data.volume24h)}
+              {data.volume24h === null ? '—' : formatLargeNumber(data.volume24h)}
             </p>
           </div>
           <div>
             <p className="text-text-secondary text-xs">BTC Dominance</p>
-            <p className="text-text-primary text-xl font-bold">{data.btcDominance.toFixed(1)}%</p>
+            <p className="text-text-primary text-xl font-bold">
+              {data.btcDominance === null ? '—' : `${data.btcDominance.toFixed(1)}%`}
+            </p>
           </div>
           <div>
             <p className="text-text-secondary text-xs">Fear &amp; Greed</p>
-            <p className={cn('text-xl font-bold', fearGreedColor(data.fearGreedValue))}>
-              {data.fearGreedValue} ({data.fearGreedLabel})
-            </p>
+            {data.fearGreedValue === null ? (
+              <p className="text-text-primary text-xl font-bold">—</p>
+            ) : (
+              <p className={cn('text-xl font-bold', fearGreedColor(data.fearGreedValue))}>
+                {data.fearGreedValue} ({data.fearGreedLabel})
+              </p>
+            )}
           </div>
         </div>
 
@@ -343,6 +350,7 @@ export default function PumpScreenerClient() {
   const [data, setData] = useState<PumpScreenerData | null>(null);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
+  const [failed, setFailed] = useState(false);
   const [activeTab, setActiveTab] = useState<Tab>('live');
   const [filters, setFilters] = useState<Filters>(DEFAULT_FILTERS);
   const [showAdvanced, setShowAdvanced] = useState(false);
@@ -357,11 +365,12 @@ export default function PumpScreenerClient() {
   const fetchData = useCallback(async () => {
     try {
       const res = await fetch('/api/market/pumps');
-      if (!res.ok) return;
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
       const json: PumpScreenerData = await res.json();
       setData(json);
+      setFailed(false);
     } catch {
-      // non-critical — keep stale data
+      setFailed(true); // the last scan, if any, stays on screen with its time
     }
   }, []);
 
@@ -405,7 +414,6 @@ export default function PumpScreenerClient() {
     if (filters.minVolumeChange !== DEFAULT_FILTERS.minVolumeChange) count++;
     if (filters.timeFrame !== 'All') count++;
     if (filters.riskLevel !== 'All') count++;
-    if (filters.exchange !== 'All') count++;
     return count;
   }, [filters]);
 
@@ -446,7 +454,6 @@ export default function PumpScreenerClient() {
     if (filters.timeFrame !== 'All')
       alerts = alerts.filter((a) => a.timeFrame === filters.timeFrame);
     if (filters.riskLevel !== 'All') alerts = alerts.filter((a) => a.risk === filters.riskLevel);
-    if (filters.exchange !== 'All') alerts = alerts.filter((a) => a.exchange === filters.exchange);
 
     // Sort
     alerts.sort((a, b) => {
@@ -496,13 +503,20 @@ export default function PumpScreenerClient() {
             <h1 className="text-text-primary font-serif text-3xl font-bold md:text-4xl">
               Pump Screener
             </h1>
-            <span className="flex items-center gap-1.5 text-xs text-green-400">
-              <span className="h-2 w-2 animate-pulse rounded-full bg-green-500" />
-              Updated Just now
-            </span>
+            {failed ? (
+              <span className="flex items-center gap-1.5 text-xs text-orange-400">
+                <span className="h-2 w-2 rounded-full bg-orange-500" />
+                {data ? `Last updated ${formatTime(data.marketOverview.lastUpdated)}` : 'Unavailable'}
+              </span>
+            ) : (
+              <span className="flex items-center gap-1.5 text-xs text-green-400">
+                <span className="h-2 w-2 animate-pulse rounded-full bg-green-500" />
+                Updated {formatTime(data?.marketOverview.lastUpdated)}
+              </span>
+            )}
           </div>
           <p className="text-text-secondary mt-1">
-            Detect and analyze cryptocurrency pump patterns in real-time
+            Unusual price and volume moves on Binance, scanned every minute
           </p>
         </div>
         <div className="flex items-center gap-2">
@@ -546,7 +560,7 @@ export default function PumpScreenerClient() {
             <Search className="text-text-secondary absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2" />
             <input
               type="text"
-              placeholder="Search by symbol, exchange, or pattern type..."
+              placeholder="Search by symbol..."
               value={filters.search}
               onChange={(e) => updateFilter('search', e.target.value)}
               className="border-border text-text-primary placeholder:text-text-secondary/50 focus:ring-accent h-10 w-full rounded-md border bg-(--color-surface) pr-3 pl-10 text-sm focus:ring-2 focus:outline-none"
@@ -600,12 +614,6 @@ export default function PumpScreenerClient() {
               value={filters.riskLevel}
               options={RISK_OPTIONS}
               onChange={(v) => updateFilter('riskLevel', v)}
-            />
-            <FilterSelect
-              label="Exchange"
-              value={filters.exchange}
-              options={EXCHANGE_OPTIONS}
-              onChange={(v) => updateFilter('exchange', v)}
             />
           </div>
         </CardContent>
@@ -681,8 +689,14 @@ export default function PumpScreenerClient() {
                 {paginatedAlerts.length === 0 ? (
                   <div className="text-text-secondary py-16 text-center">
                     <Activity className="mx-auto mb-3 h-10 w-10 opacity-40" />
-                    <p className="text-base">No pump alerts match your filters</p>
-                    <p className="mt-1 text-sm">Try adjusting your search or filter criteria</p>
+                    <p className="text-base">
+                      {data ? 'No pump alerts match your filters' : 'Market data is unavailable right now'}
+                    </p>
+                    <p className="mt-1 text-sm">
+                      {data
+                        ? `${data.scannedPairs} pairs scanned. Try adjusting your search or filter criteria`
+                        : 'The scan runs again every minute'}
+                    </p>
                     {activeFiltersCount > 0 && (
                       <Button variant="outline" size="sm" className="mt-4" onClick={clearFilters}>
                         Clear Filters

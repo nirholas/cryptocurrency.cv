@@ -131,71 +131,29 @@ Advanced sentiment analysis with source breakdown.
 
 #### GET /api/premium/whales/transactions
 
-Real-time whale transaction feed.
+Large BTC and ETH transfers from the last 24 hours, largest first.
 
 **Parameters:**
 
 | Parameter | Type | Default | Description |
 |-----------|------|---------|-------------|
-| `minValue` | number | 100000 | Minimum USD value |
-| `assets` | string | all | Asset filter |
-| `type` | string | all | transfer, exchange_in, exchange_out |
-| `realtime` | boolean | false | WebSocket stream |
+| `minAmount` | number | 1000000 | Minimum USD value (nothing below 100000 is kept) |
+| `token` | string | all | `BTC` or `ETH` |
+| `chain` | string | all | `bitcoin` or `ethereum` |
+| `type` | string | all | `transfer`, `exchange_inflow`, `exchange_outflow` |
+| `limit` | number | 50 | 1 to 100 |
 
-**Response:**
-
-```json
-{
-  "transactions": [
-    {
-      "txHash": "abc123...",
-      "asset": "BTC",
-      "amount": 500,
-      "valueUsd": 49500000,
-      "from": {
-        "address": "bc1q...",
-        "label": "Unknown Wallet",
-        "type": "unknown"
-      },
-      "to": {
-        "address": "3FHN...",
-        "label": "Coinbase",
-        "type": "exchange"
-      },
-      "type": "exchange_in",
-      "sentiment": "bearish",
-      "timestamp": "2026-01-22T12:20:00Z"
-    }
-  ],
-  "summary": {
-    "exchangeInflow": 125000000,
-    "exchangeOutflow": 95000000,
-    "netFlow": "inflow",
-    "largestTx": 49500000
-  }
-}
-```
+**Response:** `transactions`, `aggregates` (volume, exchange inflow, outflow and net flow in USD), `filters`, and `coverage`: the time span and number of blocks read per chain. For Bitcoin, the ten largest transactions of each block are read and change is not counted.
 
 ---
 
 #### GET /api/premium/whales/alerts
 
-Configure custom whale alert rules.
+The newest large BTC and ETH transfers, for polling. Keep the `latest` value of an answer and send it as `since` to receive only what is new.
 
-**Request Body (POST):**
+**Parameters:** `minAmount` (USD, default 1000000), `since` (milliseconds), `limit` (1 to 200, default 50)
 
-```json
-{
-  "rules": [
-    {
-      "asset": "BTC",
-      "minValue": 10000000,
-      "type": "exchange_in",
-      "alertChannel": "websocket"
-    }
-  ]
-}
-```
+**Response:** `alerts`, `summary`, `latest`, and `coverage` (the time span and number of blocks read per chain)
 
 ---
 
@@ -203,40 +161,11 @@ Configure custom whale alert rules.
 
 #### GET /api/premium/smart-money
 
-Track known institutional and smart money wallets.
+Net flow of large BTC and ETH transfers to and from known exchange wallets.
 
-**Response:**
+**Parameters:** `token` (`BTC` or `ETH`)
 
-```json
-{
-  "wallets": [
-    {
-      "address": "0x...",
-      "label": "Galaxy Digital",
-      "category": "institutional",
-      "holdings": [
-        { "asset": "ETH", "balance": 50000, "valueUsd": 175000000 }
-      ],
-      "recentTrades": [
-        {
-          "asset": "ETH",
-          "action": "buy",
-          "amount": 1000,
-          "price": 3450,
-          "timestamp": "2026-01-22T10:00:00Z"
-        }
-      ],
-      "pnl30d": 12.5,
-      "accuracy": 0.72
-    }
-  ],
-  "aggregatedActivity": {
-    "netBuying": ["ETH", "SOL"],
-    "netSelling": ["DOGE"],
-    "accumulating": ["BTC"]
-  }
-}
-```
+**Response:** `institutions`, `whaleActivity`, `exchangeFlow`, `signals`, and `dataQuality` (including how many transfers touched an exchange and the time span covered). The direction is `neutral` when none did.
 
 ---
 
