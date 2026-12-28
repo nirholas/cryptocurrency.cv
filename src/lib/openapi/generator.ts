@@ -20,7 +20,15 @@
 
 import { API_PRICING, PREMIUM_PRICING, ENDPOINT_METADATA } from '@/lib/x402/pricing';
 import { getOwnershipProofs } from '@/lib/x402/config';
-import { EXEMPT_PATTERNS, FREE_TIER_PATTERNS, matchesPattern } from '@/middleware/config';
+import {
+  API_CLIENT_RATE_LIMIT,
+  EXEMPT_PATTERNS,
+  FREE_TIER_PATTERNS,
+  FREE_TIER_RATE_LIMIT,
+  PUBLIC_RATE_LIMIT,
+  TIER_LIMITS,
+  matchesPattern,
+} from '@/middleware/config';
 import { ROUTE_MANIFEST, ROUTE_CATEGORIES } from './routes.generated';
 import { ENDPOINT_METADATA_FULL } from './endpoint-metadata.generated';
 
@@ -364,6 +372,13 @@ export function generateOpenAPISpec(origin: string = DEFAULT_ORIGIN) {
     paths[path] = pathItem;
   }
 
+  // Counted from the document itself, so the description cannot go stale.
+  const pathCount = Object.keys(paths).length;
+  const operationCount = Object.values(paths).reduce(
+    (total, pathItem) => total + Object.keys(pathItem).length,
+    0,
+  );
+
   // Build tags from categories
   const tags = ROUTE_CATEGORIES.map(cat => ({ name: cat, description: cat }));
 
@@ -373,10 +388,12 @@ export function generateOpenAPISpec(origin: string = DEFAULT_ORIGIN) {
       title: 'Crypto Vision News API',
       version: '1.0.0',
       description:
-        'Comprehensive cryptocurrency news and market data API with x402 micropayments. ' +
-        '350+ endpoints covering news, market data, DeFi, derivatives, on-chain analytics, ' +
-        'AI analysis, social intelligence, NFTs, multi-chain data (EVM, Solana, Aptos, Sui), ' +
-        'and premium features. Pay per request with USDC via x402.',
+        `Free Crypto News & Market Intelligence API: ${pathCount} REST paths ` +
+        `(${operationCount} operations) across 300+ crypto news & market intelligence sources. ` +
+        'Covers news, market data, DeFi, derivatives, on-chain analytics, AI analysis, ' +
+        'social intelligence, NFTs and multi-chain data (EVM, Solana, Aptos, Sui). ' +
+        'Public endpoints are free with no API key required; /api/v1/* and /api/premium/* ' +
+        'endpoints use API keys or x402 USDC micropayments.',
       contact: {
         name: 'Crypto Vision News',
         // x402scan uses info.contact.email to verify origin ownership and to
@@ -399,6 +416,13 @@ export function generateOpenAPISpec(origin: string = DEFAULT_ORIGIN) {
         'news, market, archive, RSS/Atom and discovery surfaces (see Free below).',
         'Use @x402/fetch (npm), x402-client (Python/Go), or any x402-compatible SDK.',
         'The facilitator verifies payment signatures automatically.',
+        '',
+        '## Rate limits',
+        `Anonymous, free-tier routes (news, prices, market, archive, feeds): ${FREE_TIER_RATE_LIMIT.requests} requests/hour per IP.`,
+        `Anonymous, every other route: ${API_CLIENT_RATE_LIMIT.requests} requests/hour per IP (${PUBLIC_RATE_LIMIT.requests} for browsers).`,
+        `API key: Pro ${TIER_LIMITS.pro.daily.toLocaleString('en-US')} requests/day, Enterprise ${TIER_LIMITS.enterprise.daily.toLocaleString('en-US')} requests/day.`,
+        'x402: billed per request with no daily quota or key; paid calls still count',
+        `towards the ${API_CLIENT_RATE_LIMIT.requests} requests/hour per-IP limit.`,
         '',
         '## Quick start for agents',
         '1. Install: npx agentcash install (gives you fetch_with_auth tool)',
