@@ -6,6 +6,7 @@ Scripts that run cryptocurrency.cv on one Oracle Cloud server, ideally an Always
 visitor -> DNS A record -> Caddy (TLS, HTTP/3, 80/443)
                              -> nginx (shared cache, 127.0.0.1:8080)
                                   -> app replicas (3 on an A1, 127.0.0.1:31xx or 32xx)
+                                       -> Valkey (ccv-cache: data the replicas share)
 systemd timers -> crons on the replicas, and a watchdog every minute
 ```
 

@@ -249,7 +249,7 @@ curl "https://cryptocurrency.cv/api/origins?source_type=government"
 curl "https://cryptocurrency.cv/api/origins?q=SEC"
 ```
 
-Source types: `official`, `press-release`, `social`, `blog`, `government`
+Source types: `official`, `press-release`, `social`, `blog`, `government`, `media`, `research`
 
 Identifies sources like SEC, Federal Reserve, Binance, Coinbase, Vitalik Buterin, X/Twitter, etc.
 

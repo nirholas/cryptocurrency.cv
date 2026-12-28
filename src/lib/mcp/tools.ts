@@ -487,7 +487,7 @@ export const MCP_TOOLS: readonly ToolDefinition[] = [
   {
     name: 'find_original_sources',
     description:
-      'Trace who published a story first (official announcements, government agencies, social media, research firms) before aggregators picked it up.' + X402,
+      'Trace where a story came from: the outlet that published it first, or the agency, company, research firm or social post the article credits.' + X402,
     path: '/api/origins',
     params: {
       limit: limit(50),
@@ -495,7 +495,7 @@ export const MCP_TOOLS: readonly ToolDefinition[] = [
       source_type: {
         type: 'string',
         description: 'Filter by origin type',
-        enum: ['official', 'press-release', 'social', 'blog', 'government'],
+        enum: ['official', 'press-release', 'social', 'blog', 'government', 'media', 'research'],
       },
     },
     query: { search: 'q' },
@@ -822,10 +822,10 @@ export const MCP_TOOLS: readonly ToolDefinition[] = [
   {
     name: 'get_source_leaderboard',
     description:
-      'Ranks news outlets by how often they published a story first in the current window, with median lag when they followed. Read meta.caveats before quoting it: the window is hours, timing comes from publisher feeds, and being first says nothing about accuracy. Free.',
+      'Ranks news outlets by how often they published a story first in the current window, with median lag when they followed. Read meta.caveats before quoting it: the window is days, timing comes from publisher feeds, and being first says nothing about accuracy. Free.',
     path: '/api/sources/leaderboard',
     params: {
-      limit: { type: 'number', description: 'Articles to analyse (20-300)', default: 300 },
+      limit: { type: 'number', description: 'Maximum outlets to return (1-300)', default: 300 },
       category: { type: 'string', description: 'Restrict to one news category', enum: NEWS_CATEGORIES },
       ranked_only: { type: 'boolean', description: 'Only outlets with enough evidence for an origination rate', flag: '1' },
     },
@@ -837,7 +837,7 @@ export const MCP_TOOLS: readonly ToolDefinition[] = [
       'News grouped into events: one entry per story, with the outlet that published first and every outlet that followed. Use for "what happened" rather than "what was published", or to see who broke something. A story whose timing cannot be verified reports originator: null.',
     path: '/api/stories',
     params: {
-      limit: { type: 'number', description: 'Articles to analyse (20-300)', default: 150 },
+      limit: { type: 'number', description: 'Maximum stories to return (1-300)', default: 150 },
       category: { type: 'string', description: 'Restrict to one news category', enum: NEWS_CATEGORIES },
       min_outlets: { type: 'number', description: 'Fewest outlets per story (1-20); 1 includes exclusives', default: 2 },
       confidence: {

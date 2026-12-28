@@ -41,7 +41,7 @@ Free Crypto News is a source-available project by [nirholas](https://github.com/
 - [Predictions](https://cryptocurrency.cv/api/predictions): AI-generated price and event predictions
 - [Research](https://cryptocurrency.cv/api/ai/research): deep research mode on topics
 - [RAG](https://cryptocurrency.cv/api/rag): retrieval-augmented generation over news archive
-- [MCP server (hosted)](https://cryptocurrency.cv/api/mcp): Streamable HTTP MCP endpoint with 47 tools. Claude Code: `claude mcp add --transport http crypto-news https://cryptocurrency.cv/api/mcp`
+- [MCP server (hosted)](https://cryptocurrency.cv/api/mcp): Streamable HTTP MCP endpoint with 69 tools. Claude Code: `claude mcp add --transport http crypto-news https://cryptocurrency.cv/api/mcp`
 - [MCP server (local)](https://www.npmjs.com/package/@nirholas/free-crypto-news-mcp): stdio server with 59 tools, `npx -y @nirholas/free-crypto-news-mcp` (source in `mcp/`; from a checkout: `cd mcp && npm install && npm run build && node dist/index.js`)
 - [ChatGPT plugin](https://cryptocurrency.cv/.well-known/ai-plugin.json): OpenAI plugin manifest
 

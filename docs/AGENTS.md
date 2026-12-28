@@ -117,7 +117,7 @@ The tool list below is grouped by category; the server's `tools/list` response i
 |------|-------------|------------|
 | `get_archive` | Historical news | `query`, `startDate`, `endDate` |
 | `get_archive_stats` | Archive statistics | - |
-| `find_original_sources` | Find article origin | `url` |
+| `find_original_sources` | Find article origin | `limit`, `search`, `source_type` |
 | `get_events_calendar` | Upcoming events | - |
 
 ### Alerts & Monitoring

@@ -11,7 +11,7 @@
 #   sudo CCV_COMMIT=<full hash> bash /opt/cryptocurrency-cv/up.sh
 #
 #   visitor -> Caddy (TLS, 80/443) -> nginx (shared cache, 127.0.0.1:8080)
-#           -> app replicas (127.0.0.1:31xx or 32xx)
+#           -> app replicas (127.0.0.1:31xx or 32xx) -> Valkey (cache they share)
 #
 # This reproduces what the site had on Google Cloud: up to four instances
 # behind Cloud CDN. The app sets s-maxage on its API responses and its
@@ -139,20 +139,58 @@ live="$(cat "${ROOT}/live" 2>/dev/null || true)"
 if [[ "${live}" == "blue" ]]; then next=green base=3200; else next=blue base=3100; fi
 previous="$(cat "${ROOT}/current" 2>/dev/null || true)"
 
+# --- cache shared by the replicas ---------------------------------------------------
+# Valkey, a Redis replacement, on a private network with no published port. It
+# holds nothing that cannot be fetched again, so it writes nothing to disk. The
+# app works from its own memory without it, so a failure here never stops a
+# deploy. A REDIS_URL in app.env is used instead when there is one.
+CACHE_IMAGE="valkey/valkey:8-alpine"
+SHARED_CACHE=0
+start_cache() {
+  local i
+  docker network inspect ccv >/dev/null 2>&1 || docker network create ccv >/dev/null || return 1
+  if [[ -n "$(docker ps -aq --filter 'name=^ccv-cache$')" ]]; then
+    docker start ccv-cache >/dev/null || return 1
+  else
+    docker run -d --name ccv-cache --restart unless-stopped --network ccv --memory 400m \
+      "${CACHE_IMAGE}" valkey-server --save '' --appendonly no \
+      --maxmemory 256mb --maxmemory-policy allkeys-lru >/dev/null || return 1
+  fi
+  for i in $(seq 1 15); do
+    [[ "$(docker exec ccv-cache valkey-cli ping 2>/dev/null)" == PONG ]] && return 0
+    sleep 1
+  done
+  return 1
+}
+if grep -q '^REDIS_URL=.' "${ROOT}/app.env"; then
+  log "shared cache: the REDIS_URL in app.env"
+elif start_cache; then
+  SHARED_CACHE=1
+  log "shared cache: ccv-cache"
+else
+  log "WARNING: ccv-cache did not start; each replica keeps its own cache"
+fi
+
 remove_color() {
   docker ps -aq --filter "label=ccv.color=$1" | xargs -r docker rm -f >/dev/null 2>&1
 }
 start_replica() { # number
   # host-gateway: the site's own public name resolves to this server's edge
   # inside the container, so self-requests never depend on public DNS.
-  docker run -d --name "app-${next}-$1" --label "ccv.color=${next}" --label ccv.role=app \
+  local name="app-${next}-$1" cache=()
+  (( SHARED_CACHE )) && cache=(-e REDIS_URL=redis://ccv-cache:6379)
+  docker create --name "${name}" --label "ccv.color=${next}" --label ccv.role=app \
     --restart unless-stopped --init --memory "$((HEAP_MB + 3072))m" \
     --add-host "${DOMAIN}:host-gateway" \
     --env-file "${ROOT}/app.env" \
-    -e NODE_OPTIONS="--max-old-space-size=${HEAP_MB}" -e WARM_LOOPBACK=1 \
+    -e NODE_OPTIONS="--max-old-space-size=${HEAP_MB}" -e WARM_LOOPBACK=1 "${cache[@]}" \
     --health-cmd 'wget -q -T 8 -O /dev/null http://127.0.0.1:3000/api/version' \
     --health-interval 20s --health-timeout 10s --health-retries 4 --health-start-period 60s \
-    -p "127.0.0.1:$((base + $1)):3000" "${IMAGE}" >/dev/null
+    -p "127.0.0.1:$((base + $1)):3000" "${IMAGE}" >/dev/null || return 1
+  # Joined as a second network, so everything else about the container's
+  # networking (published port, host-gateway) stays on the default one.
+  if (( SHARED_CACHE )); then docker network connect ccv "${name}" || return 1; fi
+  docker start "${name}" >/dev/null
 }
 get() { curl -s -m "${3:-25}" -o "$2" -w '%{http_code}' -H 'X-Forwarded-Proto: https' -H "Host: ${DOMAIN}" "$1" || true; }
 check_replica() { # port; succeeds once the replica really serves the site
@@ -455,7 +493,7 @@ exec 9>"${root}/up.lock"; flock -n 9 || exit 0 # a deploy is running
 # One replica per run, so a shared cause (a dead upstream, say) never takes all down at once.
 bad="$(docker ps --filter label=ccv.role=app --filter health=unhealthy --format '{{.Names}}' | head -n 1)"
 [[ -n "${bad}" ]] && { echo "restarting ${bad}: it stopped answering"; docker restart "${bad}" >/dev/null; }
-for name in edge $([[ "${edge}" == caddy ]] && echo caddy) $([[ "${edge}" == tunnel ]] && echo cloudflared); do
+for name in $([[ -n "$(docker ps -aq --filter 'name=^ccv-cache$')" ]] && echo ccv-cache) edge $([[ "${edge}" == caddy ]] && echo caddy) $([[ "${edge}" == tunnel ]] && echo cloudflared); do
   [[ -n "$(docker ps -q --filter "name=^${name}$")" ]] || { echo "starting ${name}"; docker start "${name}" >/dev/null; }
 done
 used="$(df --output=pcent / | tail -n 1 | tr -dc 0-9)"

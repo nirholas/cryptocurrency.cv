@@ -905,7 +905,7 @@ export const TOOLS: ReadonlyArray<ToolDefinition> = [
     group: 'Provenance',
     endpoint: 'GET /api/stories',
     input: {
-      limit: limit(300, 150, 'articles to analyse'),
+      limit: limit(300, 150, 'stories'),
       category: z.enum(NEWS_CATEGORIES).optional().describe('Restrict the corpus to one news category'),
       min_outlets: z
         .number()
@@ -948,11 +948,11 @@ export const TOOLS: ReadonlyArray<ToolDefinition> = [
     name: 'get_source_leaderboard',
     title: 'Which outlets break stories, and which follow',
     description:
-      'Ranks news outlets by how often they published first across the current window, with median lag when they followed. Unlike any "top crypto news sites" list, this is measured from publication times over clustered stories rather than from traffic or popularity. Read meta.caveats before quoting it: the window is hours not history, timing comes from publisher feeds which are frequently wrong, and publishing first says nothing about accuracy. An outlet with too little evidence reports a null rate rather than a flattering percentage.',
+      'Ranks news outlets by how often they published first across the current window, with median lag when they followed. Unlike any "top crypto news sites" list, this is measured from publication times over clustered stories rather than from traffic or popularity. Read meta.caveats before quoting it: the window is days not history, timing comes from publisher feeds which are frequently wrong, and publishing first says nothing about accuracy. An outlet with too little evidence reports a null rate rather than a flattering percentage.',
     group: 'Provenance',
     endpoint: 'GET /api/sources/leaderboard',
     input: {
-      limit: limit(300, 300, 'articles to analyse'),
+      limit: limit(300, 300, 'outlets'),
       category: z.enum(NEWS_CATEGORIES).optional().describe('Restrict the corpus to one news category'),
       ranked_only: z
         .boolean()

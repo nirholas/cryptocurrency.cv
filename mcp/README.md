@@ -179,7 +179,7 @@ Most tools are free and unauthenticated. A few sit behind the [x402](https://cry
 | `get_funding_rates` | Perpetual futures funding rates across Binance, Bybit, OKX and Hyperliquid, with cross-exchange spreads. Positive means longs pay shorts. | `GET /api/funding` |
 | `get_liquidations` | Recent forced liquidations across exchanges: totals, long/short split and largest events. | `GET /api/liquidations` |
 | `get_derivatives` | Perpetual and futures tickers: open interest, volume, funding and basis across major venues. | `GET /api/derivatives` |
-| `get_options_data` | Options market for BTC or ETH: dashboard, flow, volatility surface, max pain or gamma views. | `GET /api/options` |
+| `get_options_data` | Options market for BTC or ETH: dashboard, flow, volatility surface, max pain or gamma views. limit caps the trades listed in the dashboard and flow views. | `GET /api/options` |
 | `get_orderbook` | Order book depth (bids, asks, spread, liquidity) for a pair on one or more exchanges. | `GET /api/trading/orderbook` |
 | `get_arbitrage` | Cross-exchange price spreads for a symbol, ranked by spread or estimated profit. | `GET /api/trading/arbitrage` |
 
@@ -198,7 +198,7 @@ Most tools are free and unauthenticated. A few sit behind the [x402](https://cry
 | Tool | Does | Calls |
 | --- | --- | --- |
 | `get_exchanges` | Exchange directory ranked by trust score or volume: 24h volume, trust score, year established, country. | `GET /api/exchanges` |
-| `list_sources` | Every news source the aggregator indexes, with ids (usable as the source argument elsewhere), tiers and feed URLs. | `GET /api/sources` |
+| `list_sources` | The news sources the aggregator indexes: key (usable as the source argument elsewhere), name, category, tier and feed URL. Filter by category, tier or search text. Returns 50 per page by default; when hasMore is true, call again with a higher offset. | `GET /api/sources` |
 | `get_source_health` | Health of the API and each upstream feed: status, latency, last successful fetch, failing sources. | `GET /api/health` |
 | `get_macro_indicators` | Macro backdrop for crypto: rates, CPI, DXY, equities and their correlation with BTC. | `GET /api/macro` |
 | `get_glossary` | Look up a crypto term or browse a glossary category. | `GET /api/glossary` |
@@ -224,8 +224,8 @@ Most tools are free and unauthenticated. A few sit behind the [x402](https://cry
 | --- | --- | --- |
 | `get_stories` | The news collapsed into events instead of headlines. One entry per story, with the outlet credited with publishing first and every outlet that followed, including how far behind each was. Use this instead of get_latest_news when the question is "what happened" rather than "what was published", when you need to avoid counting one event forty times, or when you want to know who broke something. Each story carries a confidence level and a plain-English reason; attribution rests on publisher timestamps, and a story whose timing cannot be verified reports originator: null rather than guessing. | `GET /api/stories` |
 | `get_story` | Everything known about a single clustered story: the originating outlet, every outlet that followed in order, the lag for each, and the terms that grouped them as evidence. Story ids come from get_stories and stay stable while a story is in the analysis window; they are not permanent archive identifiers. | `GET /api/stories/{id}` |
-| `get_source_leaderboard` | Ranks news outlets by how often they published first across the current window, with median lag when they followed. Unlike any "top crypto news sites" list, this is measured from publication times over clustered stories rather than from traffic or popularity. Read meta.caveats before quoting it: the window is hours not history, timing comes from publisher feeds which are frequently wrong, and publishing first says nothing about accuracy. An outlet with too little evidence reports a null rate rather than a flattering percentage. | `GET /api/sources/leaderboard` |
-| `get_source_health` | Per-source liveness for the RSS layer: success rate, latency, last error and last successful fetch. A feed that fails is turned into an empty result so one dead source never breaks the aggregate, which also means a source can rot invisibly. Use this to check whether thin coverage of a topic reflects the news or a broken feed. | `GET /api/sources/health` |
+| `get_source_leaderboard` | Ranks news outlets by how often they published first across the current window, with median lag when they followed. Unlike any "top crypto news sites" list, this is measured from publication times over clustered stories rather than from traffic or popularity. Read meta.caveats before quoting it: the window is days not history, timing comes from publisher feeds which are frequently wrong, and publishing first says nothing about accuracy. An outlet with too little evidence reports a null rate rather than a flattering percentage. | `GET /api/sources/leaderboard` |
+| `get_source_feed_health` | Per-source liveness for the RSS layer: success rate, latency, last error and last successful fetch. A feed that fails is turned into an empty result so one dead source never breaks the aggregate, which also means a source can rot invisibly. Use this to check whether thin coverage of a topic reflects the news or a broken feed. | `GET /api/sources/health` |
 
 <!-- TOOLS:END -->
 

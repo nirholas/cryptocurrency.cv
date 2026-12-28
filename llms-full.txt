@@ -735,7 +735,7 @@ All news endpoints return articles with:
 ```
 The local stdio server exposes 59 tools (for example get_latest_news, get_breaking_news,
 search_news, get_article, get_archive, get_sentiment, get_trending_topics; full list in
-mcp/README.md). The hosted endpoint https://cryptocurrency.cv/api/mcp lists 47 tools.
+mcp/README.md). The hosted endpoint https://cryptocurrency.cv/api/mcp lists 69 tools.
 
 ### ChatGPT Plugin
 Manifest: https://cryptocurrency.cv/.well-known/ai-plugin.json
