@@ -80,17 +80,17 @@ const RSS_SOURCES = {
   },
   bitcoinmagazine: {
     name: 'Bitcoin Magazine',
-    url: 'https://bitcoinmagazine.com/.rss/full/',
+    url: 'https://bitcoinmagazine.com/feed',
     category: 'bitcoin',
   },
   blockworks: {
     name: 'Blockworks',
-    url: 'https://blockworks.co/feed',
+    url: 'https://blockworks.com/feed',
     category: 'general',
   },
   defiant: {
     name: 'The Defiant',
-    url: 'https://thedefiant.io/feed',
+    url: 'https://thedefiant.io/api/feed',
     category: 'defi',
   },
 
@@ -120,6 +120,7 @@ const RSS_SOURCES = {
     name: 'DeFi Rate',
     url: 'https://defirate.com/feed/',
     category: 'defi',
+    contentType: 'general_news',
   },
   // ═══════════════════════════════════════════════════════════════
   // NEW: NFT & Metaverse Sources
@@ -132,6 +133,8 @@ const RSS_SOURCES = {
   nftevening: {
     name: 'NFT Evening',
     url: 'https://nftevening.com/feed/',
+    // Disabled 2026-12-28: publisher blocks aggregators (HTTP 403).
+    disabled: true,
     category: 'nft',
   },
 
@@ -158,10 +161,11 @@ const RSS_SOURCES = {
     name: 'BeInCrypto',
     url: 'https://beincrypto.com/feed/',
     category: 'trading',
+    contentType: 'general_news',
   },
   u_today: {
     name: 'U.Today',
-    url: 'https://u.today/rss',
+    url: 'https://u.today/rss.php',
     category: 'trading',
   },
   cryptobriefing: {
@@ -176,6 +180,8 @@ const RSS_SOURCES = {
   bitcoinmining: {
     name: 'Bitcoin Mining News',
     url: 'https://bitcoinmagazine.com/tags/mining/.rss/full/',
+    // Disabled 2026-12-28: redirects to the full Bitcoin Magazine feed, already indexed.
+    disabled: true,
     category: 'mining',
   },
 
@@ -185,6 +191,8 @@ const RSS_SOURCES = {
   etherscan: {
     name: 'Etherscan Blog',
     url: 'https://etherscan.io/blog?rss',
+    // Disabled 2026-12-28: publisher blocks aggregators (HTTP 403).
+    disabled: true,
     category: 'ethereum',
   },
 
@@ -197,6 +205,8 @@ const RSS_SOURCES = {
   coinbase_blog: {
     name: 'Coinbase Blog',
     url: 'https://www.coinbase.com/blog/rss.xml',
+    // Disabled 2026-12-28: publisher blocks aggregators (HTTP 403).
+    disabled: true,
     category: 'institutional',
   },
   binance_blog: {
@@ -214,6 +224,7 @@ const RSS_SOURCES = {
     name: 'Forkast News',
     url: 'https://forkast.news/feed/',
     category: 'asia',
+    contentType: 'general_news',
   },
 
   // ═══════════════════════════════════════════════════════════════
@@ -246,6 +257,8 @@ const RSS_SOURCES = {
   solana_news: {
     name: 'Solana News',
     url: 'https://solana.com/news/rss.xml',
+    // Disabled 2026-12-28: bot challenge on every request (HTTP 429).
+    disabled: true,
     category: 'solana',
   },
 
@@ -265,6 +278,8 @@ const RSS_SOURCES = {
   cryptoglobe: {
     name: 'CryptoGlobe',
     url: 'https://www.cryptoglobe.com/latest/feed/',
+    // Disabled 2026-12-28: URL now serves a web page, not a feed.
+    disabled: true,
     category: 'general',
   },
   cryptodaily: {
@@ -280,17 +295,19 @@ const RSS_SOURCES = {
   },
   nulltx: {
     name: 'NullTX',
-    url: 'https://nulltx.com/feed/',
+    url: 'https://nulltx.com/feed',
     category: 'general',
   },
   coinspeaker: {
     name: 'Coinspeaker',
-    url: 'https://www.coinspeaker.com/feed/',
+    url: 'https://www.coinspeaker.com/news/feed/',
     category: 'general',
   },
   cryptoninjas: {
     name: 'CryptoNinjas',
     url: 'https://www.cryptoninjas.net/feed/',
+    // Disabled 2026-12-28: publisher blocks aggregators (HTTP 403).
+    disabled: true,
     category: 'general',
   },
 
@@ -307,6 +324,8 @@ const RSS_SOURCES = {
   defillama_news: {
     name: 'DefiLlama News',
     url: 'https://defillama.com/feed',
+    // Disabled 2026-12-28: publisher blocks aggregators (HTTP 403).
+    disabled: true,
     category: 'defi',
   },
   uniswap_blog: {
@@ -319,11 +338,15 @@ const RSS_SOURCES = {
   aave_blog: {
     name: 'Aave Blog',
     url: 'https://aave.mirror.xyz/feed/atom',
+    // Disabled 2026-12-28: mirror.xyz no longer serves RSS (HTTP 429 on every request).
+    disabled: true,
     category: 'defi',
   },
   compound_blog: {
     name: 'Compound Blog',
     url: 'https://medium.com/feed/compound-finance',
+    // Disabled 2026-12-28: no post in over a year; medium.com allows ~25 requests per burst.
+    disabled: true,
     category: 'defi',
   },
   makerdao_blog: {
@@ -340,26 +363,36 @@ const RSS_SOURCES = {
   optimism_blog: {
     name: 'Optimism Blog',
     url: 'https://optimism.mirror.xyz/feed/atom',
+    // Disabled 2026-12-28: mirror.xyz no longer serves RSS (HTTP 429 on every request).
+    disabled: true,
     category: 'layer2',
   },
   arbitrum_blog: {
     name: 'Arbitrum Blog',
     url: 'https://arbitrum.io/blog/rss.xml',
+    // Disabled 2026-12-28: publisher blocks aggregators (HTTP 403).
+    disabled: true,
     category: 'layer2',
   },
   starknet_blog: {
     name: 'StarkNet Blog',
     url: 'https://starkware.medium.com/feed',
+    // Disabled 2026-12-28: no post in over a year; medium.com allows ~25 requests per burst.
+    disabled: true,
     category: 'layer2',
   },
   zksync_blog: {
     name: 'zkSync Blog',
     url: 'https://zksync.mirror.xyz/feed/atom',
+    // Disabled 2026-12-28: mirror.xyz no longer serves RSS (HTTP 429 on every request).
+    disabled: true,
     category: 'layer2',
   },
   base_blog: {
     name: 'Base Blog',
     url: 'https://base.mirror.xyz/feed/atom',
+    // Disabled 2026-12-28: mirror.xyz no longer serves RSS (HTTP 429 on every request).
+    disabled: true,
     category: 'layer2',
   },
 
@@ -368,7 +401,7 @@ const RSS_SOURCES = {
   // ═══════════════════════════════════════════════════════════════
   glassnode: {
     name: 'Glassnode Insights',
-    url: 'https://insights.glassnode.com/rss/',
+    url: 'https://research.glassnode.com/rss/',
     category: 'research',
   },
   delphi_digital: {
@@ -381,6 +414,8 @@ const RSS_SOURCES = {
   theblockresearch: {
     name: 'The Block Research',
     url: 'https://www.theblock.co/research/feed',
+    // Disabled 2026-12-28: feed answers 404.
+    disabled: true,
     category: 'research',
   },
 
@@ -433,8 +468,9 @@ const RSS_SOURCES = {
   },
   trailofbits: {
     name: 'Trail of Bits Blog',
-    url: 'https://blog.trailofbits.com/feed/',
+    url: 'https://blog.trailofbits.com/index.xml',
     category: 'security',
+    contentType: 'general_news',
   },
   samczsun: {
     name: 'samczsun Blog',
@@ -446,6 +482,8 @@ const RSS_SOURCES = {
   immunefi_blog: {
     name: 'Immunefi Blog',
     url: 'https://immunefi.medium.com/feed',
+    // Disabled 2026-12-28: no post in over a year; medium.com allows ~25 requests per burst.
+    disabled: true,
     category: 'security',
   },
 
@@ -463,10 +501,13 @@ const RSS_SOURCES = {
     name: 'TradingView Crypto Ideas',
     url: 'https://www.tradingview.com/feed/?sort=recent&stream=crypto',
     category: 'trading',
+    contentType: 'chart_idea',
   },
   cryptoquant_blog: {
     name: 'CryptoQuant Blog',
     url: 'https://cryptoquant.com/blog/feed',
+    // Disabled 2026-12-28: publisher blocks aggregators (HTTP 403).
+    disabled: true,
     category: 'trading',
   },
 
@@ -475,7 +516,7 @@ const RSS_SOURCES = {
   // ═══════════════════════════════════════════════════════════════
   hashrateindex: {
     name: 'Hashrate Index',
-    url: 'https://hashrateindex.com/blog/feed/',
+    url: 'https://hashrateindex.com/blog/rss/',
     category: 'mining',
   },
   compassmining_blog: {
@@ -492,7 +533,10 @@ const RSS_SOURCES = {
   bloomberg_crypto: {
     name: 'Bloomberg Crypto',
     url: 'https://www.bloomberg.com/crypto/feed',
+    // Disabled 2026-12-28: publisher blocks aggregators (HTTP 403).
+    disabled: true,
     category: 'mainstream',
+    contentType: 'general_news',
   },
   entrepreneur_crypto: {
     name: 'Entrepreneur',
@@ -500,26 +544,33 @@ const RSS_SOURCES = {
     // Disabled 2026-08-28: no feed at this domain (see scripts/repair-sources.mjs).
     disabled: true,
     category: 'mainstream',
+    contentType: 'general_news',
   },
   cnbc_crypto: {
     name: 'CNBC Crypto',
     url: 'https://www.cnbc.com/id/100727362/device/rss/rss.html',
     category: 'mainstream',
+    contentType: 'general_news',
   },
   yahoo_crypto: {
     name: 'Yahoo Finance Crypto',
     url: 'https://finance.yahoo.com/rss/cryptocurrency',
+    // Disabled 2026-12-28: feed answers 404.
+    disabled: true,
     category: 'mainstream',
+    contentType: 'general_news',
   },
   wsj_crypto: {
     name: 'Wall Street Journal Crypto',
     url: 'https://feeds.a.dj.com/rss/RSSWSJD.xml',
     category: 'mainstream',
+    contentType: 'general_news',
   },
   ft_crypto: {
     name: 'Financial Times Crypto',
-    url: 'https://www.ft.com/cryptocurrencies?format=rss',
+    url: 'https://www.ft.com/crypto?format=rss',
     category: 'mainstream',
+    contentType: 'general_news',
   },
 
   // ═══════════════════════════════════════════════════════════════
@@ -528,6 +579,8 @@ const RSS_SOURCES = {
   nftplazas: {
     name: 'NFT Plazas',
     url: 'https://nftplazas.com/feed/',
+    // Disabled 2026-12-28: publisher blocks aggregators (HTTP 403).
+    disabled: true,
     category: 'nft',
   },
   playtoearn: {
@@ -540,6 +593,8 @@ const RSS_SOURCES = {
   dappradar_blog: {
     name: 'DappRadar Blog',
     url: 'https://dappradar.com/blog/feed',
+    // Disabled 2026-12-28: feed is permanently empty.
+    disabled: true,
     category: 'nft',
   },
 
@@ -550,6 +605,7 @@ const RSS_SOURCES = {
     name: 'Stacker News',
     url: 'https://stacker.news/rss',
     category: 'bitcoin',
+    contentType: 'general_news',
   },
 
   // ═══════════════════════════════════════════════════════════════
@@ -565,6 +621,8 @@ const RSS_SOURCES = {
   avalanche_blog: {
     name: 'Avalanche Blog',
     url: 'https://medium.com/feed/avalancheavax',
+    // Disabled 2026-12-28: no post in over a year; medium.com allows ~25 requests per burst.
+    disabled: true,
     category: 'altl1',
   },
   sui_blog: {
@@ -580,6 +638,8 @@ const RSS_SOURCES = {
   cardano_blog: {
     name: 'Cardano Blog',
     url: 'https://iohk.io/en/blog/posts/feed.rss',
+    // Disabled 2026-12-28: publisher blocks aggregators (HTTP 403).
+    disabled: true,
     category: 'altl1',
   },
   polkadot_blog: {
@@ -633,6 +693,8 @@ const RSS_SOURCES = {
   dragonfly_research: {
     name: 'Dragonfly Research',
     url: 'https://medium.com/feed/dragonfly-research',
+    // Disabled 2026-12-28: no post in over a year; medium.com allows ~25 requests per burst.
+    disabled: true,
     category: 'institutional',
   },
 
@@ -642,6 +704,8 @@ const RSS_SOURCES = {
   grayscale_insights: {
     name: 'Grayscale Insights',
     url: 'https://grayscale.com/insights/feed/',
+    // Disabled 2026-12-28: bot challenge on every request (HTTP 429).
+    disabled: true,
     category: 'etf',
   },
   bitwise_research: {
@@ -653,13 +717,14 @@ const RSS_SOURCES = {
   },
   coinshares_research: {
     name: 'CoinShares Research',
-    url: 'https://blog.coinshares.com/feed',
+    url: 'https://researchblog.coinshares.com/feed',
     category: 'etf',
   },
   ark_invest: {
     name: 'ARK Invest',
-    url: 'https://ark-invest.com/feed',
+    url: 'https://www.ark-invest.com/feed',
     category: 'etf',
+    contentType: 'general_news',
   },
   twentyone_shares: {
     name: '21Shares Research',
@@ -670,8 +735,9 @@ const RSS_SOURCES = {
   },
   wisdomtree_blog: {
     name: 'WisdomTree Blog',
-    url: 'https://www.wisdomtree.com/blog/feed',
+    url: 'https://www.wisdomtree.com/us/insights/blog/rss',
     category: 'etf',
+    contentType: 'general_news',
   },
 
   // ═══════════════════════════════════════════════════════════════
@@ -680,6 +746,8 @@ const RSS_SOURCES = {
   deribit_insights: {
     name: 'Deribit Insights',
     url: 'https://insights.deribit.com/feed/',
+    // Disabled 2026-12-28: publisher blocks aggregators (HTTP 403).
+    disabled: true,
     category: 'derivatives',
   },
 
@@ -698,7 +766,7 @@ const RSS_SOURCES = {
   },
   woobull: {
     name: 'Willy Woo (Woobull)',
-    url: 'https://woobull.com/feed/',
+    url: 'https://woobull.com/rss/',
     category: 'onchain',
   },
 
@@ -709,11 +777,13 @@ const RSS_SOURCES = {
     name: 'Lyn Alden',
     url: 'https://www.lynalden.com/feed/',
     category: 'macro',
+    contentType: 'general_news',
   },
   alhambra_partners: {
     name: 'Alhambra Partners',
-    url: 'https://www.alhambrapartners.com/feed/',
+    url: 'https://alhambrapartners.com/feed/',
     category: 'macro',
+    contentType: 'general_news',
   },
   // ═══════════════════════════════════════════════════════════════
   // QUANT & SYSTEMATIC TRADING RESEARCH
@@ -724,11 +794,13 @@ const RSS_SOURCES = {
     // Disabled 2026-08-28: no feed at this domain (see scripts/repair-sources.mjs).
     disabled: true,
     category: 'quant',
+    contentType: 'general_news',
   },
   alpha_architect: {
     name: 'Alpha Architect',
     url: 'https://alphaarchitect.com/feed/',
     category: 'quant',
+    contentType: 'general_news',
   },
   // ═══════════════════════════════════════════════════════════════
   // ADDITIONAL CRYPTO JOURNALISM
@@ -783,6 +855,8 @@ const RSS_SOURCES = {
   thecryptobasic: {
     name: 'TheCryptoBasic',
     url: 'https://thecryptobasic.com/feed/',
+    // Disabled 2026-12-28: URL now serves a web page, not a feed.
+    disabled: true,
     category: 'general',
   },
   bitcoincom: {
@@ -793,6 +867,8 @@ const RSS_SOURCES = {
   coincentral_news: {
     name: 'CoinCentral',
     url: 'https://coincentral.com/news/feed/',
+    // Disabled 2026-12-28: publisher blocks aggregators (HTTP 403).
+    disabled: true,
     category: 'general',
   },
   cryptonewsz: {
@@ -810,36 +886,45 @@ const RSS_SOURCES = {
     name: 'Wall Street Journal',
     url: 'https://feeds.a.dj.com/rss/RSSMarketsMain.xml',
     category: 'mainstream',
+    contentType: 'general_news',
   },
   nyt_business: {
     name: 'New York Times Business',
     url: 'https://rss.nytimes.com/services/xml/rss/nyt/Business.xml',
     category: 'mainstream',
+    contentType: 'general_news',
   },
   economist: {
     name: 'The Economist',
     url: 'https://www.economist.com/sections/economics/rss.xml',
+    // Disabled 2026-12-28: publisher blocks aggregators (HTTP 403).
+    disabled: true,
     category: 'mainstream',
+    contentType: 'general_news',
   },
   marketwatch: {
     name: 'MarketWatch',
-    url: 'https://feeds.marketwatch.com/marketwatch/topstories/',
+    url: 'https://feeds.content.dowjones.io/public/rss/mw_topstories',
     category: 'mainstream',
+    contentType: 'general_news',
   },
   seekingalpha: {
     name: 'Seeking Alpha',
     url: 'https://seekingalpha.com/market_currents.xml',
     category: 'mainstream',
+    contentType: 'general_news',
   },
   nikkei_asia: {
     name: 'Nikkei Asia',
     url: 'https://asia.nikkei.com/rss/feed/nar',
     category: 'mainstream',
+    contentType: 'general_news',
   },
   economic_times_india: {
     name: 'Economic Times India Markets',
     url: 'https://economictimes.indiatimes.com/markets/rssfeeds/1977021501.cms',
     category: 'mainstream',
+    contentType: 'general_news',
   },
 
   // ═══════════════════════════════════════════════════════════════
@@ -852,31 +937,39 @@ const RSS_SOURCES = {
     name: 'BBC World',
     url: 'https://feeds.bbci.co.uk/news/world/rss.xml',
     category: 'geopolitical',
+    contentType: 'general_news',
   },
   federal_reserve: {
     name: 'Federal Reserve',
     url: 'https://www.federalreserve.gov/feeds/press_all.xml',
     category: 'geopolitical',
+    contentType: 'general_news',
   },
   sec_press: {
     name: 'SEC Press Releases',
     url: 'https://www.sec.gov/news/pressreleases.rss',
     category: 'geopolitical',
+    contentType: 'general_news',
   },
   dw_news: {
     name: 'DW News',
     url: 'https://rss.dw.com/xml/rss-en-all',
     category: 'geopolitical',
+    contentType: 'general_news',
   },
   cbc_news: {
     name: 'CBC News',
     url: 'https://www.cbc.ca/cmlink/1.1244475',
+    // Disabled 2026-12-28: feed never answers.
+    disabled: true,
     category: 'geopolitical',
+    contentType: 'general_news',
   },
   al_jazeera: {
     name: 'Al Jazeera',
     url: 'https://www.aljazeera.com/xml/rss/all.xml',
     category: 'geopolitical',
+    contentType: 'general_news',
   },
 
   // =========================================================================
@@ -886,7 +979,7 @@ const RSS_SOURCES = {
   // Exchange Blogs
   kraken_blog: {
     name: 'Kraken Blog',
-    url: 'https://blog.kraken.com/feed/',
+    url: 'https://blog.kraken.com/rss.xml',
     category: 'institutional',
   },
   okx_blog: {
@@ -899,6 +992,8 @@ const RSS_SOURCES = {
   bybit_blog: {
     name: 'Bybit Blog',
     url: 'https://blog.bybit.com/feed/',
+    // Disabled 2026-12-28: publisher blocks aggregators (HTTP 403).
+    disabled: true,
     category: 'institutional',
   },
   bitfinex_blog: {
@@ -922,12 +1017,12 @@ const RSS_SOURCES = {
   },
   curve_blog: {
     name: 'Curve Blog',
-    url: 'https://news.curve.fi/rss/',
+    url: 'https://news.curve.finance/rss/',
     category: 'defi',
   },
   eigenlayer_blog: {
     name: 'EigenLayer Blog',
-    url: 'https://www.blog.eigenlayer.xyz/rss/',
+    url: 'https://www.eigenlabs.org/blog/rss/',
     category: 'defi',
   },
   pendle_blog: {
@@ -938,6 +1033,8 @@ const RSS_SOURCES = {
   ethena_blog: {
     name: 'Ethena Blog',
     url: 'https://mirror.xyz/ethena/feed/atom',
+    // Disabled 2026-12-28: mirror.xyz no longer serves RSS (HTTP 429 on every request).
+    disabled: true,
     category: 'defi',
   },
 
@@ -952,11 +1049,15 @@ const RSS_SOURCES = {
   linea_blog: {
     name: 'Linea Blog',
     url: 'https://linea.mirror.xyz/feed/atom',
+    // Disabled 2026-12-28: mirror.xyz no longer serves RSS (HTTP 429 on every request).
+    disabled: true,
     category: 'layer2',
   },
   blast_blog: {
     name: 'Blast Blog',
     url: 'https://mirror.xyz/blastofficial.eth/feed/atom',
+    // Disabled 2026-12-28: mirror.xyz no longer serves RSS (HTTP 429 on every request).
+    disabled: true,
     category: 'layer2',
   },
 
@@ -999,6 +1100,8 @@ const RSS_SOURCES = {
   aztec_blog: {
     name: 'Aztec Blog',
     url: 'https://medium.com/feed/aztec-protocol',
+    // Disabled 2026-12-28: no post in over a year; medium.com allows ~25 requests per burst.
+    disabled: true,
     category: 'layer2',
   },
 
@@ -1006,6 +1109,8 @@ const RSS_SOURCES = {
   centrifuge_blog: {
     name: 'Centrifuge Blog',
     url: 'https://medium.com/feed/centrifuge',
+    // Disabled 2026-12-28: no post in over a year; medium.com allows ~25 requests per burst.
+    disabled: true,
     category: 'defi',
   },
   ondo_finance: {
@@ -1048,11 +1153,13 @@ const RSS_SOURCES = {
   snapshot_blog: {
     name: 'Snapshot Blog',
     url: 'https://snapshot.mirror.xyz/feed/atom',
+    // Disabled 2026-12-28: mirror.xyz no longer serves RSS (HTTP 429 on every request).
+    disabled: true,
     category: 'defi',
   },
   tally_blog: {
     name: 'Tally Blog',
-    url: 'https://blog.tally.xyz/feed',
+    url: 'https://api.paragraph.com/blogs/rss/@blog.tally.xyz',
     category: 'defi',
   },
 
@@ -1074,11 +1181,13 @@ const RSS_SOURCES = {
     name: 'Stripe Blog (Crypto)',
     url: 'https://stripe.com/blog/feed.rss',
     category: 'fintech',
+    contentType: 'general_news',
   },
   paypal_newsroom: {
     name: 'PayPal Newsroom',
     url: 'https://newsroom.paypal-corp.com/news?pagetemplate=rss',
     category: 'fintech',
+    contentType: 'general_news',
   },
 
   // Derivatives Extended
@@ -1088,12 +1197,15 @@ const RSS_SOURCES = {
   watcherguru: {
     name: 'Watcher Guru',
     url: 'https://watcher.guru/news/feed',
+    // Disabled 2026-12-28: URL now serves a web page, not a feed.
+    disabled: true,
     category: 'general',
   },
   cryptopolitan: {
     name: 'Cryptopolitan',
     url: 'https://www.cryptopolitan.com/feed/',
     category: 'general',
+    contentType: 'general_news',
   },
   // =========================================================================
   // EXCHANGE & PLATFORM BLOGS
@@ -1108,6 +1220,8 @@ const RSS_SOURCES = {
   coingecko_blog: {
     name: 'CoinGecko Blog',
     url: 'https://blog.coingecko.com/feed/',
+    // Disabled 2026-12-28: publisher blocks aggregators (HTTP 403).
+    disabled: true,
     category: 'institutional',
   },
   kucoin_blog: {
@@ -1128,6 +1242,7 @@ const RSS_SOURCES = {
     name: 'Bitget Blog',
     url: 'https://www.bitget.com/news/feed',
     category: 'institutional',
+    contentType: 'general_news',
   },
 
   // =========================================================================
@@ -1147,12 +1262,14 @@ const RSS_SOURCES = {
   },
   yearn_blog: {
     name: 'Yearn Finance Blog',
-    url: 'https://blog.yearn.fi/feed',
+    url: 'https://api.paragraph.com/blogs/rss/@blog.yearn.fi',
     category: 'defi',
   },
   gmx_blog: {
     name: 'GMX Blog',
     url: 'https://medium.com/feed/@gmx.io',
+    // Disabled 2026-12-28: feed is permanently empty.
+    disabled: true,
     category: 'defi',
   },
   jupiter_blog: {
@@ -1165,6 +1282,8 @@ const RSS_SOURCES = {
   morpho_blog: {
     name: 'Morpho Blog',
     url: 'https://medium.com/feed/morpho-labs',
+    // Disabled 2026-12-28: no post in over a year; medium.com allows ~25 requests per burst.
+    disabled: true,
     category: 'defi',
   },
 
@@ -1174,6 +1293,8 @@ const RSS_SOURCES = {
   layerzero_blog: {
     name: 'LayerZero Blog',
     url: 'https://medium.com/feed/layerzero-official',
+    // Disabled 2026-12-28: no post in over a year; medium.com allows ~25 requests per burst.
+    disabled: true,
     category: 'developer',
   },
 
@@ -1184,19 +1305,21 @@ const RSS_SOURCES = {
     name: 'TechCrunch Crypto',
     url: 'https://techcrunch.com/category/cryptocurrency/feed/',
     category: 'mainstream',
+    contentType: 'general_news',
   },
   // =========================================================================
   // POLICY & REGULATION
   // =========================================================================
   coincenter: {
     name: 'Coin Center',
-    url: 'https://www.coincenter.org/feed/',
+    url: 'https://coincenter.org/feed/',
     category: 'geopolitical',
   },
   cftc_press: {
     name: 'CFTC Press Releases',
     url: 'https://www.cftc.gov/rss.xml',
     category: 'geopolitical',
+    contentType: 'general_news',
   },
   // =========================================================================
   // SOLANA ECOSYSTEM
@@ -1211,11 +1334,15 @@ const RSS_SOURCES = {
   marinade_blog: {
     name: 'Marinade Finance Blog',
     url: 'https://medium.com/feed/marinade-finance',
+    // Disabled 2026-12-28: no post in over a year; medium.com allows ~25 requests per burst.
+    disabled: true,
     category: 'solana',
   },
   jito_blog: {
     name: 'Jito Blog',
     url: 'https://www.jito.network/blog/rss.xml',
+    // Disabled 2026-12-28: publisher blocks aggregators (HTTP 403).
+    disabled: true,
     category: 'solana',
   },
 
@@ -1225,6 +1352,8 @@ const RSS_SOURCES = {
   bittensor_blog: {
     name: 'Bittensor Blog',
     url: 'https://blog.bittensor.com/feed',
+    // Disabled 2026-12-28: publisher blocks aggregators (HTTP 403).
+    disabled: true,
     category: 'altl1',
   },
   // =========================================================================
@@ -1249,6 +1378,8 @@ const RSS_SOURCES = {
   cryptoslam: {
     name: 'CryptoSlam Blog',
     url: 'https://www.cryptoslam.io/blog/feed/',
+    // Disabled 2026-12-28: publisher blocks aggregators (HTTP 403).
+    disabled: true,
     category: 'general',
   },
   cryptotvplus: {
@@ -1262,6 +1393,7 @@ const RSS_SOURCES = {
     name: 'BlockTempo',
     url: 'https://www.blocktempo.com/feed/',
     category: 'general',
+    contentType: 'general_news',
   },
 
   // =========================================================================
@@ -1280,11 +1412,15 @@ const RSS_SOURCES = {
   instadapp_blog: {
     name: 'Instadapp Blog',
     url: 'https://blog.instadapp.io/rss/',
+    // Disabled 2026-12-28: URL now serves a web page, not a feed.
+    disabled: true,
     category: 'defi',
   },
   sushi_blog: {
     name: 'SushiSwap Blog',
     url: 'https://medium.com/feed/sushiswap-org',
+    // Disabled 2026-12-28: no post in over a year; medium.com allows ~25 requests per burst.
+    disabled: true,
     category: 'defi',
   },
 
@@ -1294,6 +1430,8 @@ const RSS_SOURCES = {
   gamingguild_blog: {
     name: 'Yield Guild Games Blog',
     url: 'https://medium.com/feed/yield-guild-games',
+    // Disabled 2026-12-28: no post in over a year; medium.com allows ~25 requests per burst.
+    disabled: true,
     category: 'gaming',
   },
   ronin_blog: {
@@ -1306,6 +1444,8 @@ const RSS_SOURCES = {
   gala_blog: {
     name: 'Gala Games Blog',
     url: 'https://blog.gala.games/feed',
+    // Disabled 2026-12-28: no post in over a year; medium.com allows ~25 requests per burst.
+    disabled: true,
     category: 'gaming',
   },
   cryptogames: {
@@ -1327,6 +1467,8 @@ const RSS_SOURCES = {
   espresso_blog: {
     name: 'Espresso Systems Blog',
     url: 'https://medium.com/feed/espresso-systems',
+    // Disabled 2026-12-28: feed is permanently empty.
+    disabled: true,
     category: 'layer2',
   },
   // =========================================================================
@@ -1335,16 +1477,22 @@ const RSS_SOURCES = {
   orca_blog: {
     name: 'Orca Blog',
     url: 'https://medium.com/feed/orca-so',
+    // Disabled 2026-12-28: no post in over a year; medium.com allows ~25 requests per burst.
+    disabled: true,
     category: 'solana',
   },
   raydium_blog: {
     name: 'Raydium Blog',
     url: 'https://medium.com/feed/@raydium',
+    // Disabled 2026-12-28: no post in over a year; medium.com allows ~25 requests per burst.
+    disabled: true,
     category: 'solana',
   },
   solflare_blog: {
     name: 'Solflare Blog',
     url: 'https://medium.com/feed/solflare',
+    // Disabled 2026-12-28: no post in over a year; medium.com allows ~25 requests per burst.
+    disabled: true,
     category: 'solana',
   },
 
@@ -1358,7 +1506,7 @@ const RSS_SOURCES = {
   },
   casa_blog: {
     name: 'Casa Blog',
-    url: 'https://blog.keys.casa/rss/',
+    url: 'https://blog.casa.io/rss/',
     category: 'bitcoin',
   },
 
@@ -1367,7 +1515,7 @@ const RSS_SOURCES = {
   // =========================================================================
   fireblocks_blog: {
     name: 'Fireblocks Blog',
-    url: 'https://www.fireblocks.com/blog/feed/',
+    url: 'https://www.fireblocks.com/blog/feed',
     category: 'institutional',
   },
 
@@ -1377,16 +1525,22 @@ const RSS_SOURCES = {
   polychain_blog: {
     name: 'Polychain Capital Blog',
     url: 'https://medium.com/feed/@polychain',
+    // Disabled 2026-12-28: feed is permanently empty.
+    disabled: true,
     category: 'institutional',
   },
   electric_capital: {
     name: 'Electric Capital Blog',
     url: 'https://medium.com/feed/electric-capital',
+    // Disabled 2026-12-28: no post in over a year; medium.com allows ~25 requests per burst.
+    disabled: true,
     category: 'institutional',
   },
   framework_blog: {
     name: 'Framework Ventures Blog',
     url: 'https://medium.com/feed/framework-ventures',
+    // Disabled 2026-12-28: feed answers 404.
+    disabled: true,
     category: 'institutional',
   },
 
@@ -1408,6 +1562,8 @@ const RSS_SOURCES = {
   biconomy_blog: {
     name: 'Biconomy Blog',
     url: 'https://medium.com/feed/biconomy',
+    // Disabled 2026-12-28: no post in over a year; medium.com allows ~25 requests per burst.
+    disabled: true,
     category: 'developer',
   },
 
@@ -1422,16 +1578,22 @@ const RSS_SOURCES = {
   ssv_network_blog: {
     name: 'SSV Network Blog',
     url: 'https://medium.com/feed/ssv-network',
+    // Disabled 2026-12-28: feed answers 404.
+    disabled: true,
     category: 'ethereum',
   },
   etherfi_blog: {
     name: 'ether.fi Blog',
     url: 'https://medium.com/feed/@ether.fi',
+    // Disabled 2026-12-28: feed answers 404.
+    disabled: true,
     category: 'defi',
   },
   kelpdao_blog: {
     name: 'Kelp DAO Blog',
     url: 'https://medium.com/feed/@kelp_dao',
+    // Disabled 2026-12-28: feed is permanently empty.
+    disabled: true,
     category: 'defi',
   },
 
@@ -1441,6 +1603,8 @@ const RSS_SOURCES = {
   across_blog: {
     name: 'Across Protocol Blog',
     url: 'https://medium.com/feed/across-protocol',
+    // Disabled 2026-12-28: no post in over a year; medium.com allows ~25 requests per burst.
+    disabled: true,
     category: 'defi',
   },
   // =========================================================================
@@ -1449,11 +1613,15 @@ const RSS_SOURCES = {
   osmosis_blog: {
     name: 'Osmosis Blog',
     url: 'https://medium.com/feed/osmosis',
+    // Disabled 2026-12-28: no post in over a year; medium.com allows ~25 requests per burst.
+    disabled: true,
     category: 'altl1',
   },
   stride_blog: {
     name: 'Stride Blog',
     url: 'https://medium.com/feed/@stride_zone',
+    // Disabled 2026-12-28: no post in over a year; medium.com allows ~25 requests per burst.
+    disabled: true,
     category: 'altl1',
   },
 
@@ -1463,26 +1631,36 @@ const RSS_SOURCES = {
   hyperliquid_blog: {
     name: 'Hyperliquid Blog',
     url: 'https://medium.com/feed/@hyperliquid',
+    // Disabled 2026-12-28: no post in over a year; medium.com allows ~25 requests per burst.
+    disabled: true,
     category: 'derivatives',
   },
   vertex_blog: {
     name: 'Vertex Protocol Blog',
     url: 'https://medium.com/feed/vertex-protocol',
+    // Disabled 2026-12-28: feed answers 404.
+    disabled: true,
     category: 'derivatives',
   },
   aevo_blog: {
     name: 'Aevo Blog',
     url: 'https://medium.com/feed/@aevo-exchange',
+    // Disabled 2026-12-28: feed answers 404.
+    disabled: true,
     category: 'derivatives',
   },
   kwenta_blog: {
     name: 'Kwenta Blog',
     url: 'https://mirror.xyz/kwenta.eth/feed/atom',
+    // Disabled 2026-12-28: mirror.xyz no longer serves RSS (HTTP 429 on every request).
+    disabled: true,
     category: 'derivatives',
   },
   lyra_blog: {
     name: 'Lyra Finance Blog',
     url: 'https://medium.com/feed/lyra-finance',
+    // Disabled 2026-12-28: feed answers 404.
+    disabled: true,
     category: 'derivatives',
   },
   gains_network_blog: {
@@ -1497,16 +1675,21 @@ const RSS_SOURCES = {
   mountain_protocol: {
     name: 'Mountain Protocol Blog',
     url: 'https://medium.com/feed/@mountainprotocol',
+    // Disabled 2026-12-28: feed answers 404.
+    disabled: true,
     category: 'stablecoin',
   },
   paypal_crypto: {
     name: 'PayPal Crypto Newsroom',
     url: 'https://newsroom.paypal-corp.com/news?pagetemplate=rss',
     category: 'stablecoin',
+    contentType: 'general_news',
   },
   first_digital: {
     name: 'First Digital Labs Blog',
     url: 'https://medium.com/feed/@firstdigitallabs',
+    // Disabled 2026-12-28: feed answers 404.
+    disabled: true,
     category: 'stablecoin',
   },
 
@@ -1516,6 +1699,8 @@ const RSS_SOURCES = {
   cryptotimes_india: {
     name: 'The Crypto Times India',
     url: 'https://www.cryptotimes.io/feed/',
+    // Disabled 2026-12-28: publisher blocks aggregators (HTTP 403).
+    disabled: true,
     category: 'asia',
   },
   chaindebrief: {
@@ -1553,21 +1738,25 @@ const RSS_SOURCES = {
     name: 'Federal Reserve FEDS Notes',
     url: 'https://www.federalreserve.gov/feeds/feds_notes.xml',
     category: 'macro',
+    contentType: 'general_news',
   },
   bis_speeches: {
     name: 'BIS Speeches',
     url: 'https://www.bis.org/doclist/cbspeeches.rss',
     category: 'macro',
+    contentType: 'general_news',
   },
   ecb_press: {
     name: 'ECB Press Releases',
     url: 'https://www.ecb.europa.eu/rss/press.html',
     category: 'macro',
+    contentType: 'general_news',
   },
   boe_speeches: {
     name: 'Bank of England Speeches',
     url: 'https://www.bankofengland.co.uk/rss/speeches',
     category: 'macro',
+    contentType: 'general_news',
   },
 
   // =========================================================================
@@ -1602,7 +1791,7 @@ const RSS_SOURCES = {
   },
   tokenomicsdao: {
     name: 'Tokenomics DAO',
-    url: 'https://tokenomicsdao.substack.com/feed',
+    url: 'https://content.forgd.com/feed',
     category: 'journalism',
   },
   cryptoweekly: {
@@ -1622,11 +1811,15 @@ const RSS_SOURCES = {
   superrare_blog: {
     name: 'SuperRare Blog',
     url: 'https://medium.com/feed/superrare',
+    // Disabled 2026-12-28: no post in over a year; medium.com allows ~25 requests per burst.
+    disabled: true,
     category: 'nft',
   },
   blur_blog: {
     name: 'Blur Blog',
     url: 'https://mirror.xyz/blurdao.eth/feed/atom',
+    // Disabled 2026-12-28: mirror.xyz no longer serves RSS (HTTP 429 on every request).
+    disabled: true,
     category: 'nft',
   },
   // =========================================================================
@@ -1654,6 +1847,8 @@ const RSS_SOURCES = {
   material_indicators: {
     name: 'Material Indicators Blog',
     url: 'https://materialindicators.substack.com/feed',
+    // Disabled 2026-12-28: feed answers 404.
+    disabled: true,
     category: 'trading',
   },
 
@@ -1663,6 +1858,8 @@ const RSS_SOURCES = {
   polymarket_blog: {
     name: 'Polymarket Blog',
     url: 'https://mirror.xyz/polymarket.eth/feed/atom',
+    // Disabled 2026-12-28: mirror.xyz no longer serves RSS (HTTP 429 on every request).
+    disabled: true,
     category: 'defi',
   },
 
@@ -1685,12 +1882,14 @@ const RSS_SOURCES = {
   // =========================================================================
   ef_blog: {
     name: 'Ethereum Foundation Blog',
-    url: 'https://blog.ethereum.org/feed.xml',
+    url: 'https://blog.ethereum.org/en/feed.xml',
     category: 'ethereum',
   },
   ethereum_cat_herders: {
     name: 'Ethereum Cat Herders',
     url: 'https://medium.com/feed/ethereum-cat-herders',
+    // Disabled 2026-12-28: no post in over a year; medium.com allows ~25 requests per burst.
+    disabled: true,
     category: 'ethereum',
   },
   // =========================================================================
@@ -1713,6 +1912,8 @@ const RSS_SOURCES = {
   blockstream_blog: {
     name: 'Blockstream Blog',
     url: 'https://blog.blockstream.com/feed/',
+    // Disabled 2026-12-28: feed answers 404.
+    disabled: true,
     category: 'bitcoin',
   },
 
@@ -1724,18 +1925,23 @@ const RSS_SOURCES = {
   // =========================================================================
   guardian_tech: {
     name: 'The Guardian Tech',
-    url: 'https://www.theguardian.com/technology/rss',
+    url: 'https://www.theguardian.com/us/technology/rss',
     category: 'mainstream',
+    contentType: 'general_news',
   },
   bbc_business: {
     name: 'BBC Business',
     url: 'https://feeds.bbci.co.uk/news/business/rss.xml',
     category: 'mainstream',
+    contentType: 'general_news',
   },
   barrons: {
     name: 'Barrons',
     url: 'https://www.barrons.com/feed',
+    // Disabled 2026-12-28: publisher blocks aggregators (HTTP 403).
+    disabled: true,
     category: 'mainstream',
+    contentType: 'general_news',
   },
   business_insider_markets: {
     name: 'Business Insider Markets',
@@ -1743,6 +1949,7 @@ const RSS_SOURCES = {
     // Disabled 2026-08-28: no feed at this domain (see scripts/repair-sources.mjs).
     disabled: true,
     category: 'mainstream',
+    contentType: 'general_news',
   },
   fortune_crypto: {
     name: 'Fortune Crypto',
@@ -1750,11 +1957,13 @@ const RSS_SOURCES = {
     // Disabled 2026-08-28: no feed at this domain (see scripts/repair-sources.mjs).
     disabled: true,
     category: 'mainstream',
+    contentType: 'general_news',
   },
   vice_tech: {
     name: 'Vice Motherboard',
-    url: 'https://www.vice.com/en/feed',
+    url: 'https://www.vice.com/en/feed/',
     category: 'mainstream',
+    contentType: 'general_news',
   },
   axios_crypto: {
     name: 'Axios Crypto',
@@ -1762,6 +1971,7 @@ const RSS_SOURCES = {
     // Disabled 2026-08-28: no feed at this domain (see scripts/repair-sources.mjs).
     disabled: true,
     category: 'mainstream',
+    contentType: 'general_news',
   },
   thestreet_crypto: {
     name: 'TheStreet Crypto',
@@ -1769,6 +1979,7 @@ const RSS_SOURCES = {
     // Disabled 2026-08-28: no feed at this domain (see scripts/repair-sources.mjs).
     disabled: true,
     category: 'mainstream',
+    contentType: 'general_news',
   },
   benzinga_crypto: {
     name: 'Benzinga Crypto',
@@ -1776,6 +1987,7 @@ const RSS_SOURCES = {
     // Disabled 2026-08-28: no feed at this domain (see scripts/repair-sources.mjs).
     disabled: true,
     category: 'mainstream',
+    contentType: 'general_news',
   },
   kitco_crypto: {
     name: 'Kitco Crypto',
@@ -1783,6 +1995,7 @@ const RSS_SOURCES = {
     // Disabled 2026-08-28: no feed at this domain (see scripts/repair-sources.mjs).
     disabled: true,
     category: 'mainstream',
+    contentType: 'general_news',
   },
 
   // =========================================================================
@@ -1791,7 +2004,10 @@ const RSS_SOURCES = {
   treasury_press: {
     name: 'US Treasury Press',
     url: 'https://home.treasury.gov/system/files/136/rss-press-releases.xml',
+    // Disabled 2026-12-28: feed answers 404.
+    disabled: true,
     category: 'geopolitical',
+    contentType: 'general_news',
   },
   atlantic_council_crypto: {
     name: 'Atlantic Council Crypto',
@@ -1805,6 +2021,8 @@ const RSS_SOURCES = {
   messari_research: {
     name: 'Messari Protocol Services',
     url: 'https://messari.io/research/feed',
+    // Disabled 2026-12-28: bot challenge on every request (HTTP 429).
+    disabled: true,
     category: 'onchain',
   },
   blockchair_news: {
@@ -1817,11 +2035,15 @@ const RSS_SOURCES = {
   defined_fi_blog: {
     name: 'Defined.fi Blog',
     url: 'https://www.defined.fi/blog/feed',
+    // Disabled 2026-12-28: URL now serves a web page, not a feed.
+    disabled: true,
     category: 'onchain',
   },
   parsec_blog: {
     name: 'Parsec Finance Blog',
     url: 'https://parsec.fi/blog/rss.xml',
+    // Disabled 2026-12-28: publisher blocks aggregators (HTTP 403).
+    disabled: true,
     category: 'onchain',
   },
 
@@ -1831,11 +2053,15 @@ const RSS_SOURCES = {
   nifty_gateway_blog: {
     name: 'Nifty Gateway Blog',
     url: 'https://medium.com/feed/nifty-gateway',
+    // Disabled 2026-12-28: no post in over a year; medium.com allows ~25 requests per burst.
+    disabled: true,
     category: 'nft',
   },
   mirror_xyz_blog: {
     name: 'Mirror Blog',
     url: 'https://dev.mirror.xyz/feed/atom',
+    // Disabled 2026-12-28: mirror.xyz no longer serves RSS (HTTP 429 on every request).
+    disabled: true,
     category: 'nft',
   },
 
@@ -1845,6 +2071,8 @@ const RSS_SOURCES = {
   stepn_blog: {
     name: 'STEPN Blog',
     url: 'https://medium.com/feed/@aspect_build',
+    // Disabled 2026-12-28: feed answers 404.
+    disabled: true,
     category: 'gaming',
   },
   mythical_games_blog: {
@@ -1857,11 +2085,15 @@ const RSS_SOURCES = {
   animoca_blog: {
     name: 'Animoca Brands Blog',
     url: 'https://www.animocabrands.com/blog-feed.xml',
+    // Disabled 2026-12-28: feed answers 404.
+    disabled: true,
     category: 'gaming',
   },
   beam_gaming_blog: {
     name: 'Beam Blog',
     url: 'https://medium.com/feed/onbeam',
+    // Disabled 2026-12-28: feed answers 404.
+    disabled: true,
     category: 'gaming',
   },
 
@@ -1871,6 +2103,8 @@ const RSS_SOURCES = {
   steemit_crypto: {
     name: 'Steemit Crypto',
     url: 'https://steemit.com/created/cryptocurrency.rss',
+    // Disabled 2026-12-28: URL now serves a web page, not a feed.
+    disabled: true,
     category: 'social',
   },
   paragraph_xyz: {
@@ -1887,6 +2121,8 @@ const RSS_SOURCES = {
   coinbase_institutional: {
     name: 'Coinbase Institutional',
     url: 'https://www.coinbase.com/institutional/research/feed',
+    // Disabled 2026-12-28: publisher blocks aggregators (HTTP 403).
+    disabled: true,
     category: 'fintech',
   },
   ripple_blog: {
@@ -1908,6 +2144,8 @@ const RSS_SOURCES = {
   mina_blog: {
     name: 'Mina Protocol Blog',
     url: 'https://minaprotocol.com/blog/feed',
+    // Disabled 2026-12-28: feed answers 404.
+    disabled: true,
     category: 'security',
   },
   // =========================================================================
@@ -1923,6 +2161,8 @@ const RSS_SOURCES = {
   polymesh_blog: {
     name: 'Polymesh Blog',
     url: 'https://polymesh.network/blog/feed',
+    // Disabled 2026-12-28: publisher blocks aggregators (HTTP 403).
+    disabled: true,
     category: 'tradfi',
   },
   blackrock_digital: {
@@ -1931,6 +2171,7 @@ const RSS_SOURCES = {
     // Disabled 2026-08-28: no feed at this domain (see scripts/repair-sources.mjs).
     disabled: true,
     category: 'tradfi',
+    contentType: 'general_news',
   },
   franklin_templeton_digital: {
     name: 'Franklin Templeton Digital',
@@ -1938,6 +2179,7 @@ const RSS_SOURCES = {
     // Disabled 2026-08-28: no feed at this domain (see scripts/repair-sources.mjs).
     disabled: true,
     category: 'tradfi',
+    contentType: 'general_news',
   },
 
   // =========================================================================
@@ -1945,18 +2187,21 @@ const RSS_SOURCES = {
   // =========================================================================
   fred_blog: {
     name: 'FRED Blog (St. Louis Fed)',
-    url: 'https://fredblog.stlouisfed.org/feed/',
+    url: 'https://fred.stlouisfed.org/blog/rss/',
     category: 'macro',
+    contentType: 'general_news',
   },
   wolf_street: {
     name: 'Wolf Street',
     url: 'https://wolfstreet.com/feed/',
     category: 'macro',
+    contentType: 'general_news',
   },
   zerohedge: {
     name: 'ZeroHedge',
     url: 'https://cms.zerohedge.com/fullrss2.xml',
     category: 'macro',
+    contentType: 'general_news',
   },
 
   // =========================================================================
@@ -1989,6 +2234,7 @@ const RSS_SOURCES = {
     name: 'Chain Catcher',
     url: 'https://www.chaincatcher.com/rss.xml',
     category: 'asia',
+    contentType: 'general_news',
   },
 
   // =========================================================================
@@ -1997,6 +2243,8 @@ const RSS_SOURCES = {
   laevitas_blog: {
     name: 'Laevitas Blog',
     url: 'https://laevitas.ch/blog/feed',
+    // Disabled 2026-12-28: URL now serves a web page, not a feed.
+    disabled: true,
     category: 'derivatives',
   },
   paradigm_trading: {
@@ -2007,6 +2255,8 @@ const RSS_SOURCES = {
   amberdata_blog: {
     name: 'Amberdata Blog',
     url: 'https://blog.amberdata.io/rss.xml',
+    // Disabled 2026-12-28: URL now serves a web page, not a feed.
+    disabled: true,
     category: 'derivatives',
   },
 
@@ -2020,7 +2270,7 @@ const RSS_SOURCES = {
   },
   ens_blog: {
     name: 'ENS Blog',
-    url: 'https://blog.ens.domains/rss.xml',
+    url: 'https://ens.domains/blog/rss.xml',
     category: 'ethereum',
   },
 
@@ -2044,6 +2294,8 @@ const RSS_SOURCES = {
   marginfi_blog: {
     name: 'marginfi Blog',
     url: 'https://medium.com/feed/marginfi',
+    // Disabled 2026-12-28: no post in over a year; medium.com allows ~25 requests per burst.
+    disabled: true,
     category: 'solana',
   },
 
@@ -2059,7 +2311,7 @@ const RSS_SOURCES = {
   },
   makerdao_gov: {
     name: 'MakerDAO Governance',
-    url: 'https://forum.makerdao.com/latest.rss',
+    url: 'https://forum.skyeco.com/latest.rss',
     category: 'stablecoin',
   },
 
@@ -2100,16 +2352,22 @@ const RSS_SOURCES = {
   helium_blog: {
     name: 'Helium Blog',
     url: 'https://blog.helium.com/feed',
+    // Disabled 2026-12-28: feed never answers.
+    disabled: true,
     category: 'depin',
   },
   hivemapper_blog: {
     name: 'Hivemapper Blog',
     url: 'https://blog.hivemapper.com/feed',
+    // Disabled 2026-12-28: no post in over a year; medium.com allows ~25 requests per burst.
+    disabled: true,
     category: 'depin',
   },
   iotex_blog: {
     name: 'IoTeX Blog',
     url: 'https://iotex.io/blog/feed',
+    // Disabled 2026-12-28: feed answers 404.
+    disabled: true,
     category: 'depin',
   },
   dimo_blog: {
@@ -2129,11 +2387,15 @@ const RSS_SOURCES = {
   geodnet_blog: {
     name: 'GEODNET Blog',
     url: 'https://medium.com/feed/@geodnet',
+    // Disabled 2026-12-28: feed answers 404.
+    disabled: true,
     category: 'depin',
   },
   xnet_blog: {
     name: 'XNET Blog',
     url: 'https://medium.com/feed/@xaboratory',
+    // Disabled 2026-12-28: feed answers 404.
+    disabled: true,
     category: 'depin',
   },
 
@@ -2143,6 +2405,8 @@ const RSS_SOURCES = {
   virtuals_protocol: {
     name: 'Virtuals Protocol Blog',
     url: 'https://medium.com/feed/@virtuals-protocol',
+    // Disabled 2026-12-28: feed answers 404.
+    disabled: true,
     category: 'ai_crypto',
   },
   near_ai_blog: {
@@ -2160,16 +2424,22 @@ const RSS_SOURCES = {
   sentient_blog: {
     name: 'Sentient Blog',
     url: 'https://medium.com/feed/@sentientAGI',
+    // Disabled 2026-12-28: feed answers 404.
+    disabled: true,
     category: 'ai_crypto',
   },
   morpheus_blog: {
     name: 'Morpheus AI Blog',
     url: 'https://medium.com/feed/@morpheusai',
+    // Disabled 2026-12-28: feed answers 404.
+    disabled: true,
     category: 'ai_crypto',
   },
   gensyn_blog: {
     name: 'Gensyn Blog',
     url: 'https://medium.com/feed/@gensyn',
+    // Disabled 2026-12-28: no post in over a year; medium.com allows ~25 requests per burst.
+    disabled: true,
     category: 'ai_crypto',
   },
 
@@ -2194,6 +2464,8 @@ const RSS_SOURCES = {
   babylonchain_blog: {
     name: 'Babylon Chain Blog',
     url: 'https://medium.com/feed/@babylonchain',
+    // Disabled 2026-12-28: feed answers 404.
+    disabled: true,
     category: 'bitcoin',
   },
   alex_lab_blog: {
@@ -2208,6 +2480,8 @@ const RSS_SOURCES = {
   symbiotic_blog: {
     name: 'Symbiotic Blog',
     url: 'https://medium.com/feed/@symbiotic-fi',
+    // Disabled 2026-12-28: feed answers 404.
+    disabled: true,
     category: 'ethereum',
   },
   karak_blog: {
@@ -2220,11 +2494,15 @@ const RSS_SOURCES = {
   puffer_finance_blog: {
     name: 'Puffer Finance Blog',
     url: 'https://medium.com/feed/@paborman',
+    // Disabled 2026-12-28: feed answers 404.
+    disabled: true,
     category: 'ethereum',
   },
   renzo_blog: {
     name: 'Renzo Protocol Blog',
     url: 'https://medium.com/feed/@renzoprotocol',
+    // Disabled 2026-12-28: feed answers 404.
+    disabled: true,
     category: 'ethereum',
   },
 
@@ -2240,11 +2518,15 @@ const RSS_SOURCES = {
   socket_blog: {
     name: 'Socket Protocol Blog',
     url: 'https://mirror.xyz/nichanank.eth/feed/atom',
+    // Disabled 2026-12-28: mirror.xyz no longer serves RSS (HTTP 429 on every request).
+    disabled: true,
     category: 'developer',
   },
   connext_blog: {
     name: 'Connext Blog',
     url: 'https://medium.com/feed/connext',
+    // Disabled 2026-12-28: no post in over a year; medium.com allows ~25 requests per burst.
+    disabled: true,
     category: 'developer',
   },
 
@@ -2254,6 +2536,8 @@ const RSS_SOURCES = {
   dymension_blog: {
     name: 'Dymension Blog',
     url: 'https://medium.com/feed/@dymension',
+    // Disabled 2026-12-28: no post in over a year; medium.com allows ~25 requests per burst.
+    disabled: true,
     category: 'altl1',
   },
   saga_blog: {
@@ -2274,11 +2558,15 @@ const RSS_SOURCES = {
   caldera_blog: {
     name: 'Caldera Blog',
     url: 'https://caldera.mirror.xyz/feed/atom',
+    // Disabled 2026-12-28: mirror.xyz no longer serves RSS (HTTP 429 on every request).
+    disabled: true,
     category: 'layer2',
   },
   conduit_blog: {
     name: 'Conduit Blog',
     url: 'https://conduit.mirror.xyz/feed/atom',
+    // Disabled 2026-12-28: mirror.xyz no longer serves RSS (HTTP 429 on every request).
+    disabled: true,
     category: 'layer2',
   },
 
@@ -2288,11 +2576,15 @@ const RSS_SOURCES = {
   megaeth_blog: {
     name: 'MegaETH Blog',
     url: 'https://mirror.xyz/megaeth.eth/feed/atom',
+    // Disabled 2026-12-28: mirror.xyz no longer serves RSS (HTTP 429 on every request).
+    disabled: true,
     category: 'layer2',
   },
   eclipse_blog: {
     name: 'Eclipse Blog',
     url: 'https://mirror.xyz/eclipsemainnet.eth/feed/atom',
+    // Disabled 2026-12-28: mirror.xyz no longer serves RSS (HTTP 429 on every request).
+    disabled: true,
     category: 'layer2',
   },
   movement_blog: {
@@ -2333,6 +2625,7 @@ const RSS_SOURCES = {
     name: 'UK FCA Crypto',
     url: 'https://www.fca.org.uk/news/rss.xml',
     category: 'geopolitical',
+    contentType: 'general_news',
   },
   mas_singapore: {
     name: 'MAS Singapore Fintech',
@@ -2340,16 +2633,21 @@ const RSS_SOURCES = {
     // Disabled 2026-08-28: no feed at this domain (see scripts/repair-sources.mjs).
     disabled: true,
     category: 'geopolitical',
+    contentType: 'general_news',
   },
   rba_speeches: {
     name: 'RBA Speeches (Australia)',
     url: 'https://www.rba.gov.au/rss/rss-cb-speeches.xml',
     category: 'geopolitical',
+    contentType: 'general_news',
   },
   eba_news: {
     name: 'EBA News (EU Banking)',
     url: 'https://www.eba.europa.eu/rss.xml',
+    // Disabled 2026-12-28: publisher blocks aggregators (HTTP 403).
+    disabled: true,
     category: 'geopolitical',
+    contentType: 'general_news',
   },
 
   // =========================================================================
@@ -2363,16 +2661,20 @@ const RSS_SOURCES = {
   token_dispatch: {
     name: 'Token Dispatch',
     url: 'https://tokendispatch.substack.com/feed',
+    // Disabled 2026-12-28: URL now serves a web page, not a feed.
+    disabled: true,
     category: 'journalism',
   },
   onchain_times: {
     name: 'Onchain Times',
     url: 'https://onchaintimes.substack.com/feed',
+    // Disabled 2026-12-28: feed answers 404.
+    disabled: true,
     category: 'journalism',
   },
   defi_weekly: {
     name: 'DeFi Weekly',
-    url: 'https://defiweekly.substack.com/feed',
+    url: 'https://kermankohli.substack.com/feed',
     category: 'journalism',
   },
   blocmates: {
@@ -2426,6 +2728,8 @@ const RSS_SOURCES = {
   tokeny_blog: {
     name: 'Tokeny Blog',
     url: 'https://tokeny.com/blog/feed/',
+    // Disabled 2026-12-28: publisher blocks aggregators (HTTP 403).
+    disabled: true,
     category: 'tradfi',
   },
   backed_finance_blog: {
@@ -2461,17 +2765,48 @@ const RSS_SOURCES = {
   },
   cryptodnes: {
     name: 'CryptoDnes',
-    url: 'https://www.cryptodnes.bg/en/feed/',
+    url: 'https://cryptodnes.bg/en/feed/',
     category: 'general',
   },
   cypherhunter_blog: {
     name: 'CypherHunter Blog',
     url: 'https://www.cypherhunter.com/blog/feed/',
+    // Disabled 2026-12-28: publisher blocks aggregators (HTTP 403).
+    disabled: true,
     category: 'general',
   },
 } as const;
 
 type SourceKey = keyof typeof RSS_SOURCES;
+
+/**
+ * What a source publishes. This describes the source; `NewsArticle.contentType`
+ * describes a single article (news, opinion, analysis).
+ *
+ * - `editorial`: crypto journalism, research and project blogs
+ * - `chart_idea`: user-submitted trading setups
+ * - `metric_ticker`: headlines generated from a number, such as a gas price
+ * - `general_news`: broad outlets, and crypto-branded ones that also run AI,
+ *   technology or stock-market stories; their articles are checked one by one
+ */
+export type SourceContentType = 'editorial' | 'chart_idea' | 'metric_ticker' | 'general_news';
+
+function isSourceEnabled(key: SourceKey): boolean {
+  const source = RSS_SOURCES[key];
+  return !('disabled' in source && source.disabled);
+}
+
+/** Content type of a source. Catalog entries without a tag are `editorial`. */
+export function getSourceContentType(sourceKey: string): SourceContentType {
+  if (Object.hasOwn(RSS_SOURCES, sourceKey)) {
+    const source = RSS_SOURCES[sourceKey as SourceKey];
+    return 'contentType' in source ? source.contentType : 'editorial';
+  }
+  if (Object.hasOwn(API_SOURCES, sourceKey)) {
+    return API_SOURCES[sourceKey].contentType ?? 'editorial';
+  }
+  return 'editorial';
+}
 
 /**
  * Sources shown on the homepage feed.
@@ -2584,7 +2919,15 @@ export interface SourceInfo {
   category: string;
   /** Editorial tier, when the source has one assigned. */
   tier?: string | number;
+  contentType?: SourceContentType;
+  /** False when the feed is switched off in the catalog and never fetched. */
+  enabled?: boolean;
+  /** `unknown` means this server instance has not fetched the feed yet. */
   status: 'active' | 'unavailable' | 'unknown';
+  /** When the feed was last fetched on this instance. */
+  lastCheckedAt?: string;
+  /** Set while repeated failures keep the feed out of rotation. */
+  quarantinedUntil?: string;
 }
 
 /**
@@ -2775,8 +3118,21 @@ export function parseFeedDate(raw: string | null | undefined): Date | null {
   return null;
 }
 
+/** Link of an Atom entry: `<link href="…"/>`, preferring `rel="alternate"`. */
+function atomEntryLink(entryXml: string): string {
+  let fallback = '';
+  for (const [tag] of entryXml.matchAll(/<link\b[^>]*>/gi)) {
+    const href = tag.match(/\bhref=["']([^"']+)["']/i)?.[1];
+    if (!href) continue;
+    const rel = tag.match(/\brel=["']([^"']+)["']/i)?.[1] ?? 'alternate';
+    if (rel === 'alternate') return decodeHTMLEntities(href);
+    fallback ||= rel === 'self' ? decodeHTMLEntities(href) : '';
+  }
+  return fallback;
+}
+
 /**
- * Parse RSS XML to extract articles
+ * Parse RSS 2.0, RSS 1.0 (RDF) or Atom XML to extract articles
  */
 function parseRSSFeed(
   xml: string,
@@ -2786,12 +3142,21 @@ function parseRSSFeed(
 ): NewsArticle[] {
   const articles: NewsArticle[] = [];
 
-  const itemRegex = /<item>([\s\S]*?)<\/item>/gi;
-  const titleRegex = /<title><!\[CDATA\[(.*?)\]\]>|<title>(.*?)<\/title>/i;
+  // RSS 1.0 items carry attributes (`<item rdf:about="…">`); Atom uses `<entry>`.
+  const itemRegex = /<(item|entry)(?:\s[^>]*)?>([\s\S]*?)<\/\1>/gi;
+  const titleRegex =
+    /<title(?:\s[^>]*)?>\s*<!\[CDATA\[([\s\S]*?)\]\]>|<title(?:\s[^>]*)?>([\s\S]*?)<\/title>/i;
   const linkRegex = /<link><!\[CDATA\[(.*?)\]\]>(?:<\/link>)?|<link>(.*?)<\/link>/i;
   const descRegex =
     /<description><!\[CDATA\[([\s\S]*?)\]\]>|<description>([\s\S]*?)<\/description>/i;
+  const atomSummaryRegex =
+    /<(?:summary|content)(?:\s[^>]*)?>\s*(?:<!\[CDATA\[([\s\S]*?)\]\]>|([\s\S]*?)<\/(?:summary|content)>)/i;
   const pubDateRegex = /<pubDate>(.*?)<\/pubDate>/i;
+  const atomDateRegexes = [
+    /<published>(.*?)<\/published>/i,
+    /<dc:date>(.*?)<\/dc:date>/i,
+    /<updated>(.*?)<\/updated>/i,
+  ];
   const authorRegex =
     /<dc:creator><!\[CDATA\[(.*?)\]\]><\/dc:creator>|<dc:creator>(.*?)<\/dc:creator>|<author><!\[CDATA\[(.*?)\]\]><\/author>|<author>(.*?)<\/author>/i;
   const categoryRegex = /<category(?:\s[^>]*)?>(?:<!\[CDATA\[(.*?)\]\]>|(.*?))<\/category>/gi;
@@ -2799,7 +3164,8 @@ function parseRSSFeed(
   // Channel-level date, used when an item carries none of its own. Read from
   // the head of the document so a <pubDate> belonging to the first <item>
   // cannot be mistaken for the channel's.
-  const channelHead = xml.slice(0, xml.search(/<item[\s>]/i) === -1 ? 4000 : xml.search(/<item[\s>]/i));
+  const firstItemAt = xml.search(/<(?:item|entry)[\s>]/i);
+  const channelHead = xml.slice(0, firstItemAt === -1 ? 4000 : firstItemAt);
   const channelDateStr =
     channelHead.match(/<lastBuildDate>(.*?)<\/lastBuildDate>/i)?.[1] ||
     channelHead.match(/<pubDate>(.*?)<\/pubDate>/i)?.[1] ||
@@ -2809,12 +3175,15 @@ function parseRSSFeed(
 
   let match;
   while ((match = itemRegex.exec(xml)) !== null) {
-    const itemXml = match[1];
+    const isAtom = match[1].toLowerCase() === 'entry';
+    const itemXml = match[2];
 
     const titleMatch = itemXml.match(titleRegex);
     const linkMatch = itemXml.match(linkRegex);
-    const descMatch = itemXml.match(descRegex);
-    const pubDateMatch = itemXml.match(pubDateRegex);
+    const descMatch = itemXml.match(isAtom ? atomSummaryRegex : descRegex);
+    const pubDateMatch =
+      itemXml.match(pubDateRegex) ??
+      atomDateRegexes.map((re) => itemXml.match(re)).find((m) => m !== null);
     const authorMatch = itemXml.match(authorRegex);
 
     // Extract all <category> tags from this item
@@ -2831,8 +3200,10 @@ function parseRSSFeed(
     const imageUrl = extractImageUrl(itemXml, rawDesc);
 
     const title = decodeHTMLEntities((titleMatch?.[1] || titleMatch?.[2] || '').trim());
-    const link = stripCDATA((linkMatch?.[1] || linkMatch?.[2] || '').trim());
-    const description = sanitizeDescription(rawDesc);
+    const link = isAtom
+      ? atomEntryLink(itemXml)
+      : stripCDATA((linkMatch?.[1] || linkMatch?.[2] || '').trim());
+    const description = sanitizeDescription(isAtom ? decodeHTMLEntities(rawDesc) : rawDesc);
     const pubDateStr = pubDateMatch?.[1] || '';
 
     // Extract author from dc:creator or <author>
@@ -2912,10 +3283,10 @@ function getTimeAgo(date: Date): string {
 
 import { newsCache, staleCache, withCache } from './cache';
 import { describeFeedFetchError } from './feed-fetch-error';
-import { recordFeedOutcome } from './source-health';
+import { getFeedHealthByUrl, isFeedQuarantined, recordFeedOutcome } from './source-health';
 
 /** Deadline for one RSS feed, headers and body together. */
-const RSS_TIMEOUT_MS = 3000; // reduced from 5s for faster cold starts
+const RSS_TIMEOUT_MS = 3500;
 
 // ═══════════════════════════════════════════════════════════════
 // API SOURCES (more reliable than RSS)
@@ -2925,6 +3296,8 @@ interface ApiSource {
   name: string;
   url: string;
   category: string;
+  /** Defaults to `editorial`. */
+  contentType?: SourceContentType;
   noDataCache?: boolean;
   parser: (data: unknown) => NewsArticle[];
 }
@@ -3030,6 +3403,7 @@ const API_SOURCES: Record<string, ApiSource> = {
     name: 'CoinCap',
     url: 'https://api.coincap.io/v2/assets?limit=10',
     category: 'markets',
+    contentType: 'metric_ticker',
     parser: (data: unknown) => {
       // CoinCap doesn't have news, but we can generate market updates
       const response = data as {
@@ -3070,6 +3444,7 @@ const API_SOURCES: Record<string, ApiSource> = {
     name: 'LunarCrush',
     url: 'https://lunarcrush.com/api4/public/coins/list?sort=galaxy_score&limit=5',
     category: 'social',
+    contentType: 'metric_ticker',
     parser: (data: unknown) => {
       const response = data as {
         data?: Array<{
@@ -3102,6 +3477,7 @@ const API_SOURCES: Record<string, ApiSource> = {
     name: 'Fear & Greed',
     url: 'https://api.alternative.me/fng/?limit=1',
     category: 'sentiment',
+    contentType: 'metric_ticker',
     parser: (data: unknown) => {
       const response = data as {
         data?: Array<{
@@ -3143,6 +3519,7 @@ const API_SOURCES: Record<string, ApiSource> = {
     name: 'Blockchain Stats',
     url: 'https://api.blockchain.info/stats',
     category: 'bitcoin',
+    contentType: 'metric_ticker',
     parser: (data: unknown) => {
       const stats = data as {
         market_price_usd: number;
@@ -3174,6 +3551,7 @@ const API_SOURCES: Record<string, ApiSource> = {
     name: 'Etherscan Gas',
     url: 'https://api.etherscan.io/v2/api?chainid=1&module=gastracker&action=gasoracle',
     category: 'ethereum',
+    contentType: 'metric_ticker',
     parser: (data: unknown) => {
       const response = data as {
         result?: {
@@ -3207,6 +3585,7 @@ const API_SOURCES: Record<string, ApiSource> = {
     name: 'Mempool Fees',
     url: 'https://mempool.space/api/v1/fees/recommended',
     category: 'bitcoin',
+    contentType: 'metric_ticker',
     parser: (data: unknown) => {
       const fees = data as {
         fastestFee: number;
@@ -3237,6 +3616,7 @@ const API_SOURCES: Record<string, ApiSource> = {
     name: 'Reddit r/CryptoCurrency',
     url: 'https://www.reddit.com/r/CryptoCurrency/hot.json?limit=10',
     category: 'social',
+    contentType: 'general_news',
     parser: (data: unknown) => {
       const response = data as {
         data?: {
@@ -3280,6 +3660,7 @@ const API_SOURCES: Record<string, ApiSource> = {
     name: 'Reddit r/Bitcoin',
     url: 'https://www.reddit.com/r/Bitcoin/hot.json?limit=10',
     category: 'social',
+    contentType: 'general_news',
     parser: (data: unknown) => {
       const response = data as {
         data?: {
@@ -3323,6 +3704,7 @@ const API_SOURCES: Record<string, ApiSource> = {
     name: 'Reddit r/defi',
     url: 'https://www.reddit.com/r/defi/hot.json?limit=8',
     category: 'social',
+    contentType: 'general_news',
     parser: (data: unknown) => {
       const response = data as {
         data?: {
@@ -3365,6 +3747,7 @@ const API_SOURCES: Record<string, ApiSource> = {
     name: 'Reddit r/ethereum',
     url: 'https://www.reddit.com/r/ethereum/hot.json?limit=8',
     category: 'social',
+    contentType: 'general_news',
     parser: (data: unknown) => {
       const response = data as {
         data?: {
@@ -3503,6 +3886,7 @@ const API_SOURCES: Record<string, ApiSource> = {
           name: 'Alpha Vantage News',
           url: `https://www.alphavantage.co/query?function=NEWS_SENTIMENT&topics=blockchain&language=en&sort=LATEST&limit=30&apikey=${process.env.ALPHA_VANTAGE_API_KEY}`,
           category: 'general',
+          contentType: 'general_news',
           parser: (data: unknown) => {
             const response = data as {
               feed?: Array<{
@@ -3545,6 +3929,7 @@ const API_SOURCES: Record<string, ApiSource> = {
           name: 'Finnhub',
           url: `https://finnhub.io/api/v1/news?category=crypto&token=${process.env.FINNHUB_API_KEY}`,
           category: 'general',
+          contentType: 'general_news',
           parser: (data: unknown) => {
             const items = data as Array<{
               headline: string;
@@ -3578,6 +3963,7 @@ const API_SOURCES: Record<string, ApiSource> = {
           name: 'MarketAux',
           url: `https://api.marketaux.com/v1/news/all?api_token=${process.env.MARKETAUX_API_KEY}&filter_entities=true&language=en&search=crypto+bitcoin+ethereum&limit=25`,
           category: 'general',
+          contentType: 'general_news',
           parser: (data: unknown) => {
             const response = data as {
               data?: Array<{
@@ -3614,6 +4000,7 @@ const API_SOURCES: Record<string, ApiSource> = {
           name: 'GNews',
           url: `https://gnews.io/api/v4/search?q=cryptocurrency+OR+bitcoin+OR+ethereum&token=${process.env.GNEWS_API_KEY}&lang=en&max=10&sortby=publishedAt`,
           category: 'general',
+          contentType: 'general_news',
           parser: (data: unknown) => {
             const response = data as {
               articles?: Array<{
@@ -3732,16 +4119,16 @@ async function fetchAllApiSources(): Promise<NewsArticle[]> {
 }
 
 /**
- * Every category slug that at least one RSS source is filed under.
+ * Every category slug that can return articles: at least one enabled RSS source
+ * is filed under it, or it has terms to match articles from the other sources.
  * This is the authoritative list for `/api/rss?feed=<category>`,
  * `/api/atom?feed=<category>` and the `/api/feeds` index.
  */
 export function getFeedCategoryIds(): string[] {
   const ids = new Set<string>();
   for (const key of Object.keys(RSS_SOURCES) as SourceKey[]) {
-    const source = RSS_SOURCES[key];
-    if ('disabled' in source && source.disabled) continue;
-    ids.add(source.category);
+    const { category } = RSS_SOURCES[key];
+    if (isSourceEnabled(key) || Object.hasOwn(CATEGORY_TERMS, category)) ids.add(category);
   }
   return [...ids].sort();
 }
@@ -3754,19 +4141,18 @@ export function getFeedCategoryIds(): string[] {
 async function fetchFeed(sourceKey: SourceKey): Promise<NewsArticle[]> {
   const source = RSS_SOURCES[sourceKey];
 
-  // Skip disabled sources
-  if ('disabled' in source && source.disabled) {
-    return [];
-  }
-
-  const domain = DomainSemaphore.domainOf(source.url);
-
-  // If this domain is in 429 back-off, skip the fetch entirely
-  if (domainSemaphore.isBackedOff(domain)) {
+  if (!isSourceEnabled(sourceKey)) {
     return [];
   }
 
   const cacheKey = `feed:${sourceKey}`;
+  const domain = DomainSemaphore.domainOf(source.url);
+
+  // Skip the fetch while the feed is quarantined or its domain is in 429
+  // back-off. Articles that are still cached stay available either way.
+  if (isFeedQuarantined(source.url) || domainSemaphore.isBackedOff(domain)) {
+    return newsCache.get<NewsArticle[]>(cacheKey) ?? [];
+  }
 
   return withCache(newsCache, cacheKey, 300, async () => {
     // 5 min cache — RSS feeds don't change faster than this
@@ -3847,6 +4233,12 @@ async function fetchFeed(sourceKey: SourceKey): Promise<NewsArticle[]> {
       }
 
       const xml = await response.text();
+      // Retired feeds often redirect to, or are replaced by, an ordinary web page
+      // that answers 200. That is a failure, not a source with no news.
+      if (!/<(?:rss|feed|rdf:RDF)[\s>]/i.test(xml)) {
+        record('fail', 'response is not a feed', response.status);
+        return [];
+      }
       const parsed = parseRSSFeed(xml, sourceKey, source.name, source.category);
       record('ok', undefined, response.status);
       return parsed;
@@ -4023,7 +4415,7 @@ const domainSemaphore = new DomainSemaphore(3);
 /**
  * Fetch ALL sources in parallel with domain-level concurrency limiting.
  *
- * Each individual source already has a 3 s timeout (AbortController in
+ * Each individual source already has a 3.5 s timeout (AbortController in
  * fetchFeed) so firing them all at once keeps total wall-clock time low.
  * The domain semaphore ensures we don't fire 45+ requests to medium.com
  * simultaneously, which was causing 429 rate-limit storms.
@@ -4179,6 +4571,173 @@ export function getFeedFreshness(): {
 }
 
 // ═══════════════════════════════════════════════════════════════
+// EDITORIAL GATE
+// ═══════════════════════════════════════════════════════════════
+
+/**
+ * Terms that make an article from a broad outlet a crypto article. Stricter than
+ * CRYPTO_KEYWORDS, which matches words like "price" and "exchange" anywhere.
+ * `crypto(?!g|l)` leaves out cryptography and cryptology.
+ */
+const CRYPTO_TERMS =
+  /\b(?:crypto(?!g|l)\w*|bitcoins?|btc|ethereum|ether|eth|solana|xrp|ripple(?! effects?)|cardano|dogecoin|litecoin|altcoins?|memecoins?|stablecoins?|usdt|usdc|tether|defi|decentrali[sz]ed finance|blockchains?|web3|nfts?|cbdcs?|digital (?:assets?|euro|yuan|pound|dollar)|virtual assets?|tokeni[sz](?:ed|ation|ing)|binance|coinbase|uniswap|aave|chainlink|polkadot|hyperliquid|shiba inu|monero|zcash|trx|tron (?:price|network|dao)|curve dao|layer[\s-]?2)\b|比特[币幣]|以太坊|加密(?:[货貨][币幣]|[资資][产產])|[稳穩]定[币幣]|[区區][块塊][链鏈]|暗号資産|ビットコイン|비트코인/i;
+
+/** Sports and entertainment, which mention crypto only through odds or sponsors. */
+const OFF_TOPIC_TERMS =
+  /\b(?:nfl|nba|mlb|nhl|ncaa|jaguars|cowboys|touchdowns?|quarterbacks?|super bowl|world series|premier league|concert crush|box office)\b/i;
+
+/** Terms that place an article in a category, matched on title and description. */
+const CATEGORY_TERMS: Record<string, RegExp> = {
+  bitcoin:
+    /\b(?:bitcoin\w*|btc|satoshis?|sats|lightning network|halving|hash ?rate|ordinals|taproot)\b|比特[币幣]|ビットコイン|비트코인/i,
+  ethereum:
+    /\b(?:ethereum|ether|eth|vitalik|buterin|eips?|erc-?\d+|evm|beacon chain|layer[\s-]?2s?|l2s?|rollups?|arbitrum|steth|lido|eigenlayer|restaking)\b|以太坊|イーサリアム|이더리움/i,
+  defi: /\b(?:defi|decentrali[sz]ed (?:finance|exchanges?|lending)|dex(?:es|s)?|amms?|tvl|liquidity (?:pools?|mining|providers?)|yield farm\w*|flash loans?|liquid staking|restaking|lending protocols?|uniswap|aave|compound finance|curve (?:finance|dao|pools?)|makerdao|lido|pendle|morpho|eigenlayer|ethena|gmx|hyperliquid|synthetix|yearn|sushiswap|pancakeswap|raydium|dydx|frax|1inch|crvusd)\b/i,
+  solana: /\b(?:solana|sol|raydium|jito|pump\.fun|firedancer|solflare|marinade)\b/i,
+  altl1:
+    /\b(?:altcoins?|altseason|solana|sol|xrp|ripple(?! effects?)|cardano|ada|dogecoin|doge|avalanche|avax|polkadot|near protocol|cosmos hub|osmosis|aptos|sui|toncoin|tron|trx|litecoin|ltc|bnb|shiba inu|shib|memecoins?|monero|xmr|zcash|zec|bittensor|tao|xlm|hedera|hbar|algorand|celestia|injective|kaspa|layer[\s-]?1s?)\b/i,
+  nft: /\b(?:nfts?|non-?fungible|opensea|magic eden|cryptopunks?|bored apes?|pudgy penguins?|digital collectibles?|ordinals)\b/i,
+  layer2:
+    /\b(?:layer[\s-]?2s?|l2s?|rollups?|arbitrum|zksync|starknet|linea|scroll network|base network|coinbase'?s base|polygon|op mainnet|superchain|data availability)\b/i,
+  stablecoin: /\b(?:stablecoins?|usdt|usdc|usde|pyusd|rlusd|dai|tether|depeg\w*|cbdcs?)\b/i,
+  mining: /\b(?:(?:bitcoin|btc|crypto) min(?:ing|ers?)|hash ?rate|hashprice|mining difficulty|proof[\s-]of[\s-]work)\b/i,
+  gaming: /\b(?:gamefi|play[\s-]to[\s-]earn|p2e|web3 gam\w+|blockchain gam\w+|crypto gam\w+|metaverse|axie infinity)\b/i,
+  depin: /\b(?:depin|decentrali[sz]ed physical infrastructure|helium network|hivemapper|render network|filecoin)\b/i,
+  ai_crypto: /\b(?:ai (?:tokens?|coins?|crypto)|crypto ai|onchain ai|ai agent tokens?|decentrali[sz]ed ai|bittensor|virtuals protocol)\b/i,
+  social: /\b(?:farcaster|lens protocol|socialfi|decentrali[sz]ed social|nostr)\b/i,
+  tradfi: /\b(?:rwas?|real[\s-]world assets?|tokeni[sz]ed (?:treasur\w+|stocks?|equit\w+|funds?|securities|deposits?)|blackrock|securitize)\b/i,
+  etf: /\b(?:etfs?|etps?|exchange[\s-]traded)\b/i,
+  derivatives: /\b(?:derivatives?|futures|options (?:market|expiry|trading)|perps?|perpetuals?|open interest|funding rates?|liquidations?)\b/i,
+  security:
+    /\b(?:hack(?:s|ed|ers?|ing)?|exploit(?:s|ed|er)?|vulnerabilit\w+|rug pulls?|scams?|phishing|flash loan attack|bug bount\w+|certik|immunefi|slowmist|security audit)\b/i,
+  regulation:
+    /\b(?:regulat\w+|sec|cftc|fca|esma|mica|lawsuits?|compliance|congress|senate|legislation|sanctions?|bills?|licen[cs]\w+)\b/i,
+  markets:
+    /\b(?:markets?|prices?|trading|bull\w*|bear\w*|rall(?:y|ies)|crash\w*|etfs?|futures|liquidations?)\b/i,
+  exchange: /\b(?:exchanges?|binance|coinbase|kraken|okx|bybit|bitget|kucoin|delist\w*|listings?)\b/i,
+  developer:
+    /\b(?:developers?|sdks?|apis?|solidity|smart contracts?|testnet|mainnet|hardhat|foundry|devnet)\b/i,
+  geopolitical:
+    /\b(?:geopolitic\w*|sanctions?|central banks?|federal reserve|fomc|interest rates?|rate (?:cuts?|hikes?)|monetary policy|tariffs?|g7|g20|imf|sec|cftc|mica|treasury (?:department|yields?|secretary)|export controls?)\b/i,
+  macro:
+    /\b(?:monetary policy|central banks?|federal reserve|fomc|ecb|interest rates?|rate (?:cuts?|hikes?)|inflation|cpi|gdp|recession|treasur(?:y|ies)|bond (?:market|yields?)|yield curve|unemployment|mortgage rates?|liquidity)\b/i,
+  quant:
+    /\b(?:quant\w*|volatility|momentum|factor (?:investing|returns?|premi\w+)|alpha|backtest\w*|portfolios?|hedge funds?|risk premi\w+)\b/i,
+};
+CATEGORY_TERMS.altcoin = CATEGORY_TERMS.altl1;
+CATEGORY_TERMS.altcoins = CATEGORY_TERMS.altl1;
+
+/**
+ * Categories where being filed under the category is not enough: the article
+ * itself has to be about it. A Bitcoin outlet's AI story is not Bitcoin news.
+ */
+const TERM_REQUIRED_CATEGORIES = new Set([
+  'bitcoin',
+  'ethereum',
+  'defi',
+  'solana',
+  'altl1',
+  'altcoin',
+  'altcoins',
+]);
+
+/**
+ * Subjects that broad outlets cover well without mentioning crypto. A reader who
+ * asks for one of these gets that coverage; every other feed requires crypto.
+ */
+const TOPICAL_CATEGORIES = new Set(['macro', 'geopolitical', 'quant']);
+
+/** Pages that publish charts or live numbers, whichever source linked to them. */
+const SYNTHETIC_LINKS: Array<[RegExp, SourceContentType]> = [
+  [/^https?:\/\/(?:[\w-]+\.)?tradingview\.com\/(?:chart|ideas|symbols)\//i, 'chart_idea'],
+  [/^https?:\/\/(?:www\.)?etherscan\.io\/gastracker/i, 'metric_ticker'],
+];
+
+type GatedArticle = Pick<NewsArticle, 'title' | 'description' | 'link' | 'sourceKey'>;
+
+/** Content type of the source behind an article. */
+export function getArticleSourceType(
+  article: Pick<NewsArticle, 'link' | 'sourceKey'>,
+): SourceContentType {
+  const linked = SYNTHETIC_LINKS.find(([pattern]) => pattern.test(article.link ?? ''));
+  return linked ? linked[1] : getSourceContentType(article.sourceKey);
+}
+
+/** True for chart ideas and metric tickers, which are not journalism. */
+export function isSyntheticArticle(article: Pick<NewsArticle, 'link' | 'sourceKey'>): boolean {
+  const type = getArticleSourceType(article);
+  return type === 'chart_idea' || type === 'metric_ticker';
+}
+
+/**
+ * The text that says what an article is about. WordPress ends descriptions with
+ * "The post … appeared first on Bitcoin Magazine", which would put every story
+ * by that outlet on topic, so that footer is dropped.
+ */
+function subjectText(article: Pick<NewsArticle, 'title' | 'description'>): string {
+  const description = (article.description || '').replace(/(?:^|\n)\s*(?:The post |〈)[\s\S]*$/, '');
+  return `${article.title} ${description}`;
+}
+
+/**
+ * Whether an article belongs in an editorial feed. Synthetic items never do.
+ * Articles from broad outlets must be about crypto, or about `category` when a
+ * reader asked for one (central bank coverage in `macro`, for example).
+ */
+export function isEditorialArticle(article: GatedArticle, category?: string): boolean {
+  if (isSyntheticArticle(article)) return false;
+  if (getArticleSourceType(article) !== 'general_news') return true;
+  const text = subjectText(article);
+  if (OFF_TOPIC_TERMS.test(text)) return false;
+  if (CRYPTO_TERMS.test(text)) return true;
+  return category !== undefined && TOPICAL_CATEGORIES.has(category) && CATEGORY_TERMS[category].test(text);
+}
+
+function categoryTerms(category: string): RegExp | undefined {
+  return Object.hasOwn(CATEGORY_TERMS, category) ? CATEGORY_TERMS[category] : undefined;
+}
+
+/** Whether an article is about `category`, by its text or by its source. */
+function matchesCategory(article: NewsArticle, category: string): boolean {
+  const text = subjectText(article);
+  if (TERM_REQUIRED_CATEGORIES.has(category)) {
+    return CATEGORY_TERMS[category].test(text) && !OFF_TOPIC_TERMS.test(text);
+  }
+  if (article.category === category) return true;
+  const terms = categoryTerms(category) ?? new RegExp(`\\b${escapeRegExp(category)}\\b`, 'i');
+  return terms.test(text) && !OFF_TOPIC_TERMS.test(text);
+}
+
+function escapeRegExp(value: string): string {
+  return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
+/**
+ * Collect the articles of one category that pass `accept`.
+ *
+ * Categories matched on the article text read the whole catalog, because most
+ * Bitcoin or DeFi news is published by general crypto outlets. The others read
+ * their own sources, and the rest of the catalog only when those yield fewer
+ * than `needed`, so filtering does not leave the caller short.
+ */
+async function collectCategoryArticles(
+  category: string,
+  needed: number,
+  sourceKeys: SourceKey[],
+  accept: (article: NewsArticle) => boolean,
+): Promise<NewsArticle[]> {
+  const matches = (a: NewsArticle) => Boolean(a?.title) && matchesCategory(a, category) && accept(a);
+  const allKeys = Object.keys(RSS_SOURCES) as SourceKey[];
+
+  if (sourceKeys.length > 0 && !TERM_REQUIRED_CATEGORIES.has(category)) {
+    const own = (await fetchMultipleSources(sourceKeys)).filter(matches);
+    const canWiden = categoryTerms(category) && !TOPICAL_CATEGORIES.has(category);
+    if (own.length >= needed || !canWiden) return own;
+  }
+  return (await fetchMultipleSources(allKeys)).filter(matches);
+}
+
+// ═══════════════════════════════════════════════════════════════
 // PUBLIC API FUNCTIONS
 // ═══════════════════════════════════════════════════════════════
 
@@ -4193,7 +4752,12 @@ export interface NewsQueryOptions {
   /** When true, restrict to HOMEPAGE_SOURCE_KEYS (curated T1/T2 sources) */
   homepageOnly?: boolean;
   quality?: string;
+  /** Include chart ideas and metric tickers, which are left out by default. */
+  includeSynthetic?: boolean;
 }
+
+/** Options shared by the single-topic feeds. */
+export type FeedOptions = Pick<NewsQueryOptions, 'includeSynthetic'>;
 
 function filterByDateRange(
   articles: NewsArticle[],
@@ -4222,10 +4786,22 @@ export async function getLatestNews(
 ): Promise<NewsResponse> {
   const normalizedLimit = Math.min(Math.max(1, limit), 50);
 
+  const page = options?.page || 1;
+  const perPage = options?.perPage || normalizedLimit;
+  const startIndex = (page - 1) * perPage;
+
   let sourceKeys: SourceKey[];
   let includeApiSources = true;
 
-  if (source && source in RSS_SOURCES) {
+  if (source && Object.hasOwn(API_SOURCES, source)) {
+    const articles = filterByDateRange(await fetchApiSource(source), options?.from, options?.to);
+    return {
+      articles: articles.slice(startIndex, startIndex + perPage),
+      totalCount: articles.length,
+      sources: [API_SOURCES[source].name],
+      fetchedAt: new Date().toISOString(),
+    };
+  } else if (source && Object.hasOwn(RSS_SOURCES, source)) {
     sourceKeys = [source as SourceKey];
     // Don't mix in API sources when filtering by a specific RSS source
     includeApiSources = false;
@@ -4269,10 +4845,30 @@ export async function getLatestNews(
     sourceKeys = sourceKeys.filter((k) => sourcePassesQuality(k, options.quality));
   }
 
-  let articles = await fetchMultipleSources(sourceKeys, includeApiSources);
+  // Asking for a source by name returns what that source publishes.
+  const includeSynthetic = options?.includeSynthetic || Boolean(source);
+  const accept = (a: NewsArticle) =>
+    // Drop feed metadata items that aren't real news
+    (isActualNews(a) || (includeSynthetic && isSyntheticArticle(a))) &&
+    (Boolean(source) ||
+      isEditorialArticle(a, options?.category) ||
+      (includeSynthetic && isSyntheticArticle(a)));
 
-  // Filter out feed metadata items that aren't real news
-  articles = articles.filter(isActualNews);
+  let articles: NewsArticle[];
+  if (options?.category && !source) {
+    // Date filtering has to happen before the count that decides whether to widen.
+    const inRange = (a: NewsArticle) =>
+      filterByDateRange([a], options.from, options.to).length > 0 &&
+      (!options.quality || sourcePassesQuality(a.sourceKey, options.quality));
+    articles = await collectCategoryArticles(
+      options.category,
+      startIndex + perPage,
+      sourceKeys,
+      (a) => accept(a) && inRange(a),
+    );
+  } else {
+    articles = (await fetchMultipleSources(sourceKeys, includeApiSources)).filter(accept);
+  }
 
   // Homepage: additionally filter to crypto-relevant content only
   if (options?.homepageOnly) {
@@ -4284,10 +4880,6 @@ export async function getLatestNews(
     articles = filterByDateRange(articles, options.from, options.to);
   }
 
-  // Handle pagination
-  const page = options?.page || 1;
-  const perPage = options?.perPage || normalizedLimit;
-  const startIndex = (page - 1) * perPage;
   const paginatedArticles = articles.slice(startIndex, startIndex + perPage);
 
   return {
@@ -4341,7 +4933,10 @@ export async function searchNews(keywords: string, limit: number = 10): Promise<
   };
 }
 
-export async function getBreakingNews(limit: number = 5): Promise<NewsResponse> {
+export async function getBreakingNews(
+  limit: number = 5,
+  options?: FeedOptions,
+): Promise<NewsResponse> {
   const normalizedLimit = Math.min(Math.max(1, limit), 20);
   const twoHoursAgo = new Date(Date.now() - 2 * 60 * 60 * 1000);
 
@@ -4360,6 +4955,8 @@ export async function getBreakingNews(limit: number = 5): Promise<NewsResponse> 
   // surveys, generic central-bank publications) from appearing as "breaking"
   // crypto news.
   const qualityArticles = recentArticles.filter((article) => {
+    if (isSyntheticArticle(article)) return Boolean(options?.includeSynthetic);
+    if (!isActualNews(article) || !isEditorialArticle(article)) return false;
     const text = `${article.title} ${article.description || ''}`.toLowerCase();
     const hasCryptoKeyword = CRYPTO_KEYWORDS.some((kw) => text.includes(kw));
     return hasCryptoKeyword;
@@ -4541,7 +5138,8 @@ export async function getTrendingNews(limit: number = 10): Promise<NewsResponse>
     (article) =>
       article?.pubDate &&
       new Date(article.pubDate) > oneDayAgo &&
-      new Date(article.pubDate) <= now, // exclude future-dated articles
+      new Date(article.pubDate) <= now && // exclude future-dated articles
+      isEditorialArticle(article),
   );
 
   // Score and sort by trending score
@@ -4581,6 +5179,7 @@ export async function getTrendingNews(limit: number = 10): Promise<NewsResponse>
 export async function getNewsByCategory(
   category: string,
   limit: number = 30,
+  options?: FeedOptions,
 ): Promise<NewsResponse> {
   if (!category) {
     return {
@@ -4593,192 +5192,14 @@ export async function getNewsByCategory(
 
   const normalizedLimit = Math.min(Math.max(1, limit), 50);
 
-  // Prefer category-scoped sources to avoid fetching 200+ feeds.
-  // Fall back to all sources only when no RSS_SOURCES match the category.
-  const categorySources = (Object.keys(RSS_SOURCES) as SourceKey[]).filter(
-    (key) => RSS_SOURCES[key].category === category.toLowerCase(),
+  const id = category.toLowerCase();
+  const filteredArticles = await collectCategoryArticles(
+    id,
+    normalizedLimit,
+    // Empty when no source is filed under the category; the whole catalog is searched then.
+    (Object.keys(RSS_SOURCES) as SourceKey[]).filter((key) => RSS_SOURCES[key].category === id),
+    (a) => (isSyntheticArticle(a) ? Boolean(options?.includeSynthetic) : isEditorialArticle(a, id)),
   );
-  const sourceKeysToFetch =
-    categorySources.length > 0 ? categorySources : (Object.keys(RSS_SOURCES) as SourceKey[]);
-
-  const allArticles = await fetchMultipleSources(sourceKeysToFetch, categorySources.length === 0);
-
-  // Category keyword mappings
-  const categoryKeywords: Record<string, string[]> = {
-    bitcoin: [
-      'bitcoin',
-      'btc',
-      'satoshi',
-      'lightning',
-      'halving',
-      'miner',
-      'ordinals',
-      'inscription',
-      'sats',
-    ],
-    ethereum: [
-      'ethereum',
-      'eth',
-      'vitalik',
-      'erc-20',
-      'erc-721',
-      'layer 2',
-      'l2',
-      'rollup',
-      'arbitrum',
-      'optimism',
-      'base',
-    ],
-    defi: [
-      'defi',
-      'yield',
-      'lending',
-      'liquidity',
-      'amm',
-      'dex',
-      'aave',
-      'uniswap',
-      'compound',
-      'curve',
-      'maker',
-      'lido',
-      'staking',
-      'vault',
-      'protocol',
-      'tvl',
-    ],
-    nft: [
-      'nft',
-      'non-fungible',
-      'opensea',
-      'blur',
-      'ordinals',
-      'inscription',
-      'collection',
-      'pfp',
-      'digital art',
-    ],
-    regulation: [
-      'regulation',
-      'sec',
-      'cftc',
-      'lawsuit',
-      'legal',
-      'compliance',
-      'tax',
-      'government',
-      'congress',
-      'senate',
-      'bill',
-      'law',
-      'policy',
-      'ban',
-      'restrict',
-    ],
-    markets: [
-      'market',
-      'price',
-      'trading',
-      'bull',
-      'bear',
-      'rally',
-      'crash',
-      'etf',
-      'futures',
-      'options',
-      'liquidation',
-      'volume',
-      'chart',
-      'analysis',
-    ],
-    mining: ['mining', 'miner', 'hashrate', 'difficulty', 'pow', 'proof of work', 'asic', 'pool'],
-    stablecoin: ['stablecoin', 'usdt', 'usdc', 'dai', 'tether', 'circle', 'peg', 'depeg'],
-    exchange: [
-      'exchange',
-      'binance',
-      'coinbase',
-      'kraken',
-      'okx',
-      'bybit',
-      'trading',
-      'listing',
-      'delist',
-    ],
-    layer2: [
-      'layer 2',
-      'l2',
-      'rollup',
-      'arbitrum',
-      'optimism',
-      'base',
-      'zksync',
-      'polygon',
-      'scaling',
-    ],
-    geopolitical: [
-      'geopolitical',
-      'sanctions',
-      'central bank',
-      'federal reserve',
-      'fed rate',
-      'interest rate',
-      'sec',
-      'cftc',
-      'policy',
-      'war',
-      'conflict',
-      'tariff',
-      'g7',
-      'g20',
-      'treasury',
-      'congress',
-      'eu regulation',
-      'mica',
-    ],
-    security: [
-      'hack',
-      'exploit',
-      'vulnerability',
-      'audit',
-      'rug pull',
-      'scam',
-      'phishing',
-      'flash loan',
-      'smart contract bug',
-      'certik',
-      'immunefi',
-      'bounty',
-    ],
-    developer: [
-      'developer',
-      'sdk',
-      'api',
-      'framework',
-      'tooling',
-      'solidity',
-      'rust',
-      'smart contract',
-      'deploy',
-      'hardhat',
-      'foundry',
-      'alchemy',
-    ],
-  };
-
-  const keywords = categoryKeywords[category.toLowerCase()] || [category.toLowerCase()];
-
-  const filteredArticles = allArticles.filter((article) => {
-    if (!article?.title) return false;
-
-    // Check source category first
-    if (article.category === category.toLowerCase()) return true;
-    if (category === 'bitcoin' && article.sourceKey === 'bitcoinmagazine') return true;
-    if (category === 'defi' && article.sourceKey === 'defiant') return true;
-
-    // Then check keywords
-    const searchText = `${article.title} ${article.description || ''}`.toLowerCase();
-    return keywords.some((term) => searchText.includes(term));
-  });
 
   return {
     articles: filteredArticles.slice(0, normalizedLimit),
@@ -4793,17 +5214,30 @@ export async function getNewsByCategory(
  *
  * This is public information. Every /api/news response already carries the
  * source names, and the docs publish the list. Only the live status probe in
- * `getSources()` is expensive enough to be worth gating.
+ * `getSources()` is expensive enough to be worth gating. The status here comes
+ * from the feed fetches this server instance has already made.
  */
 export function getSourceCatalog(): SourceInfo[] {
-  return (Object.keys(RSS_SOURCES) as SourceKey[]).map((key) => ({
-    key,
-    name: RSS_SOURCES[key].name,
-    url: RSS_SOURCES[key].url,
-    category: RSS_SOURCES[key].category,
-    tier: getSourceTier(key) ?? undefined,
-    status: 'unknown' as const,
-  }));
+  return (Object.keys(RSS_SOURCES) as SourceKey[]).map((key) => {
+    const { name, url, category } = RSS_SOURCES[key];
+    const enabled = isSourceEnabled(key);
+    const health = enabled ? getFeedHealthByUrl(url) : null;
+    let status: SourceInfo['status'] = 'unknown';
+    if (!enabled) status = 'unavailable';
+    else if (health) status = health.lastStatus === 'ok' ? 'active' : 'unavailable';
+    return {
+      key,
+      name,
+      url,
+      category,
+      tier: getSourceTier(key) ?? undefined,
+      contentType: getSourceContentType(key),
+      enabled,
+      status,
+      lastCheckedAt: health?.lastCheckedAt,
+      quarantinedUntil: health?.quarantinedUntil ?? undefined,
+    };
+  });
 }
 
 export async function getSources(): Promise<{ sources: SourceInfo[] }> {
@@ -4829,6 +5263,10 @@ export async function getSources(): Promise<{ sources: SourceInfo[] }> {
       const sourceChecks = await Promise.allSettled(
         (Object.keys(RSS_SOURCES) as SourceKey[]).map(async (key) => {
           const source = RSS_SOURCES[key];
+          if (!isSourceEnabled(key)) {
+            const { name, url, category } = source;
+            return { key, name, url, category, enabled: false, status: 'unavailable' } as SourceInfo;
+          }
           const controller = new AbortController();
           const timer = setTimeout(() => controller.abort(), PER_REQUEST_TIMEOUT_MS);
           try {
@@ -5005,18 +5443,35 @@ export function getCategories(): {
 }
 
 // Convenience function for DeFi-specific news
-export async function getDefiNews(limit: number = 10): Promise<NewsResponse> {
-  return getNewsByCategory('defi', limit);
+export async function getDefiNews(
+  limit: number = 10,
+  options?: FeedOptions,
+): Promise<NewsResponse> {
+  return getNewsByCategory('defi', limit, options);
 }
 
 // Convenience function for Bitcoin-specific news
-export async function getBitcoinNews(limit: number = 10): Promise<NewsResponse> {
-  return getNewsByCategory('bitcoin', limit);
+export async function getBitcoinNews(
+  limit: number = 10,
+  options?: FeedOptions,
+): Promise<NewsResponse> {
+  return getNewsByCategory('bitcoin', limit, options);
 }
 
 // Convenience function for Ethereum-specific news
-export async function getEthereumNews(limit: number = 10): Promise<NewsResponse> {
-  return getNewsByCategory('ethereum', limit);
+export async function getEthereumNews(
+  limit: number = 10,
+  options?: FeedOptions,
+): Promise<NewsResponse> {
+  return getNewsByCategory('ethereum', limit, options);
+}
+
+// Convenience function for altcoin news
+export async function getAltcoinNews(
+  limit: number = 10,
+  options?: FeedOptions,
+): Promise<NewsResponse> {
+  return getNewsByCategory('altcoin', limit, options);
 }
 
 // ═══════════════════════════════════════════════════════════════
@@ -5208,7 +5663,9 @@ export async function getHomepageNews(options?: {
   // Homepage uses ONLY the curated RSS sources — no unfiltered API aggregators
   // (CryptoCompare, CoinGecko etc. inject articles from arbitrary sources like
   // "ECB Press Releases" that bypass the HOMEPAGE_SOURCE_KEYS whitelist)
-  const allArticles = await fetchMultipleSources(sourceKeys, false);
+  const allArticles = (await fetchMultipleSources(sourceKeys, false)).filter((a) =>
+    isEditorialArticle(a),
+  );
 
   // --- Latest (filtered to remove spam/metadata + non-crypto articles) ---
   const latestArticles = allArticles.filter(isActualNews).filter(isCryptoRelevant).slice(0, latestLimit);

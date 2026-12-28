@@ -38,7 +38,6 @@ import {
   AGENCY_INFO,
   isRegulatoryNews,
   extractJurisdiction,
-  extractAgency,
   extractActionType,
   extractAffectedSectors,
   assessImpactLevel,
@@ -51,13 +50,84 @@ import {
   type AffectedSector,
 } from '@/lib/regulatory-intelligence';
 import { db } from '@/lib/database';
-import { getLatestNews } from '@/lib/crypto-news';
+import { getLatestNews, isEditorialArticle } from '@/lib/crypto-news';
 import { intParam } from '@/lib/query-params';
 
 // Cache keys
 const CACHE_KEY_EVENTS = 'regulatory:events';
 const CACHE_KEY_SUMMARY = 'regulatory:summary';
 const CACHE_TTL = 300; // 5 minutes
+
+/** Upper bound on articles scanned; the lookback window holds far fewer in practice. */
+const MAX_ARTICLES = 5000;
+
+/**
+ * How news copy names each regulator. Acronyms are matched in capitals because
+ * most are ordinary words in lower case ("30 sec", "mica", "bis"), and ones with
+ * a second meaning in crypto exclude it (ASIC miners).
+ */
+const AGENCY_PATTERNS: Array<[RegExp, RegulatoryAgency]> = [
+  [/(?<!\d\s?)\bSEC\b|\b[Ss]ecurities and [Ee]xchange [Cc]ommission\b/, 'sec'],
+  [/\bCFTC\b|\b[Cc]ommodity [Ff]utures [Tt]rading [Cc]ommission\b/, 'cftc'],
+  [/\bFin[Cc][Ee][Nn]\b|\bFINCEN\b|\bFinancial Crimes Enforcement\b/, 'fincen'],
+  [/\bOCC\b|\bOffice of the Comptroller\b/, 'occ'],
+  [/\bFDIC\b|\bFederal Deposit Insurance\b/, 'fdic'],
+  [/\bFederal Reserve\b|\b[Tt]he Fed\b/, 'fed'],
+  [/\bDOJ\b|\bDepartment of Justice\b|\bJustice Department\b/, 'doj'],
+  [/\bIRS\b|\bInternal Revenue Service\b/, 'irs'],
+  [/\bNYDFS\b|\bNYSDFS\b|\bBitLicense\b/, 'nysdfs'],
+  [/\bESMA\b|\bEuropean Securities and Markets\b/, 'esma'],
+  [/\bEBA\b|\bEuropean Banking Authority\b/, 'eba'],
+  [/\bECB\b|\bEuropean Central Bank\b/, 'ecb'],
+  [/\bMiCAR?\b|\bMICA\b|\bMarkets in Crypto.?[Aa]ssets\b/, 'mica'],
+  [/\bFCA\b|\bFinancial Conduct Authority\b/, 'fca'],
+  [/\bBank of England\b|\bBoE\b/, 'boe'],
+  [/\bJFSA\b|\bJapan(?:'s|’s)? Financial Services\b/, 'jfsa'],
+  [/\bMAS\b|\bMonetary Authority of Singapore\b/, 'mas'],
+  [/\bSFC\b|\bSecurities and Futures Commission\b/, 'sfc'],
+  [/\bHKMA\b|\bHong Kong Monetary\b/, 'hkma'],
+  [/\bASIC\b(?!\s+(?:min|chip|hardware|rig|manufactur|machine|maker|resist))|\bAustralian Securities\b/, 'asic'],
+  [/\bRBI\b|\bReserve Bank of India\b/, 'rbi'],
+  [/\bPBO[Cc]\b|\bPeople(?:'|’)s Bank of China\b/, 'pboc'],
+  [/\bFINMA\b|\bSwiss Financial Market\b/, 'finma'],
+  [/\bFATF\b|\bFinancial Action Task Force\b/, 'fatf'],
+  [/\bBIS\b|\bBank for International Settlements\b/, 'bis'],
+  [/\bIMF\b|\bInternational Monetary Fund\b/, 'imf'],
+  [/\bFSB\b|\bFinancial Stability Board\b/, 'fsb'],
+];
+
+/** Something a regulator, court or legislature does, as opposed to a mention. */
+const REGULATORY_ACTION =
+  /\b(?:su(?:es?|ed|ing)|lawsuits?|charg(?:es|ed|ing)|approv(?:e[sd]?|ing|als?)|reject(?:s|ed|ion)?|den(?:y|ies|ied)|fil(?:es|ed|ings?)|fin(?:es|ed)|penalt(?:y|ies)|guidance|guidelines?|enforcement|bills?|legislation|laws?|hearings?|settle(?:s|d|ments?)|sanction(?:s|ed|ing)?|ban(?:s|ned|ning)?|prohibit(?:s|ed|ion)?|licen[cs](?:e[sd]?|ing)|regulat(?:es?|ed|ing|ions?)|rul(?:es?|ed|ings?|emaking)|propos(?:es?|ed|als?)|investigat(?:es?|ed|ing|ions?)|probes?|subpoenas?|indict(?:s|ed|ments?)|prosecut(?:es?|ed|ion|ors?)|seiz(?:es?|ed|ure)|warn(?:s|ed|ings?)|consultations?|exempt(?:s|ed|ions?)?|no-action|framework|registration|comment period|adopts?|rescinds?|repeals?)\b/i;
+
+/** Whether the regulator found at `at` is the one acting, not a passing mention. */
+function isActing(text: string, at: number): boolean {
+  const clause = text.slice(at, at + 90).split(/[.!?](?:\s|$)/, 1)[0];
+  if (REGULATORY_ACTION.test(clause)) return true;
+  // "fined by the FCA", "a settlement with the SEC"
+  const before = text.slice(Math.max(0, at - 60), at);
+  return /\b(?:by|with|from) (?:the )?(?:U\.?S\.? )?$/i.test(before) && REGULATORY_ACTION.test(before);
+}
+
+/**
+ * The regulator an article is about, or null when it is not about one: either
+ * the headline names it and the article reports a regulatory action, or the
+ * description says what it did. The library falls back to "sec" for text with no
+ * agency, which filed chart posts and shopping advice under the SEC.
+ */
+function regulatoryAgencyOf(title: string, description: string): RegulatoryAgency | null {
+  const firstIn = (text: string, accept: (at: number) => boolean) => {
+    let best: { agency: RegulatoryAgency; at: number } | null = null;
+    for (const [pattern, agency] of AGENCY_PATTERNS) {
+      const at = text.search(pattern);
+      if (at !== -1 && (best === null || at < best.at) && accept(at)) best = { agency, at };
+    }
+    return best?.agency ?? null;
+  };
+  const reportsAction = REGULATORY_ACTION.test(`${title} ${description}`);
+  if (!reportsAction) return null;
+  return firstIn(title, () => true) ?? firstIn(description, (at) => isActing(description, at));
+}
 
 /**
  * GET handler for regulatory intelligence API
@@ -225,12 +295,17 @@ async function fetchRegulatoryEvents(
     
     const newsResponse = await getLatestNews(50, undefined, {
       from: since.toISOString(),
+      perPage: MAX_ARTICLES,
     });
     const articles = newsResponse.articles || [];
     
     // Process each article
     for (let i = 0; i < articles.length; i++) {
       const article = articles[i];
+      if (!isEditorialArticle(article)) continue;
+      const agency = regulatoryAgencyOf(article.title, article.description || '');
+      if (!agency) continue;
+
       // Generate a unique ID from article properties
       const articleId = `reg-${article.sourceKey}-${new Date(article.pubDate).getTime()}-${i}`;
       
@@ -244,7 +319,7 @@ async function fetchRegulatoryEvents(
       );
       
       if (event) {
-        events.push(event);
+        events.push({ ...event, agency });
       }
     }
   } catch (error) {
@@ -553,7 +628,7 @@ async function handleAnalyzeRequest(
   // Analyze the text
   const classification = isRegulatoryNews(title, description);
   const jurisdiction = extractJurisdiction(fullText);
-  const agency = extractAgency(fullText);
+  const agency = regulatoryAgencyOf(title, description);
   const actionType = extractActionType(fullText);
   const affectedSectors = extractAffectedSectors(fullText);
   const impactLevel = assessImpactLevel(actionType, affectedSectors, jurisdiction);
@@ -562,9 +637,9 @@ async function handleAnalyzeRequest(
   return NextResponse.json({
     success: true,
     data: {
-      isRegulatory: classification.isRegulatory,
-      confidence: classification.confidence,
-      matchedKeywords: classification.matchedKeywords,
+      isRegulatory: classification.isRegulatory && agency !== null,
+      confidence: agency ? classification.confidence : 0,
+      matchedKeywords: agency ? classification.matchedKeywords : [],
       analysis: {
         jurisdiction: {
           code: jurisdiction,

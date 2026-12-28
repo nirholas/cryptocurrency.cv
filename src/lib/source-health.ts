@@ -19,8 +19,14 @@
  * report it, and can persist a summary row to `provider_health` when Postgres
  * is configured.
  *
- * The ring lives in module scope, so it reflects the current server instance
- * only. That is intentional: it is a live diagnostic, not an archive.
+ * The ring lives in process memory, so it reflects the current server instance
+ * only. That is intentional: it is a live diagnostic, not an archive. It hangs
+ * off `globalThis` because pages and API routes are bundled separately and would
+ * otherwise each keep their own copy.
+ *
+ * It also decides which feeds to leave alone. A feed that fails three times in a
+ * row is quarantined for 30 minutes, then retried once; each further failure
+ * doubles the wait, up to four hours. One success clears it.
  */
 
 export type FeedOutcomeStatus = 'ok' | 'fail';
@@ -48,6 +54,10 @@ export interface FeedHealthRecord {
   successRate: number;
   avgLatencyMs: number;
   p99LatencyMs: number;
+  consecutiveFailures: number;
+  quarantined: boolean;
+  /** When a quarantined feed will be tried again. */
+  quarantinedUntil: string | null;
   recent: FeedOutcome[];
 }
 
@@ -55,6 +65,11 @@ export interface FeedHealthSummary {
   totalSources: number;
   healthy: number;
   failing: number;
+  /** Failing sources that are currently skipped. Included in `failing`. */
+  quarantined: number;
+  /** Share of sources whose last check succeeded. */
+  healthyRatio: number;
+  /** Share of all recorded checks that succeeded. */
   successRate: number;
   avgLatencyMs: number;
   p99LatencyMs: number;
@@ -69,9 +84,29 @@ interface RingEntry {
   name: string;
   category: string;
   outcomes: FeedOutcome[];
+  consecutiveFailures: number;
+  quarantinedUntil: number;
 }
 
-const ring = new Map<string, RingEntry>();
+const globalStore = globalThis as typeof globalThis & {
+  __feedHealthRing?: Map<string, RingEntry>;
+};
+const ring = (globalStore.__feedHealthRing ??= new Map<string, RingEntry>());
+
+/** Consecutive failures that put a feed in quarantine. */
+const QUARANTINE_AFTER_FAILURES = 3;
+const QUARANTINE_BASE_MS = 30 * 60 * 1000;
+const QUARANTINE_MAX_MS = 4 * 60 * 60 * 1000;
+
+function quarantineMs(consecutiveFailures: number): number {
+  const doublings = consecutiveFailures - QUARANTINE_AFTER_FAILURES;
+  return doublings < 0 ? 0 : Math.min(QUARANTINE_BASE_MS * 2 ** doublings, QUARANTINE_MAX_MS);
+}
+
+/** Whether repeated failures mean this feed should not be fetched right now. */
+export function isFeedQuarantined(url: string): boolean {
+  return (ring.get(url)?.quarantinedUntil ?? 0) > Date.now();
+}
 
 function pushOutcome(entry: RingEntry, outcome: FeedOutcome): void {
   entry.outcomes.push(outcome);
@@ -95,9 +130,18 @@ export interface RecordFeedOutcomeInput {
 export function recordFeedOutcome(input: RecordFeedOutcomeInput): void {
   let entry = ring.get(input.url);
   if (!entry) {
-    entry = { name: input.name, category: input.category, outcomes: [] };
+    entry = {
+      name: input.name,
+      category: input.category,
+      outcomes: [],
+      consecutiveFailures: 0,
+      quarantinedUntil: 0,
+    };
     ring.set(input.url, entry);
   }
+  entry.consecutiveFailures = input.status === 'ok' ? 0 : entry.consecutiveFailures + 1;
+  const pauseMs = quarantineMs(entry.consecutiveFailures);
+  entry.quarantinedUntil = pauseMs > 0 ? Date.now() + pauseMs : 0;
   pushOutcome(entry, {
     status: input.status,
     latencyMs: Math.max(0, Math.round(input.latencyMs)),
@@ -121,6 +165,7 @@ function toRecord(url: string, entry: RingEntry): FeedHealthRecord {
   const lastFailure = [...outcomes].reverse().find((o) => o.status === 'fail');
   const latencies = outcomes.map((o) => o.latencyMs).sort((a, b) => a - b);
   const avg = latencies.length ? latencies.reduce((a, b) => a + b, 0) / latencies.length : 0;
+  const quarantined = entry.quarantinedUntil > Date.now();
 
   return {
     url,
@@ -137,6 +182,9 @@ function toRecord(url: string, entry: RingEntry): FeedHealthRecord {
     successRate: outcomes.length ? (outcomes.length - failures) / outcomes.length : 0,
     avgLatencyMs: Math.round(avg),
     p99LatencyMs: percentile(latencies, 99),
+    consecutiveFailures: entry.consecutiveFailures,
+    quarantined,
+    quarantinedUntil: quarantined ? new Date(entry.quarantinedUntil).toISOString() : null,
     recent: outcomes.slice(-RING_SIZE),
   };
 }
@@ -175,6 +223,8 @@ export function summarizeFeedHealth(records: FeedHealthRecord[] = getFeedHealth(
     totalSources: records.length,
     healthy: records.length - failing,
     failing,
+    quarantined: records.filter((r) => r.quarantined).length,
+    healthyRatio: records.length ? (records.length - failing) / records.length : 0,
     successRate: totalAttempts ? (totalAttempts - totalFailures) / totalAttempts : 0,
     avgLatencyMs: Math.round(avg),
     p99LatencyMs: percentile(allLatencies, 99),

@@ -17,7 +17,9 @@ import { ApiError } from '@/lib/api-error';
 import { createRequestLogger } from '@/lib/logger';
 import { staleCache, generateCacheKey } from '@/lib/cache';
 
-export const runtime = 'edge';
+// Node.js runtime: every edge route runs in its own sandbox with its own copy of
+// the feed cache, so each would repeat the whole aggregation.
+export const runtime = 'nodejs';
 export const revalidate = 60; // 1 minute for breaking news
 
 export async function GET(request: NextRequest) {
@@ -36,6 +38,7 @@ export async function GET(request: NextRequest) {
   
   // Note: lang parameter support could be added to schema if needed
   const lang = request.nextUrl.searchParams.get('lang') || 'en';
+  const includeSynthetic = request.nextUrl.searchParams.get('includeSynthetic') === 'true';
   
   // Validate language parameter
   if (lang !== 'en' && !isLanguageSupported(lang)) {
@@ -50,7 +53,7 @@ export async function GET(request: NextRequest) {
   }
   
   try {
-    const data = await getBreakingNews(limit);
+    const data = await getBreakingNews(limit, { includeSynthetic });
     
     // Translate articles if language is not English
     let articles = data.articles;
@@ -74,7 +77,7 @@ export async function GET(request: NextRequest) {
     };
 
     // Persist into stale cache for fallback on future errors
-    const staleCacheKey = generateCacheKey('breaking', { limit, lang });
+    const staleCacheKey = generateCacheKey('breaking', { limit, lang, includeSynthetic });
     staleCache.set(staleCacheKey, responseData, 3600);
 
     return NextResponse.json(responseData, {
@@ -87,7 +90,7 @@ export async function GET(request: NextRequest) {
     logger.error('Failed to fetch breaking news', error);
 
     // Stale-on-error: serve last-known-good data
-    const staleCacheKey = generateCacheKey('breaking', { limit, lang });
+    const staleCacheKey = generateCacheKey('breaking', { limit, lang, includeSynthetic });
     const stale = staleCache.get<Record<string, unknown>>(staleCacheKey);
     if (stale) {
       logger.info('Serving stale breaking news after upstream failure');

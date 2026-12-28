@@ -20,6 +20,7 @@ import {
   getFeedCategoryIds,
   getCategories,
 } from '@/lib/crypto-news';
+import { newsCache } from '@/lib/cache';
 
 const BASE_URL = 'https://cryptocurrency.cv';
 
@@ -30,6 +31,59 @@ export function escapeXml(str: string): string {
     .replace(/>/g, '&gt;')
     .replace(/"/g, '&quot;')
     .replace(/'/g, '&apos;');
+}
+
+/**
+ * Wrap text in CDATA. A literal `]]>` would end the section early, and control
+ * characters are not allowed in XML at all; both occur in publisher headlines.
+ */
+export function cdata(str: string): string {
+  const clean = str.replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\uFFFE\uFFFF]/g, '');
+  return `<![CDATA[${clean.replace(/]]>/g, ']]]]><![CDATA[>')}]]>`;
+}
+
+type FeedArticles = Awaited<ReturnType<typeof getLatestNews>>['articles'];
+
+/** Largest feed served; every cached entry holds this many. */
+export const FEED_MAX_ITEMS = 50;
+
+// Same windows as the Cache-Control header on both routes.
+const FEED_FRESH_MS = 300_000;
+const FEED_STALE_MS = 600_000;
+
+const refreshing = new Map<string, Promise<FeedArticles>>();
+
+/**
+ * Articles for one feed slug, shared by RSS and Atom.
+ *
+ * After five minutes the cached list is still answered at once while a refresh
+ * runs behind it, so only the first request on a cold instance waits for the
+ * aggregation.
+ */
+async function feedArticles(
+  slug: string,
+  load: () => Promise<{ articles: FeedArticles }>,
+): Promise<FeedArticles> {
+  const key = `syndication:${slug}`;
+  const hit = newsCache.get<{ at: number; articles: FeedArticles }>(key);
+  if (hit && Date.now() - hit.at < FEED_FRESH_MS) return hit.articles;
+
+  let refresh = refreshing.get(key);
+  if (!refresh) {
+    refresh = load()
+      .then(({ articles }) => {
+        // An empty list means the upstreams failed; keep the last good one.
+        if (articles.length > 0) {
+          newsCache.set(key, { at: Date.now(), articles }, (FEED_FRESH_MS + FEED_STALE_MS) / 1000);
+        }
+        return articles;
+      })
+      .finally(() => refreshing.delete(key));
+    refreshing.set(key, refresh);
+  }
+  if (!hit) return refresh;
+  refresh.catch(() => {}); // the stale list below is the answer
+  return hit.articles;
 }
 
 export interface FeedMeta {
@@ -67,22 +121,22 @@ function categoryMeta(slug: string): { name: string; description: string } {
  *
  * @param feed  a slug from `feedSlugs()`
  * @param format  "rss" | "atom", controls the feedUrl API path
- * @param limit  max articles to fetch
+ * @param limit  max articles to return, up to FEED_MAX_ITEMS
  */
 export async function resolveFeed(
   feed: string,
   format: 'rss' | 'atom',
   limit: number,
 ): Promise<{
-  articles: Awaited<ReturnType<typeof getLatestNews>>['articles'];
+  articles: FeedArticles;
   meta: FeedMeta;
 } | null> {
   const path = `/api/${format}`;
   switch (feed) {
     case 'defi': {
-      const data = await getDefiNews(limit);
+      const articles = await feedArticles('defi', () => getDefiNews(FEED_MAX_ITEMS));
       return {
-        articles: data.articles,
+        articles: articles.slice(0, limit),
         meta: {
           title: 'Crypto Vision News - DeFi Feed',
           description: 'DeFi news aggregated from top crypto sources',
@@ -91,9 +145,9 @@ export async function resolveFeed(
       };
     }
     case 'bitcoin': {
-      const data = await getBitcoinNews(limit);
+      const articles = await feedArticles('bitcoin', () => getBitcoinNews(FEED_MAX_ITEMS));
       return {
-        articles: data.articles,
+        articles: articles.slice(0, limit),
         meta: {
           title: 'Crypto Vision News - Bitcoin Feed',
           description: 'Bitcoin news aggregated from top crypto sources',
@@ -103,12 +157,12 @@ export async function resolveFeed(
     }
     case '':
     case 'all': {
-      const data = await getLatestNews(limit);
+      const articles = await feedArticles('all', () => getLatestNews(FEED_MAX_ITEMS));
       return {
-        articles: data.articles,
+        articles: articles.slice(0, limit),
         meta: {
           title: 'Crypto Vision News - All Sources',
-          description: 'Crypto news aggregated from 200+ top sources - 100% FREE',
+          description: 'News aggregated from 300+ crypto news sources - 100% FREE',
           feedUrl: `${BASE_URL}${path}`,
         },
       };
@@ -116,9 +170,9 @@ export async function resolveFeed(
     default: {
       if (!getFeedCategoryIds().includes(feed)) return null;
       const { name, description } = categoryMeta(feed);
-      const data = await getNewsByCategory(feed, limit);
+      const articles = await feedArticles(feed, () => getNewsByCategory(feed, FEED_MAX_ITEMS));
       return {
-        articles: data.articles,
+        articles: articles.slice(0, limit),
         meta: {
           title: `Crypto Vision News - ${name} Feed`,
           description,

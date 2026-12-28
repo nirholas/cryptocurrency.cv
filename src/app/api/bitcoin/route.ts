@@ -14,7 +14,9 @@ import { translateArticles, isLanguageSupported, SUPPORTED_LANGUAGES } from '@/l
 import { instrumented } from '@/lib/telemetry-middleware';
 import { intParam } from '@/lib/query-params';
 
-export const runtime = 'edge';
+// Node.js runtime: every edge route runs in its own sandbox with its own copy of
+// the feed cache, so each would repeat the whole aggregation.
+export const runtime = 'nodejs';
 export const revalidate = 300;
 
 export const GET = instrumented(
@@ -22,6 +24,7 @@ export const GET = instrumented(
     const searchParams = request.nextUrl.searchParams;
     const limit = intParam(searchParams, 'limit', { fallback: 10, min: 1, max: 100 });
     const lang = searchParams.get('lang') || 'en';
+    const includeSynthetic = searchParams.get('includeSynthetic') === 'true';
 
     // Validate language parameter
     if (lang !== 'en' && !isLanguageSupported(lang)) {
@@ -36,7 +39,7 @@ export const GET = instrumented(
     }
 
     try {
-      const data = await getBitcoinNews(limit);
+      const data = await getBitcoinNews(limit, { includeSynthetic });
 
       // Translate articles if language is not English
       let articles = data.articles;

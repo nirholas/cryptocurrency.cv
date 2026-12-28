@@ -21,7 +21,9 @@ import { getNewsFallback } from '@/lib/fallback';
 import { PREMIUM_URL } from '@/lib/constants';
 import { instrumented } from '@/lib/telemetry-middleware';
 
-export const runtime = 'edge';
+// Node.js runtime: every edge route runs in its own sandbox with its own copy of
+// the feed cache, so each would repeat the whole aggregation.
+export const runtime = 'nodejs';
 export const revalidate = 60; // 1 minute for fresher content
 
 /** Race a promise against a timeout; returns fallback on expiry. */
@@ -83,6 +85,8 @@ export const GET = instrumented(
       validation.data;
     const sort = request.nextUrl.searchParams.get('sort'); // 'impact' → sort by AI impact score
     const sources = request.nextUrl.searchParams.get('sources'); // 'homepage' → curated T1/T2 only
+    // Chart ideas and metric tickers are left out unless asked for
+    const includeSynthetic = request.nextUrl.searchParams.get('includeSynthetic') === 'true';
 
     // Validate language parameter (additional check beyond schema)
     if (lang !== 'en' && !isLanguageSupported(lang)) {
@@ -102,6 +106,7 @@ export const GET = instrumented(
         category,
         homepageOnly: sources === 'homepage',
         quality,
+        includeSynthetic,
       });
 
       // Filter by contentType if specified
@@ -221,6 +226,7 @@ export const GET = instrumented(
         page,
         per_page,
         lang,
+        includeSynthetic,
       });
       staleCache.set(staleCacheKey, responseData, 3600); // 1 hour stale window
 
@@ -240,6 +246,7 @@ export const GET = instrumented(
         page,
         per_page,
         lang,
+        includeSynthetic,
       });
       const stale = staleCache.get<Record<string, unknown>>(staleCacheKey);
       if (stale) {

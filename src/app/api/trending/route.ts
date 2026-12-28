@@ -9,13 +9,15 @@
  */
 
 import { type NextRequest, NextResponse } from 'next/server';
-import { getLatestNews } from '@/lib/crypto-news';
+import { getLatestNews, isSyntheticArticle } from '@/lib/crypto-news';
 import { ApiError } from '@/lib/api-error';
 import { createRequestLogger } from '@/lib/logger';
 import { staleCache, generateCacheKey } from '@/lib/cache';
 import { instrumented } from '@/lib/telemetry-middleware';
 
-export const runtime = 'edge';
+// Node.js runtime: every edge route runs in its own sandbox with its own copy of
+// the feed cache, so each would repeat the whole aggregation.
+export const runtime = 'nodejs';
 export const revalidate = 300; // 5 minutes — trending topics don't change minute-to-minute
 
 interface TrendingTopic {
@@ -24,11 +26,25 @@ interface TrendingTopic {
   sentiment: 'bullish' | 'bearish' | 'neutral';
   recentHeadlines: string[];
   /**
-   * Percent change in mentions between the newer and older half of the
-   * window, or null when the older half has nothing to compare against.
-   * Consumers used to invent this number client-side.
+   * Percent change in mentions between the older and newer half of the window.
+   * When the older half has none, the change since the previous window this
+   * instance counted, or 0 when it has not counted one yet.
    */
-  change: number | null;
+  change: number;
+}
+
+/** Topic counts from an earlier window, keyed by window length in hours. */
+interface TopicBaseline {
+  at: number;
+  counts: Map<string, number>;
+}
+const baselines = new Map<number, TopicBaseline>();
+
+/** Upper bound on articles analysed; the window holds far fewer in practice. */
+const MAX_ARTICLES = 5000;
+
+function percentChange(from: number, to: number): number {
+  return Math.round(((to - from) / from) * 100);
 }
 
 // Common crypto topics to track.
@@ -128,19 +144,16 @@ export const GET = instrumented(
     logger.info('Fetching trending topics', { limit, hours });
 
     try {
-      // Fetch recent news
-      const data = await getLatestNews(100);
-      const articles = data?.articles ?? [];
-
-      // Filter by time window
+      // Read the whole window. The newest 100 articles span only a few hours, which
+      // left the older half empty and every `change` null.
       const cutoffTime = new Date(Date.now() - hours * 60 * 60 * 1000);
-      const recentArticles = articles.filter((a) => {
-        try {
-          return new Date(a.pubDate) > cutoffTime;
-        } catch {
-          return false;
-        }
+      const data = await getLatestNews(100, undefined, {
+        from: cutoffTime,
+        perPage: MAX_ARTICLES,
       });
+      const recentArticles = (data?.articles ?? []).filter(
+        (a) => !isSyntheticArticle(a) && new Date(a.pubDate) > cutoffTime,
+      );
 
       // Count topic mentions, split at the midpoint of the window so momentum
       // is measured rather than guessed.
@@ -171,6 +184,13 @@ export const GET = instrumented(
         }
       }
 
+      const baseline = baselines.get(hours);
+      const changeOf = (topic: string, counts: { count: number; recent: number; earlier: number }) => {
+        if (counts.earlier > 0) return percentChange(counts.earlier, counts.recent);
+        const previous = baseline?.counts.get(topic) ?? 0;
+        return previous > 0 ? percentChange(previous, counts.count) : 0;
+      };
+
       // Convert to array and sort by count
       const trending: TrendingTopic[] = Array.from(topicCounts.entries())
         .map(([topic, data]) => ({
@@ -178,13 +198,17 @@ export const GET = instrumented(
           count: data.count,
           sentiment: analyzeSentiment(data.texts.join(' ')),
           recentHeadlines: data.headlines,
-          change:
-            data.earlier > 0
-              ? Math.round(((data.recent - data.earlier) / data.earlier) * 100)
-              : null,
+          change: changeOf(topic, data),
         }))
         .sort((a, b) => b.count - a.count)
         .slice(0, limit);
+
+      if (recentArticles.length > 0 && (!baseline || Date.now() - baseline.at >= hours * 3_600_000)) {
+        baselines.set(hours, {
+          at: Date.now(),
+          counts: new Map([...topicCounts].map(([topic, { count }]) => [topic, count])),
+        });
+      }
 
       logger.request(request.method, request.nextUrl.pathname, 200, Date.now() - startTime);
 

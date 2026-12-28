@@ -22,10 +22,11 @@
  *
  * Read-only and unauthenticated on purpose: the point is that anyone relying on
  * this aggregator can check the sourcing themselves rather than taking a
- * "200+ sources" badge on faith.
+ * "300+ sources" badge on faith.
  *
  * Query:
- *   ?status=failing   only sources whose last check failed
+ *   ?status=failing   only sources whose last check failed (`ok` for the rest)
+ *   ?status=quarantined  only sources skipped after repeated failures
  *   ?category=defi    restrict to one category
  *   ?summary=1        counts only, no per-source rows
  *
@@ -56,6 +57,7 @@ export async function GET(request: NextRequest) {
   if (category) records = records.filter((r) => r.category === category);
   if (status === 'failing') records = records.filter((r) => r.lastStatus === 'fail');
   else if (status === 'ok') records = records.filter((r) => r.lastStatus === 'ok');
+  else if (status === 'quarantined') records = records.filter((r) => r.quarantined);
 
   // Worst first: an operator opening this wants the broken sources, not an
   // alphabetical list they have to scan.

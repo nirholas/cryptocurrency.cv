@@ -9,10 +9,12 @@
  */
 
 import { type NextRequest, NextResponse } from 'next/server';
-import { escapeXml, resolveFeed, feedSlugs } from '@/app/api/_feed-utils';
+import { cdata, escapeXml, resolveFeed, feedSlugs, FEED_MAX_ITEMS } from '@/app/api/_feed-utils';
 import { intParam } from '@/lib/query-params';
 
-export const runtime = 'edge';
+// Node.js runtime: every edge route runs in its own sandbox with its own copy of
+// the feed cache, so each would repeat the whole aggregation.
+export const runtime = 'nodejs';
 export const revalidate = 300; // 5 minutes
 
 function generateRSS(articles: any[], title: string, description: string, feedUrl: string): string {
@@ -20,9 +22,9 @@ function generateRSS(articles: any[], title: string, description: string, feedUr
     .map(
       (article) => `
     <item>
-      <title><![CDATA[${article.title}]]></title>
+      <title>${cdata(article.title)}</title>
       <link>${escapeXml(article.link)}</link>
-      <description><![CDATA[${article.description || ''}]]></description>
+      <description>${cdata(article.description || '')}</description>
       <pubDate>${new Date(article.pubDate).toUTCString()}</pubDate>
       <source url="${escapeXml(article.link)}">${escapeXml(article.source)}</source>
       <guid isPermaLink="true">${escapeXml(article.link)}</guid>
@@ -54,7 +56,7 @@ function generateRSS(articles: any[], title: string, description: string, feedUr
 export async function GET(request: NextRequest) {
   const searchParams = request.nextUrl.searchParams;
   const feed = searchParams.get('feed') || 'all';
-  const limit = intParam(searchParams, 'limit', { fallback: 20, min: 1, max: 50 });
+  const limit = intParam(searchParams, 'limit', { fallback: 20, min: 1, max: FEED_MAX_ITEMS });
 
   try {
     const resolved = await resolveFeed(feed, 'rss', limit);
