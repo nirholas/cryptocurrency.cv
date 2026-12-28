@@ -287,16 +287,12 @@ const endpointCategories: EndpointCategory[] = [
         description: "Get OHLC (candlestick) data for a specific coin.",
         params: [
           { name: "coin", type: "string", required: true, description: "Coin ID (e.g., bitcoin)" },
-          { name: "days", type: "number", required: false, description: "Number of days (default: 30)" },
+          { name: "days", type: "number", required: false, description: "1, 7, 14, 30, 90, 180, 365 or max (default: 30)" },
         ],
-        response: `{
-  "coin": "bitcoin",
-  "ohlc": [
-    [1709251200000, 97200, 98800, 96500, 98542],
-    [1709164800000, 95100, 97300, 94900, 97200]
-  ],
-  "fetchedAt": "2026-03-01T12:05:00Z"
-}`,
+        response: `[
+  { "timestamp": 1709164800000, "open": 95100, "high": 97300, "low": 94900, "close": 97200 },
+  { "timestamp": 1709251200000, "open": 97200, "high": 98800, "low": 96500, "close": 98542 }
+]`,
       },
     ],
   },

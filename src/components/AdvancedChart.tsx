@@ -43,7 +43,7 @@ const TIME_RANGES = [
   { label: "1M", days: 30 },
   { label: "3M", days: 90 },
   { label: "1Y", days: 365 },
-  { label: "ALL", days: 1825 },
+  { label: "ALL", days: "max" },
 ] as const;
 
 // ---------- Theme helpers ----------------------------------------------------
@@ -134,7 +134,7 @@ export default function AdvancedChart({
   const lineSeriesRef = useRef<ISeriesApi<any> | null>(null);
 
   const [coinId, setCoinId] = useState(initialCoinId);
-  const [days, setDays] = useState(30);
+  const [days, setDays] = useState<number | "max">(30);
   const [chartType, setChartType] = useState<ChartType>("candlestick");
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -157,7 +157,7 @@ export default function AdvancedChart({
       ...theme,
       timeScale: {
         ...theme.timeScale,
-        timeVisible: days <= 7,
+        timeVisible: days !== "max" && days <= 7,
         secondsVisible: false,
       },
     });
@@ -265,7 +265,7 @@ export default function AdvancedChart({
       // Update time scale
       chart.applyOptions({
         timeScale: {
-          timeVisible: days <= 7,
+          timeVisible: days !== "max" && days <= 7,
           secondsVisible: false,
         },
       });

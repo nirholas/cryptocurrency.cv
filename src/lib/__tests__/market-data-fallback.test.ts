@@ -439,6 +439,17 @@ describe('OHLC and charts', () => {
     expect(callsTo('binance')).toHaveLength(0);
   });
 
+  it('serves the whole history as weekly candles for days=max', async () => {
+    useProductionOutage();
+    const { GET } = await import('@/app/api/ohlc/route');
+    const response = await GET(request('/api/ohlc?coinId=bitcoin&days=max'));
+
+    expect(response.status).toBe(200);
+    expect((await response.json()).length).toBeGreaterThan(100);
+    expect(callsTo('binanceMirror')[0]).toContain('interval=1w');
+    expect((await GET(request('/api/ohlc?coinId=bitcoin&days=1825'))).status).toBe(400);
+  });
+
   it('falls back to api.binance.com when the mirror is down', async () => {
     providers.binanceMirror = down;
     const { getOHLC } = await marketData();

@@ -2347,7 +2347,7 @@ async function fetchLlamaHistory(
  * Candles built by grouping DefiLlama's price points, for coins Binance does
  * not list. Highs and lows are those of the sampled prices.
  */
-async function fetchLlamaCandles(coinId: string, days: number): Promise<OHLCData[] | null> {
+async function fetchLlamaCandles(coinId: string, days: number | "max"): Promise<OHLCData[] | null> {
   const points = await fetchLlamaHistory(coinId, days);
   if (!points || points.length < 2) return null;
   const spacing = (points[points.length - 1].time - points[0].time) / (points.length - 1);
@@ -2730,13 +2730,16 @@ export async function getHistoricalPrices(
  */
 export async function loadOHLC(
   coinId: string,
-  days: number,
+  days: number | "max",
 ): Promise<SeriesResult<OHLCData[]>> {
   // CoinGecko only supports specific ranges
   const validDays = [1, 7, 14, 30, 90, 180, 365];
-  const normalizedDays = validDays.reduce((prev, curr) =>
-    Math.abs(curr - days) < Math.abs(prev - days) ? curr : prev,
-  );
+  const normalizedDays =
+    days === "max"
+      ? days
+      : validDays.reduce((prev, curr) =>
+          Math.abs(curr - days) < Math.abs(prev - days) ? curr : prev,
+        );
   const window = candleWindow(normalizedDays);
   const withoutVolume = (candles: Candle[] | null): OHLCData[] | null =>
     candles?.map(({ timestamp, open, high, low, close }) => ({ timestamp, open, high, low, close })) ??
@@ -2745,7 +2748,7 @@ export async function loadOHLC(
   return loadSeries<OHLCData[]>(
     coinId,
     `ohlc-${coinId}-${normalizedDays}`,
-    getHistoricalCacheTTL(normalizedDays),
+    normalizedDays === "max" ? CACHE_TTL.historical_90d : getHistoricalCacheTTL(normalizedDays),
     [],
     [
       async () => {

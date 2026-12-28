@@ -11,6 +11,7 @@
 /**
  * OHLC API Route - Multi-timeframe OHLC data for charts
  * GET /api/ohlc?coinId=bitcoin&days=30 (`coin` works too, as the docs say)
+ * `days=max` returns the whole history in weekly candles
  */
 
 import { type NextRequest, NextResponse } from 'next/server';
@@ -34,9 +35,9 @@ export async function GET(request: NextRequest) {
     return ApiError.badRequest('Invalid coinId format');
   }
 
-  const days = daysParam ? parseInt(daysParam, 10) : 30;
-  if (Number.isNaN(days) || !VALID_DAYS.includes(days)) {
-    return ApiError.badRequest(`Invalid days. Must be one of: ${VALID_DAYS.join(', ')}`);
+  const days = daysParam === 'max' ? 'max' : daysParam ? parseInt(daysParam, 10) : 30;
+  if (days !== 'max' && !VALID_DAYS.includes(days)) {
+    return ApiError.badRequest(`Invalid days. Must be one of: ${VALID_DAYS.join(', ')}, max`);
   }
 
   try {

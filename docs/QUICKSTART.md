@@ -295,7 +295,9 @@ Open [http://localhost:3000](http://localhost:3000) 🎉
 ### Option 3: Docker
 
 ```bash
-docker run -p 3000:3000 ghcr.io/nirholas/free-crypto-news
+# No public image is published, so build it from a clone of the repository
+docker build -t free-crypto-news .
+docker run -p 3000:3000 free-crypto-news
 ```
 
 ---
