@@ -3,7 +3,7 @@
 > Auto-generated from endpoint metadata. Do not edit manually.
 > Run: `node scripts/generate-api-docs.js`
 >
-> Generated: 2026-12-28T05:30:07.102Z
+> Generated: 2026-12-28T06:03:04.224Z
 > Total endpoints: 398
 
 ## Overview
@@ -1494,6 +1494,7 @@ Token unlock events and vesting schedules
 | `calendar` | string | No | — | Filter by calendar |
 | `limit` | number | No | `10` | Maximum number of results to return |
 | `days` | number | No | — | Number of days of historical data |
+| `minValueUsd` | number | No | — | Filter by minValueUsd |
 
 ---
 

@@ -8,7 +8,7 @@
  * AUTO-GENERATED — Do not edit manually.
  * Run: node scripts/generate-endpoint-metadata.js
  *
- * Generated: 2026-12-28T05:30:06.151Z
+ * Generated: 2026-12-28T06:03:03.949Z
  * Total endpoints: 398
  *
  * Comprehensive endpoint metadata for OpenAPI spec generation,
@@ -1950,7 +1950,7 @@ export const ENDPOINT_METADATA_FULL: Record<string, EndpointMetaExtended> = {
       side: { type: "string", description: "Filter by side", default: "buy" },
       depth: { type: "number", description: "Filter by depth", default: "20" },
     },
-    outputSchemas: {"GET":{"type":"object","properties":{"symbol":{},"market":{},"timestamp":{"type":"string"},"exchangeCount":{"type":"number"},"orderBooks":{"type":"array"},"estimate":{"type":"object"},"recommendation":{},"liquidity":{"type":"object"},"success":{"type":"boolean"},"data":{"type":"object"},"exchanges":{},"bestBid":{},"bestAsk":{},"spread":{},"spreadPercent":{},"crossedBook":{},"bestValidSpread":{},"excludedExchanges":{},"midPrice":{},"imbalance":{},"totalBidDepthUsd":{},"totalAskDepthUsd":{},"bids":{"type":"array"},"asks":{"type":"array"},"exchangeBreakdown":{}}}},
+    outputSchemas: {"GET":{"type":"object","properties":{"symbol":{},"market":{},"timestamp":{"type":"string"},"exchangeCount":{"type":"number"},"orderBooks":{"type":"array"},"estimate":{"type":"object"},"recommendation":{},"liquidity":{"type":"object"},"success":{"type":"boolean"},"data":{"type":"object"},"exchanges":{},"usdtUsdRate":{},"bestBid":{},"bestAsk":{},"spread":{},"spreadPercent":{},"crossedBook":{},"bestValidSpread":{},"excludedExchanges":{},"midPrice":{},"imbalance":{},"totalBidDepthUsd":{},"totalAskDepthUsd":{},"bids":{"type":"array"},"asks":{"type":"array"},"exchangeBreakdown":{}}}},
   },
 
   "/api/orderbook/stream": {
@@ -2866,6 +2866,7 @@ export const ENDPOINT_METADATA_FULL: Record<string, EndpointMetaExtended> = {
       calendar: { type: "string", description: "Filter by calendar" },
       limit: { type: "number", description: "Maximum number of results to return", default: "10" },
       days: { type: "number", description: "Number of days of historical data" },
+      minValueUsd: { type: "number", description: "Filter by minValueUsd" },
     },
     outputSchemas: {"GET":{"type":"object","properties":{"projectId":{},"name":{},"symbol":{},"price":{},"marketCap":{},"totalLocked":{},"maxSupply":{},"schedule":{},"source":{},"note":{},"timestamp":{},"count":{"type":"number"},"calendar":{},"unlocks":{}},"additionalProperties":true}},
   },

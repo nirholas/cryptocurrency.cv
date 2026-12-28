@@ -24,7 +24,7 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
   return generateSEOMetadata({
     title: "Airdrop Tracker — Active, Upcoming & Past Crypto Airdrops",
     description:
-      "Track active and upcoming cryptocurrency airdrops. Filter by chain, check eligibility criteria, and never miss a free token distribution. Updated in real time.",
+      "Track active and upcoming cryptocurrency airdrops. Filter by chain, check eligibility criteria, and see each claim deadline and when it was last checked.",
     path: "/airdrops",
     locale,
     tags: [

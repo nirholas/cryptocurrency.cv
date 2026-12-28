@@ -359,6 +359,18 @@ export function unlockImpact(percent: number | null): 'low' | 'medium' | 'high' 
   return percent > 5 ? 'high' : percent > 2 ? 'medium' : 'low';
 }
 
+/** Below this an unlock is routine vesting that would bury the ones that matter. */
+export const NOTABLE_UNLOCK_USD = 1_000_000;
+
+/** Whether an unlock is worth at least `minUsd`. The fallback schedules carry no value, only major tokens. */
+export function isNotableUnlock(
+  event: Pick<UnlockEvent, 'valueUsd'>,
+  source: UnlockSource,
+  minUsd = NOTABLE_UNLOCK_USD,
+): boolean {
+  return source === 'schedule_fallback' || (event.valueUsd ?? 0) >= minUsd;
+}
+
 function parseEmissionsIndex(entries: EmissionsIndexEntry[], now: Date): UnlockProject[] {
   const from = utcDay(now).getTime();
   const until = from + INDEX_HORIZON_DAYS * DAY_MS;

@@ -7,15 +7,14 @@
 /**
  * Where the historical news archive is read from.
  *
- * The archive (monthly article JSONL, indexes, market snapshots and stats) was
- * served from raw.githubusercontent.com until the files were removed from the
- * repository, after which every archive endpoint answered empty or 404. It now
- * lives in a public Google Cloud Storage bucket with the same layout, which a
- * scheduled job keeps appending to. Set ARCHIVE_BASE_URL to serve a mirror.
+ * The archive (monthly article JSONL, indexes, market snapshots and stats) is
+ * published on this repository's `archive-data` branch. The Google Cloud Storage
+ * bucket it used to live in answers 403 since its billing account closed. Set
+ * ARCHIVE_BASE_URL to serve a mirror with the same layout.
  *
  * @module lib/archive-source
  */
 
 export const ARCHIVE_BASE_URL = (
-  process.env.ARCHIVE_BASE_URL || 'https://storage.googleapis.com/three-ws-news-archive'
+  process.env.ARCHIVE_BASE_URL || 'https://raw.githubusercontent.com/nirholas/cryptocurrency.cv/archive-data'
 ).replace(/\/+$/, '');

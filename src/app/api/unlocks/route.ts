@@ -12,11 +12,13 @@ import { type NextRequest, NextResponse } from 'next/server';
 import {
   getTokenUnlockSchedule,
   getUnlockFeed,
+  isNotableUnlock,
   unlockImpact,
+  type UnlockEvent,
   type UnlockProject,
   type UnlockSource,
 } from '@/lib/apis/tokenunlocks';
-import { intParam, optionalIntParam } from '@/lib/query-params';
+import { intParam, optionalIntParam, optionalNumParam } from '@/lib/query-params';
 
 export const runtime = 'edge';
 export const revalidate = 3600; // 1 hour
@@ -50,12 +52,14 @@ function findProject(projects: UnlockProject[], query: string): UnlockProject | 
  *   ?project=arbitrum  — get the unlock schedule for a project (id, name or symbol)
  *   ?calendar=true     — return calendar view of upcoming unlocks
  *   ?days=30           — only unlocks within this many days (1-365)
- *   ?limit=10          — number of results (default 10, max 50)
+ *   ?minValueUsd=1e6   — skip unlocks worth less than this
+ *   ?limit=10          — number of results (default 10, max 50); days with calendar=true
  */
 export async function GET(request: NextRequest) {
   const { searchParams } = new URL(request.url);
   const limit = intParam(searchParams, 'limit', { fallback: 10, min: 1, max: 50 });
   const days = optionalIntParam(searchParams, 'days', { min: 1, max: 365 });
+  const minValueUsd = optionalNumParam(searchParams, 'minValueUsd', { min: 0, max: 1e12 });
   const project = searchParams.get('project');
   const calendar = searchParams.get('calendar') === 'true';
 
@@ -107,14 +111,16 @@ export async function GET(request: NextRequest) {
     const lastDay = new Date();
     lastDay.setUTCHours(0, 0, 0, 0);
     lastDay.setUTCDate(lastDay.getUTCDate() + (days ?? 365));
-    const inWindow = (date: string) => Date.parse(date) <= lastDay.getTime();
+    const matches = (event: UnlockEvent) =>
+      Date.parse(event.date) <= lastDay.getTime() &&
+      (minValueUsd === undefined || isNotableUnlock(event, source, minValueUsd));
 
     // Calendar view
     if (calendar) {
       const byDate = new Map<string, Array<Record<string, unknown> & { valueUsd: number | null }>>();
       for (const p of projects) {
         for (const event of p.events) {
-          if (!inWindow(event.date)) continue;
+          if (!matches(event)) continue;
           const entries = byDate.get(event.date) ?? [];
           entries.push({
             name: p.name,
@@ -143,10 +149,18 @@ export async function GET(request: NextRequest) {
     }
 
     const unlocks = projects
-      .filter((p) => inWindow(p.events[0].date))
+      .flatMap((p) => {
+        const next = p.events.find(matches);
+        return next ? [{ p, next }] : [];
+      })
+      // A value filter can skip a project's first unlock, so order again
+      .sort(
+        (a, b) =>
+          a.next.date.localeCompare(b.next.date) || (b.next.valueUsd ?? 0) - (a.next.valueUsd ?? 0),
+      )
       .slice(0, limit)
-      .map((p) => {
-        const { date, amount, valueUsd, percentOfCirculating } = p.events[0];
+      .map(({ p, next }) => {
+        const { date, amount, valueUsd, percentOfCirculating } = next;
         return {
           id: p.id,
           name: p.name,

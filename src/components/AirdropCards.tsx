@@ -10,7 +10,6 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import {
   ArrowUpDown,
   Calendar,
-  Check,
   ChevronDown,
   ChevronUp,
   Clock,
@@ -43,148 +42,30 @@ interface Airdrop {
   name: string;
   token: string;
   chain: string;
-  status: "active" | "upcoming" | "ended";
-  estimatedValue: string;
+  status: "active" | "upcoming" | "expired";
+  allocation?: string;
   difficulty: "easy" | "medium" | "hard";
+  /** Terms confirmed by the project itself */
   verified: boolean;
+  /** A full day (YYYY-MM-DD) or an exact UTC time */
   claimDeadline?: string;
-  requirements?: string[];
-  description?: string;
-  link?: string;
-  dateRange?: string;
-  confirmedOrRumored?: "confirmed" | "rumored";
-  actualValue?: string;
-  distributedDate?: string;
+  registrationDeadline?: string;
+  registrationOpen?: boolean;
+  description: string;
+  link: string;
+  source: string;
+  lastVerified: string;
 }
 
-type SortKey = "deadline" | "value" | "newest";
+type SortKey = "deadline" | "name";
 
-/* ------------------------------------------------------------------ */
-/*  Static enriched data (extends API stubs)                           */
-/* ------------------------------------------------------------------ */
-
-const ENRICHED: Record<string, Partial<Airdrop>> = {
-  "1": {
-    requirements: [
-      "Bridge assets via LayerZero",
-      "Use 3+ chains",
-      "Active past 6 months",
-    ],
-    link: "https://layerzero.network",
-    dateRange: "Q2 2026",
-    confirmedOrRumored: "rumored",
-  },
-  "2": {
-    requirements: [
-      "Provide liquidity on Berachain testnet",
-      "Hold BGT tokens",
-      "Participate in governance",
-    ],
-    link: "https://berachain.com",
-    dateRange: "Q3 2026",
-    confirmedOrRumored: "confirmed",
-  },
-  "3": {
-    requirements: [
-      "Use Monad testnet dApps",
-      "Bridge to Monad",
-      "Social engagement",
-    ],
-    link: "https://monad.xyz",
-    dateRange: "Q4 2026",
-    confirmedOrRumored: "rumored",
-  },
-  "4": {
-    requirements: [
-      "Bridge to Scroll",
-      "Use Scroll dApps",
-      "Maintain activity for 2+ months",
-    ],
-    link: "https://scroll.io",
-  },
-  "5": {
-    requirements: [
-      "Trade on Hyperliquid",
-      "Provide liquidity",
-      "Stake HYPE tokens",
-    ],
-    link: "https://hyperliquid.xyz",
-    dateRange: "Q2 2026",
-    confirmedOrRumored: "confirmed",
-  },
-  "6": {
-    requirements: [
-      "Deploy contracts on StarkNet",
-      "Use DeFi protocols",
-      "Hold STRK",
-    ],
-    link: "https://starknet.io",
-    dateRange: "Q3 2026",
-    confirmedOrRumored: "rumored",
-  },
-};
-
-const PAST_AIRDROPS: Airdrop[] = [
-  {
-    id: "p1",
-    name: "Arbitrum",
-    token: "ARB",
-    chain: "Arbitrum",
-    status: "ended",
-    estimatedValue: "$1,500",
-    difficulty: "easy",
-    verified: true,
-    actualValue: "$2,400 avg",
-    distributedDate: "2023-03-23",
-  },
-  {
-    id: "p2",
-    name: "Optimism OP",
-    token: "OP",
-    chain: "Optimism",
-    status: "ended",
-    estimatedValue: "$800",
-    difficulty: "easy",
-    verified: true,
-    actualValue: "$1,200 avg",
-    distributedDate: "2022-05-31",
-  },
-  {
-    id: "p3",
-    name: "Uniswap",
-    token: "UNI",
-    chain: "Ethereum",
-    status: "ended",
-    estimatedValue: "$1,200",
-    difficulty: "easy",
-    verified: true,
-    actualValue: "$6,400 avg",
-    distributedDate: "2020-09-17",
-  },
-  {
-    id: "p4",
-    name: "dYdX",
-    token: "DYDX",
-    chain: "Ethereum",
-    status: "ended",
-    estimatedValue: "$500",
-    difficulty: "medium",
-    verified: true,
-    actualValue: "$4,500 avg",
-    distributedDate: "2021-09-08",
-  },
-  {
-    id: "p5",
-    name: "Jito",
-    token: "JTO",
-    chain: "Solana",
-    status: "ended",
-    estimatedValue: "$300",
-    difficulty: "medium",
-    verified: true,
-    actualValue: "$1,800 avg",
-    distributedDate: "2023-12-07",
-  },
+/** Well-known distributions, with the day claims opened. */
+const PAST_AIRDROPS: Array<{ name: string; token: string; chain: string; date: string }> = [
+  { name: "Jito", token: "JTO", chain: "Solana", date: "2023-12-07" },
+  { name: "Arbitrum", token: "ARB", chain: "Arbitrum", date: "2023-03-23" },
+  { name: "Optimism", token: "OP", chain: "Optimism", date: "2022-05-31" },
+  { name: "dYdX", token: "DYDX", chain: "Ethereum", date: "2021-09-08" },
+  { name: "Uniswap", token: "UNI", chain: "Ethereum", date: "2020-09-17" },
 ];
 
 const ELIGIBILITY_CRITERIA = [
@@ -194,6 +75,24 @@ const ELIGIBILITY_CRITERIA = [
   { id: "bridge-user", label: "Bridge user", icon: ArrowUpDown },
   { id: "defi-user", label: "DeFi protocol user", icon: Filter },
 ];
+
+/** The moment a deadline passes. A date without a time counts through the end of that day. */
+function deadlineTime(deadline: string): number {
+  return Date.parse(deadline.length === 10 ? `${deadline}T23:59:59.999Z` : deadline);
+}
+
+function formatDeadline(deadline: string): string {
+  return new Date(deadline).toLocaleString("en-US", {
+    dateStyle: "medium",
+    ...(deadline.length > 10 && { timeStyle: "short" }),
+    timeZone: "UTC",
+  }) + (deadline.length > 10 ? " UTC" : "");
+}
+
+/** What a user has to act on next: claiming, or registering before it. */
+function nextDeadline(a: Airdrop): string | undefined {
+  return a.claimDeadline ?? a.registrationDeadline;
+}
 
 /* ------------------------------------------------------------------ */
 /*  Countdown helper                                                   */
@@ -205,7 +104,7 @@ function useCountdown(deadline?: string) {
   useEffect(() => {
     if (!deadline) return;
     const tick = () => {
-      const diff = new Date(deadline).getTime() - Date.now();
+      const diff = deadlineTime(deadline) - Date.now();
       if (diff <= 0) {
         setRemaining("Expired");
         return;
@@ -240,7 +139,7 @@ function CountdownBadge({ deadline }: { deadline?: string }) {
 
 function StatusBadge({ status }: { status: Airdrop["status"] }) {
   const map: Record<
-    string,
+    Airdrop["status"],
     { label: string; cls: string }
   > = {
     active: {
@@ -251,12 +150,12 @@ function StatusBadge({ status }: { status: Airdrop["status"] }) {
       label: "Upcoming",
       cls: "bg-blue-100 text-blue-800 dark:bg-blue-900/40 dark:text-blue-300",
     },
-    ended: {
-      label: "Ended",
+    expired: {
+      label: "Expired",
       cls: "bg-neutral-200 text-neutral-600 dark:bg-neutral-800 dark:text-neutral-400",
     },
   };
-  const { label, cls } = map[status] ?? map.ended;
+  const { label, cls } = map[status];
   return (
     <span
       className={cn(
@@ -293,68 +192,100 @@ function ChainBadge({ chain }: { chain: string }) {
 /*  Airdrop Card                                                       */
 /* ------------------------------------------------------------------ */
 
+function ConfirmedBadge({ verified }: { verified: boolean }) {
+  return (
+    <span
+      className={cn(
+        "inline-flex items-center rounded-sm px-2 py-0.5 text-[10px] font-semibold uppercase",
+        verified
+          ? "bg-green-100 text-green-700 dark:bg-green-900/40 dark:text-green-400"
+          : "bg-yellow-100 text-yellow-700 dark:bg-yellow-900/40 dark:text-yellow-400",
+      )}
+    >
+      {verified ? "Confirmed by project" : "Unconfirmed"}
+    </span>
+  );
+}
+
+function AirdropDetails({ airdrop }: { airdrop: Airdrop }) {
+  return (
+    <>
+      <p className="text-text-secondary">{airdrop.description}</p>
+      {airdrop.allocation && (
+        <p className="flex items-center gap-2 text-text-primary">
+          <Gift className="h-3.5 w-3.5 text-accent" />
+          Allocation: {airdrop.allocation}
+        </p>
+      )}
+      {airdrop.claimDeadline && (
+        <p className="flex items-center gap-2 text-text-secondary">
+          <Clock className="h-3.5 w-3.5" />
+          Claim by {formatDeadline(airdrop.claimDeadline)}
+        </p>
+      )}
+      {airdrop.registrationDeadline && (
+        <p className="flex items-center gap-2 text-text-secondary">
+          <Clock className="h-3.5 w-3.5" />
+          {airdrop.registrationOpen ? "Register by" : "Registration closed"}{" "}
+          {formatDeadline(airdrop.registrationDeadline)}
+        </p>
+      )}
+    </>
+  );
+}
+
+function AirdropLinks({ airdrop }: { airdrop: Airdrop }) {
+  return (
+    <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-sm">
+      <a
+        href={airdrop.link}
+        target="_blank"
+        rel="noopener noreferrer"
+        className="inline-flex items-center gap-1 font-medium text-accent hover:underline"
+      >
+        Learn More <ExternalLink className="h-3.5 w-3.5" />
+      </a>
+      {airdrop.source !== airdrop.link && (
+        <a
+          href={airdrop.source}
+          target="_blank"
+          rel="noopener noreferrer"
+          className="text-text-secondary hover:underline"
+        >
+          Source
+        </a>
+      )}
+      <span className="text-xs text-text-tertiary">Checked {formatDeadline(airdrop.lastVerified)}</span>
+    </div>
+  );
+}
+
 function AirdropCard({ airdrop }: { airdrop: Airdrop }) {
-  const enriched = { ...airdrop, ...ENRICHED[airdrop.id] };
   return (
     <Card className="flex flex-col">
       <CardHeader className="pb-3">
         <div className="flex items-start justify-between gap-2">
           <div className="space-y-1">
-            <CardTitle className="text-base font-semibold leading-snug">
-              {enriched.name}
-              {enriched.verified && (
-                <Check className="ml-1 inline h-4 w-4 text-green-500" />
-              )}
-            </CardTitle>
-            <p className="text-xs text-text-tertiary">
-              ${enriched.token}
-            </p>
+            <CardTitle className="text-base font-semibold leading-snug">{airdrop.name}</CardTitle>
+            <p className="text-xs text-text-tertiary">${airdrop.token}</p>
           </div>
-          <StatusBadge status={enriched.status} />
+          <StatusBadge status={airdrop.status} />
         </div>
         <div className="mt-2 flex flex-wrap items-center gap-2">
-          <ChainBadge chain={enriched.chain} />
-          <DifficultyDot difficulty={enriched.difficulty} />
-          {enriched.claimDeadline && (
-            <CountdownBadge deadline={enriched.claimDeadline} />
-          )}
+          <ChainBadge chain={airdrop.chain} />
+          <DifficultyDot difficulty={airdrop.difficulty} />
+          <ConfirmedBadge verified={airdrop.verified} />
+          {airdrop.claimDeadline && <CountdownBadge deadline={airdrop.claimDeadline} />}
         </div>
       </CardHeader>
 
       <CardContent className="flex-1 space-y-3 text-sm">
-        <div className="flex items-center gap-2 text-text-primary">
-          <Gift className="h-4 w-4 text-accent" />
-          <span className="font-medium">Est. value:</span>
-          <span>{enriched.estimatedValue}</span>
-        </div>
-
-        {enriched.requirements && enriched.requirements.length > 0 && (
-          <ul className="space-y-1">
-            {enriched.requirements.map((r) => (
-              <li
-                key={r}
-                className="flex items-start gap-2 text-xs text-text-secondary"
-              >
-                <Check className="mt-0.5 h-3 w-3 shrink-0 text-green-500" />
-                {r}
-              </li>
-            ))}
-          </ul>
-        )}
+        <AirdropDetails airdrop={airdrop} />
       </CardContent>
 
-      {enriched.link && (
-        <CardFooter className="pt-0">
-          <a
-            href={enriched.link}
-            target="_blank"
-            rel="noopener noreferrer"
-            className="inline-flex items-center gap-1 text-sm font-medium text-accent hover:underline"
-          >
-            Learn More <ExternalLink className="h-3.5 w-3.5" />
-          </a>
-        </CardFooter>
-      )}
+      <CardFooter className="pt-0">
+        <AirdropLinks airdrop={airdrop} />
+      </CardFooter>
     </Card>
   );
 }
@@ -366,6 +297,7 @@ function AirdropCard({ airdrop }: { airdrop: Airdrop }) {
 export default function AirdropCards() {
   const [airdrops, setAirdrops] = useState<Airdrop[]>([]);
   const [loading, setLoading] = useState(true);
+  const [failed, setFailed] = useState(false);
   const [sortKey, setSortKey] = useState<SortKey>("deadline");
   const [filterChain, setFilterChain] = useState("all");
   const [filterStatus, setFilterStatus] = useState("all");
@@ -379,15 +311,11 @@ export default function AirdropCards() {
     async function load() {
       try {
         const res = await fetch("/api/airdrops");
-        const data = await res.json();
-        setAirdrops(
-          (data.airdrops as Airdrop[]).map((a) => ({
-            ...a,
-            ...ENRICHED[a.id],
-          })),
-        );
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        const data: { airdrops?: Airdrop[] } = await res.json();
+        setAirdrops(data.airdrops ?? []);
       } catch {
-        /* use empty list on failure */
+        setFailed(true);
       } finally {
         setLoading(false);
       }
@@ -411,21 +339,16 @@ export default function AirdropCards() {
 
     switch (sortKey) {
       case "deadline":
-        list.sort(
-          (a, b) =>
-            new Date(a.claimDeadline ?? "9999").getTime() -
-            new Date(b.claimDeadline ?? "9999").getTime(),
-        );
-        break;
-      case "value":
         list.sort((a, b) => {
-          const num = (v: string) =>
-            parseInt(v.replace(/[^0-9]/g, ""), 10) || 0;
-          return num(b.estimatedValue) - num(a.estimatedValue);
+          const time = (x: Airdrop) => {
+            const deadline = nextDeadline(x);
+            return deadline ? deadlineTime(deadline) : Number.MAX_SAFE_INTEGER;
+          };
+          return time(a) - time(b);
         });
         break;
-      case "newest":
-        list.reverse();
+      case "name":
+        list.sort((a, b) => a.name.localeCompare(b.name));
         break;
     }
     return list;
@@ -438,6 +361,22 @@ export default function AirdropCards() {
   const upcoming = useMemo(
     () => sorted.filter((a) => a.status === "upcoming"),
     [sorted],
+  );
+  // Newest first, together with the well-known older ones
+  const past = useMemo(
+    () =>
+      [
+        ...airdrops
+          .filter((a) => a.status === "expired")
+          .map((a) => ({
+            name: a.name,
+            token: a.token,
+            chain: a.chain,
+            date: a.claimDeadline?.slice(0, 10) ?? "",
+          })),
+        ...PAST_AIRDROPS,
+      ].sort((a, b) => b.date.localeCompare(a.date)),
+    [airdrops],
   );
 
   const toggleCriteria = useCallback((id: string) => {
@@ -467,6 +406,14 @@ export default function AirdropCards() {
     );
   }
 
+  if (failed) {
+    return (
+      <p role="alert" className="text-sm text-text-secondary">
+        Airdrops could not be loaded. Please try again in a few minutes.
+      </p>
+    );
+  }
+
   /* ---------------------------------------------------------------- */
   return (
     <div className="space-y-12">
@@ -476,18 +423,14 @@ export default function AirdropCards() {
         <div className="flex items-center gap-2 text-sm text-text-secondary">
           <ArrowUpDown className="h-4 w-4" />
           <span className="font-medium">Sort:</span>
-          {(["deadline", "value", "newest"] as SortKey[]).map((k) => (
+          {(["deadline", "name"] as SortKey[]).map((k) => (
             <Button
               key={k}
               variant={sortKey === k ? "primary" : "outline"}
               size="sm"
               onClick={() => setSortKey(k)}
             >
-              {k === "deadline"
-                ? "Deadline"
-                : k === "value"
-                  ? "Est. Value"
-                  : "Newest"}
+              {k === "deadline" ? "Deadline" : "Name"}
             </Button>
           ))}
         </div>
@@ -559,7 +502,6 @@ export default function AirdropCards() {
         ) : (
           <div className="relative border-l-2 border-border pl-6 space-y-8">
             {upcoming.map((a) => {
-              const enriched = { ...a, ...ENRICHED[a.id] };
               return (
                 <div key={a.id} className="relative">
                   {/* Timeline dot */}
@@ -575,43 +517,13 @@ export default function AirdropCards() {
                         </CardTitle>
                         <div className="flex items-center gap-2">
                           <ChainBadge chain={a.chain} />
-                          {enriched.confirmedOrRumored === "confirmed" ? (
-                            <span className="inline-flex items-center rounded-sm bg-green-100 px-2 py-0.5 text-[10px] font-semibold uppercase text-green-700 dark:bg-green-900/40 dark:text-green-400">
-                              Confirmed
-                            </span>
-                          ) : (
-                            <span className="inline-flex items-center rounded-sm bg-yellow-100 px-2 py-0.5 text-[10px] font-semibold uppercase text-yellow-700 dark:bg-yellow-900/40 dark:text-yellow-400">
-                              Rumored
-                            </span>
-                          )}
+                          <ConfirmedBadge verified={a.verified} />
                         </div>
                       </div>
                     </CardHeader>
                     <CardContent className="text-sm space-y-2">
-                      {enriched.dateRange && (
-                        <p className="flex items-center gap-2 text-text-secondary">
-                          <Clock className="h-3.5 w-3.5" />
-                          Expected: {enriched.dateRange}
-                        </p>
-                      )}
-                      <p className="flex items-center gap-2 text-text-primary">
-                        <Gift className="h-3.5 w-3.5 text-accent" />
-                        Est. value: {a.estimatedValue}
-                      </p>
-                      {enriched.requirements &&
-                        enriched.requirements.length > 0 && (
-                          <ul className="space-y-1 mt-1">
-                            {enriched.requirements.map((r) => (
-                              <li
-                                key={r}
-                                className="flex items-start gap-2 text-xs text-text-secondary"
-                              >
-                                <Check className="mt-0.5 h-3 w-3 shrink-0 text-green-500" />
-                                {r}
-                              </li>
-                            ))}
-                          </ul>
-                        )}
+                      <AirdropDetails airdrop={a} />
+                      <AirdropLinks airdrop={a} />
                     </CardContent>
                   </Card>
                 </div>
@@ -646,13 +558,12 @@ export default function AirdropCards() {
                   <th className="pb-2 pr-4">Project</th>
                   <th className="pb-2 pr-4">Token</th>
                   <th className="pb-2 pr-4">Chain</th>
-                  <th className="pb-2 pr-4">Actual Value</th>
                   <th className="pb-2">Date</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-border">
-                {PAST_AIRDROPS.map((a) => (
-                  <tr key={a.id}>
+                {past.map((a) => (
+                  <tr key={`${a.name}-${a.date}`}>
                     <td className="py-2 pr-4 font-medium text-text-primary">
                       {a.name}
                     </td>
@@ -662,11 +573,8 @@ export default function AirdropCards() {
                     <td className="py-2 pr-4">
                       <ChainBadge chain={a.chain} />
                     </td>
-                    <td className="py-2 pr-4 text-green-600 dark:text-green-400 font-medium">
-                      {a.actualValue}
-                    </td>
                     <td className="py-2 text-text-secondary">
-                      {a.distributedDate}
+                      {a.date}
                     </td>
                   </tr>
                 ))}

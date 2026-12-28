@@ -26,7 +26,7 @@
  */
 
 import { type NextRequest, NextResponse } from 'next/server';
-import { getUnlockFeed, type UnlockSource } from '@/lib/apis/tokenunlocks';
+import { getUnlockFeed, isNotableUnlock, type UnlockSource } from '@/lib/apis/tokenunlocks';
 import { intParam, optionalIntParam } from '@/lib/query-params';
 
 type Importance = 'critical' | 'high' | 'medium' | 'low';
@@ -112,8 +112,6 @@ const CATEGORY_ALIASES: Record<string, string> = {
 
 /** How far ahead unlocks are listed when the caller sets no window. */
 const DEFAULT_UNLOCK_DAYS = 30;
-/** Smaller unlocks stay on /api/unlocks so they do not bury the calendar. */
-const MIN_UNLOCK_USD = 1_000_000;
 
 const compact = new Intl.NumberFormat('en-US', { notation: 'compact', maximumFractionDigits: 1 });
 
@@ -130,9 +128,8 @@ async function loadUnlockEvents(
     const { projects, source } = await getUnlockFeed();
     const events = projects.flatMap((p) =>
       p.events
-        // Fallback schedules carry no value and list only major tokens
-        .filter((e) => Date.parse(e.date) <= until)
-        .filter((e) => source === 'schedule_fallback' || (e.valueUsd ?? 0) >= MIN_UNLOCK_USD)
+        // Smaller unlocks stay on /api/unlocks so they do not bury the calendar
+        .filter((e) => Date.parse(e.date) <= until && isNotableUnlock(e, source))
         .map((e): CalendarEvent => {
           const date = e.date.slice(0, 10);
           const size = e.amount === null ? '' : `: ${compact.format(e.amount)} ${p.symbol}`;
