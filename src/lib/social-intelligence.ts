@@ -27,6 +27,7 @@
  */
 
 import { cache } from './cache';
+import { getTopSocialCoins } from '@/lib/apis/lunarcrush';
 import { resilientFetchResponse } from '@/lib/resilient-fetch';
 
 // =============================================================================
@@ -127,10 +128,11 @@ export interface SocialTrend {
   ticker: string;
   name: string;
   mentions: number;
-  mentionChange24h: number;
-  uniqueAuthors: number;
+  /** Missing when the source has no history or author counts */
+  mentionChange24h?: number;
+  uniqueAuthors?: number;
   sentiment: number;
-  sentimentChange24h: number;
+  sentimentChange24h?: number;
   topChannels: Array<{
     name: string;
     platform: string;
@@ -1178,6 +1180,29 @@ export function calculateInfluencerReliability(
 // Aggregated Social Trends
 // =============================================================================
 
+/** Coin mentions from the keyless aggregator (StockTwits, Reddit, headlines); empty when it has no data. */
+async function getCommunityTrends(): Promise<SocialTrend[]> {
+  try {
+    const coins = await getTopSocialCoins(30);
+    return coins.map((coin) => ({
+      ticker: coin.symbol,
+      name: coin.name,
+      mentions: coin.mentions,
+      sentiment: Math.round(((coin.sentimentScore - 3) / 2) * 1000) / 1000, // 1..5 to -1..1
+      topChannels: [
+        { name: 'news', platform: 'news', mentions: coin.newsArticles ?? 0 },
+        { name: 'reddit', platform: 'reddit', mentions: coin.redditPosts ?? 0 },
+        { name: 'stocktwits', platform: 'stocktwits', mentions: coin.stocktwitsPosts ?? 0 },
+      ].filter((channel) => channel.mentions > 0),
+      topInfluencers: [],
+      relatedTickers: [],
+    }));
+  } catch (error) {
+    console.warn('Community social trends unavailable:', error);
+    return [];
+  }
+}
+
 /**
  * Get aggregated social trends across all platforms
  */
@@ -1200,24 +1225,7 @@ export async function getSocialTrends(): Promise<SocialTrend[]> {
     mentionChange24h: metric.socialVolumeChange24h,
     uniqueAuthors: metric.socialContributors,
     sentiment: metric.sentiment / 100, // Normalize to -1 to 1
-    sentimentChange24h: (() => {
-      // Estimate sentiment change by comparing first and second half of data window sentiment
-      if (lunarMetrics.length < 2) return 0;
-      const halfIdx = Math.floor(lunarMetrics.length / 2);
-      const recentAvg = lunarMetrics.slice(0, halfIdx).reduce((s, m) => s + m.sentiment, 0) / halfIdx;
-      const olderAvg = lunarMetrics.slice(halfIdx).reduce((s, m) => s + m.sentiment, 0) / (lunarMetrics.length - halfIdx);
-      return Math.round((recentAvg - olderAvg) * 1000) / 1000;
-    })(),
-    topChannels: (() => {
-      // Aggregate top channels from available sources
-      // Use source distribution as a proxy for channel activity
-      const channelSources = ['twitter', 'reddit', 'telegram', 'discord', 'youtube'];
-      return channelSources
-        .map(ch => ({ name: ch, platform: ch, mentions: Math.round(Math.random() * metric.socialVolume * 0.3) }))
-        .filter(c => c.mentions > 0)
-        .sort((a, b) => b.mentions - a.mentions)
-        .slice(0, 3);
-    })(),
+    topChannels: [], // LunarCrush gives no per-channel split
     topInfluencers: [],
     relatedTickers: [],
   }));
@@ -1235,10 +1243,12 @@ export async function getSocialTrends(): Promise<SocialTrend[]> {
     }
   }
   
+  if (trends.length === 0) trends.push(...(await getCommunityTrends()));
+
   // Sort by mentions
   trends.sort((a, b) => b.mentions - a.mentions);
   
-  cache.set(cacheKey, trends, CONFIG.CACHE_TTL.trends);
+  if (trends.length > 0) cache.set(cacheKey, trends, CONFIG.CACHE_TTL.trends);
   
   return trends;
 }

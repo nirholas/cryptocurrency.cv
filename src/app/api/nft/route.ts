@@ -18,16 +18,20 @@ import { intParam } from '@/lib/query-params';
 export const runtime = 'nodejs';
 export const revalidate = 300;
 
-const NFT_TERMS =
-  /\b(?:nfts?|non-?fungible|(?:digital )?collectibles?|ordinals|inscriptions|opensea|magic eden|blur (?:marketplace|nft|token|airdrop)|cryptopunks?|pudgy|bayc|mayc|bored apes?|yuga labs|azuki|doodles|milady|moonbirds)\b/i;
+const NFT_FEEDS = ['cointelegraph_nft', 'cryptonews_nft', 'nftculture', 'nftnow'];
 
 const NEWS_TIMEOUT_MS = 8000;
+/** Long enough to pick up the catalog when it is already cached. */
+const CATALOG_GRACE_MS = 500;
 
 /** null when the query fails or outlasts the limit; it keeps loading into the shared feed cache. */
-async function newsWithin(query: ReturnType<typeof getLatestNews>): Promise<NewsArticle[] | null> {
+async function newsWithin(
+  query: ReturnType<typeof getLatestNews>,
+  timeoutMs = NEWS_TIMEOUT_MS,
+): Promise<NewsArticle[] | null> {
   let timer: ReturnType<typeof setTimeout> | undefined;
   const timeout = new Promise<null>((resolve) => {
-    timer = setTimeout(() => resolve(null), NEWS_TIMEOUT_MS);
+    timer = setTimeout(() => resolve(null), timeoutMs);
   });
   try {
     return await Promise.race([query.then((news) => news.articles), timeout]);
@@ -39,27 +43,30 @@ async function newsWithin(query: ReturnType<typeof getLatestNews>): Promise<News
   }
 }
 
+async function getFeedArticles(): Promise<NewsArticle[]> {
+  const feeds = await Promise.all(NFT_FEEDS.map((feed) => newsWithin(getLatestNews(50, feed))));
+  return feeds.flatMap((articles) => articles ?? []);
+}
+
 /**
- * NFT stories, newest first. Most come from general outlets, so the category
- * query reads the whole feed catalog, which takes about 20 s on a cold start.
- * Until that is cached, the NFT feed and the main outlets answer (`partial`).
+ * The NFT feeds plus NFT stories from every other outlet, newest first. The
+ * whole catalog takes about 20 s to load on a cold start, so it is only waited
+ * for when the feeds alone fall short of `limit`.
  */
-async function getNftArticles(limit: number): Promise<{ articles: NewsArticle[]; partial: boolean }> {
-  // First, not alongside: loading the whole catalog starves these two of time.
-  const [headlines, nftNow] = await Promise.all([
-    newsWithin(getLatestNews(50, undefined, { homepageOnly: true })),
-    newsWithin(getLatestNews(50, 'nftnow')),
-  ]);
-  const category = await newsWithin(getLatestNews(50, undefined, { category: 'nft' }));
-  const byLink = new Map<string, NewsArticle>();
-  for (const article of [...(category ?? []), ...(nftNow ?? [])]) byLink.set(article.link, article);
-  for (const article of headlines ?? []) {
-    if (NFT_TERMS.test(`${article.title} ${article.description ?? ''}`)) byLink.set(article.link, article);
-  }
+async function addCatalogArticles(
+  feedArticles: NewsArticle[],
+  limit: number,
+): Promise<{ articles: NewsArticle[]; partial: boolean }> {
+  const enough = feedArticles.length >= limit;
+  const catalog = await newsWithin(
+    getLatestNews(50, undefined, { category: 'nft' }),
+    enough ? CATALOG_GRACE_MS : NEWS_TIMEOUT_MS,
+  );
+  const byLink = new Map([...feedArticles, ...(catalog ?? [])].map((article) => [article.link, article]));
   const articles = [...byLink.values()]
     .sort((a, b) => new Date(b.pubDate).getTime() - new Date(a.pubDate).getTime())
     .slice(0, limit);
-  return { articles, partial: category === null };
+  return { articles, partial: catalog === null && !enough };
 }
 
 /**
@@ -72,9 +79,12 @@ export async function GET(request: NextRequest): Promise<NextResponse> {
   const limit = intParam(request.nextUrl.searchParams, 'limit', { fallback: 10, min: 1, max: 50 });
 
   try {
+    // On their own first: the feeds give up after 3.5 s, and on a cold start
+    // parsing the market table and the catalog beside them uses that up.
+    const feedArticles = await getFeedArticles();
     const [{ articles, partial }, market, trending] = await Promise.all([
-      getNftArticles(limit),
-      getNFTMarketOverview(),
+      addCatalogArticles(feedArticles, limit),
+      getNFTMarketOverview({ includeSales: true }),
       getTrendingCollections('24h', 10),
     ]);
 

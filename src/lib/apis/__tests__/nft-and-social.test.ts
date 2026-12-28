@@ -43,14 +43,14 @@ function article(title: string, link = `https://example.com/${encodeURIComponent
   };
 }
 
-/** `category` answers the category query, `nftNow` the single feed, `headlines` the main outlets. */
+/** `category` answers the category query, `nftFeeds` each NFT feed, `headlines` the main outlets. */
 function mockNews({
   category = [],
   headlines = [],
-  nftNow = [],
-}: Partial<Record<'category' | 'headlines' | 'nftNow', ReturnType<typeof article>[]>>) {
+  nftFeeds = [],
+}: Partial<Record<'category' | 'headlines' | 'nftFeeds', ReturnType<typeof article>[]>>) {
   getLatestNews.mockImplementation(async (_limit: number, source?: string, options?: { category?: string }) => ({
-    articles: source ? nftNow : options?.category ? category : headlines,
+    articles: source ? nftFeeds : options?.category ? category : headlines,
     totalCount: 0,
     sources: [],
     fetchedAt: new Date().toISOString(),
@@ -193,15 +193,15 @@ describe('GET /api/nft', () => {
     await get('nft');
     await get('nft');
 
-    expect(requested).toEqual([LLAMA, PRICE_FLOOR]);
+    expect(requested.filter((host) => !/publicnode|cloudflare/.test(host))).toEqual([LLAMA, PRICE_FLOOR]);
   });
 
-  it('adds NFT stories from the main outlets, drops the rest and honours ?limit=', async () => {
+  it('merges the NFT feeds with the catalog, newest first, and honours ?limit=', async () => {
     hosts[LLAMA] = { body: LLAMA_COLLECTIONS };
     const shared = article('OpenSea launches token', 'https://example.com/opensea', 1);
     mockNews({
-      category: [shared, article('NFT lending grows', undefined, 30)],
-      headlines: [shared, article('BAYC maker sells studio', undefined, 10), article('Bitcoin drops 2%', undefined, 2)],
+      nftFeeds: [shared, article('NFT lending grows', undefined, 30)],
+      category: [shared, article('BAYC maker sells studio', undefined, 10)],
     });
 
     const all = await get('nft');
@@ -214,18 +214,31 @@ describe('GET /api/nft', () => {
     expect(limited.body).toMatchObject({ count: 1, articles: [{ title: 'OpenSea launches token' }] });
   });
 
+  it('does not wait for the slow catalog when the NFT feeds already fill the list', async () => {
+    hosts[LLAMA] = { body: LLAMA_COLLECTIONS };
+    mockNews({ nftFeeds: [article('NFT lending grows')] });
+    const feeds = getLatestNews.getMockImplementation() as typeof getLatestNews;
+    getLatestNews.mockImplementation((limit: number, source?: string, options?: { category?: string }) =>
+      options?.category ? new Promise(() => {}) : feeds(limit, source, options),
+    );
+    const { body, headers } = await get('nft', '?limit=1');
+    expect(body.count).toBe(1);
+    expect(body.partial).toBeUndefined();
+    expect(headers.get('Cache-Control')).toContain('s-maxage=300,');
+  });
+
   it('answers from the quick feeds while the full catalog is still loading', async () => {
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
     try {
       hosts[LLAMA] = { body: LLAMA_COLLECTIONS };
-      mockNews({ nftNow: [article('A digital art prize')] });
-      const quick = getLatestNews.getMockImplementation()!;
+      mockNews({ nftFeeds: [article('A digital art prize')] });
+      const quick = getLatestNews.getMockImplementation() as typeof getLatestNews;
       getLatestNews.mockImplementation((limit: number, source?: string, options?: { category?: string }) =>
         options?.category ? new Promise(() => {}) : quick(limit, source, options),
       );
 
       const pending = get('nft');
-      await vi.waitFor(() => expect(getLatestNews).toHaveBeenCalledTimes(3));
+      await vi.waitFor(() => expect(getLatestNews).toHaveBeenCalledTimes(5)); // four feeds, then the catalog
       await vi.advanceTimersByTimeAsync(8000);
       const { body, headers } = await pending;
 

@@ -14,8 +14,8 @@
  * Social intelligence for cryptocurrency markets.
  * Provides real social sentiment data from Twitter, Reddit, YouTube, etc.
  *
- * Without a key, or when LunarCrush refuses the request, market and coin
- * sentiment come from the community aggregator at the end of this file.
+ * Without a key, or when LunarCrush refuses the request, everything here comes
+ * from the community aggregator at the end of this file.
  *
  * @see https://lunarcrush.com/developers/api/endpoints
  * @module lib/apis/lunarcrush
@@ -83,10 +83,12 @@ export interface TrendingTopic {
   trendScore: number;
 }
 
+export type SocialPlatform = 'twitter' | 'reddit' | 'youtube' | 'news' | 'stocktwits';
+
 export interface SocialFeed {
   posts: Array<{
     id: string;
-    platform: 'twitter' | 'reddit' | 'youtube' | 'news';
+    platform: SocialPlatform;
     author: string;
     authorFollowers: number;
     content: string;
@@ -144,9 +146,13 @@ async function lunarCrushFetch<T>(endpoint: string, params: Record<string, strin
 }
 
 /**
- * Get social metrics for a cryptocurrency
+ * Get social metrics for a cryptocurrency, or null when no source mentions it
  */
-export async function getSocialMetrics(symbol: string): Promise<SocialMetrics | null> {
+export async function getSocialMetrics(symbol: string): Promise<CoinSentiment | null> {
+  return (await getLunarCrushMetrics(symbol)) ?? (await getCommunityCoins()).find((c) => c.symbol === symbol.toUpperCase()) ?? null;
+}
+
+async function getLunarCrushMetrics(symbol: string): Promise<SocialMetrics | null> {
   const data = await lunarCrushFetch<{
     symbol: string;
     name: string;
@@ -213,17 +219,23 @@ export async function getSocialMetrics(symbol: string): Promise<SocialMetrics | 
 /**
  * Get social metrics for multiple coins
  */
-export async function getBulkSocialMetrics(symbols: string[]): Promise<SocialMetrics[]> {
+export async function getBulkSocialMetrics(symbols: string[]): Promise<CoinSentiment[]> {
   const results = await Promise.all(
     symbols.slice(0, 20).map(symbol => getSocialMetrics(symbol))
   );
-  return results.filter((r): r is SocialMetrics => r !== null);
+  return results.filter((r) => r !== null);
 }
 
 /**
  * Get top coins by social volume
  */
-export async function getTopSocialCoins(limit: number = 50): Promise<SocialMetrics[]> {
+export async function getTopSocialCoins(limit: number = 50): Promise<CoinSentiment[]> {
+  const coins = await getLunarCrushCoins(limit);
+  if (coins.length > 0) return coins;
+  return [...(await getCommunityCoins())].sort((a, b) => b.mentions - a.mentions).slice(0, limit);
+}
+
+async function getLunarCrushCoins(limit: number): Promise<SocialMetrics[]> {
   const data = await lunarCrushFetch<Array<{
     symbol: string;
     name: string;
@@ -265,9 +277,15 @@ export async function getTopSocialCoins(limit: number = 50): Promise<SocialMetri
 }
 
 /**
- * Get top crypto influencers
+ * Get top crypto influencers. Without LunarCrush: the most followed people
+ * among the StockTwits posts just read, not a ranking of the whole network.
  */
 export async function getTopInfluencers(limit: number = 50): Promise<InfluencerData[]> {
+  const influencers = await getLunarCrushInfluencers(limit);
+  return influencers.length > 0 ? influencers : summarizeAuthors((await getCommunitySnapshot()).items).slice(0, limit);
+}
+
+async function getLunarCrushInfluencers(limit: number): Promise<InfluencerData[]> {
   const data = await lunarCrushFetch<Array<{
     id: string;
     display_name: string;
@@ -304,7 +322,12 @@ export async function getTopInfluencers(limit: number = 50): Promise<InfluencerD
 /**
  * Get trending topics in crypto
  */
-export async function getTrendingTopics(): Promise<TrendingTopic[]> {
+export async function getTrendingTopics(): Promise<SentimentTopic[]> {
+  const topics = await getLunarCrushTopics();
+  return topics.length > 0 ? topics : (await getCommunitySnapshot()).sentiment.trendingTopics;
+}
+
+async function getLunarCrushTopics(): Promise<TrendingTopic[]> {
   const data = await lunarCrushFetch<Array<{
     topic: string;
     mentions: number;
@@ -346,10 +369,14 @@ export async function getSocialFeed(symbol: string, limit: number = 50): Promise
   }>(`/coins/${symbol.toLowerCase()}/feeds`, { limit: limit.toString() });
 
   if (!data) {
-    return { posts: [], totalPosts: 0 };
+    const about = (await getCommunitySnapshot()).items.filter((item) => item.coins.includes(symbol.toUpperCase()));
+    return {
+      posts: about.map(toFeedPost).sort((a, b) => b.timestamp.localeCompare(a.timestamp)).slice(0, limit),
+      totalPosts: about.length,
+    };
   }
 
-  const platformMap: Record<string, 'twitter' | 'reddit' | 'youtube' | 'news'> = {
+  const platformMap: Record<string, SocialPlatform> = {
     twitter: 'twitter',
     tweet: 'twitter',
     reddit: 'reddit',
@@ -381,7 +408,7 @@ export async function getSocialFeed(symbol: string, limit: number = 50): Promise
  */
 export async function getMarketSentiment(): Promise<MarketSentiment> {
   const [topCoins, trending] = LUNARCRUSH_API_KEY
-    ? await Promise.all([getTopSocialCoins(100), getTrendingTopics()])
+    ? await Promise.all([getLunarCrushCoins(100), getLunarCrushTopics()])
     : [[], []];
 
   const totalVolume = topCoins.reduce((sum, c) => sum + c.socialVolume, 0);
@@ -426,7 +453,7 @@ export type SentimentLabel = 'bullish' | 'neutral' | 'bearish';
 
 /** The per-coin fields both data sources can fill. */
 export type CoinSentiment = Pick<SocialMetrics, 'symbol' | 'name' | 'mentions' | 'sentimentScore' | 'sentimentLabel'> &
-  Partial<SocialMetrics>;
+  Partial<SocialMetrics> & { stocktwitsPosts?: number };
 
 export type SentimentTopic = Pick<TrendingTopic, 'topic' | 'mentions' | 'sentiment' | 'relatedCoins'> &
   Partial<TrendingTopic>;
@@ -546,6 +573,7 @@ interface SocialItem {
   /** -1 (bearish) to 1 (bullish) */
   polarity: number;
   coins: string[];
+  post: { id: string; author: string; followers: number; engagement: number; reshares: number; timestamp: string; url: string };
   /** False for posts that say how a coin is discussed but not how often (see fetchStockTwits) */
   countsAsVolume: boolean;
 }
@@ -589,6 +617,10 @@ function round(value: number, digits = 2): number {
   return Number(value.toFixed(digits));
 }
 
+function toIso(ms: number): string {
+  return new Date(Number.isFinite(ms) ? ms : 0).toISOString();
+}
+
 function labelFor(score: number): SentimentLabel {
   if (score >= 3.5) return 'bullish';
   if (score <= 2.5) return 'bearish';
@@ -607,11 +639,23 @@ async function communityFetch<T>(service: string, url: string, timeoutMs = 3000)
   return (await response.json()) as T;
 }
 
+interface RedditPost {
+  id?: string;
+  title?: string;
+  selftext?: string;
+  stickied?: boolean;
+  author?: string;
+  ups?: number;
+  num_comments?: number;
+  created_utc?: number;
+  permalink?: string;
+}
+
 async function fetchReddit(): Promise<SocialItem[]> {
   const listings = await Promise.allSettled(
     SUBREDDITS.map((sub) =>
       communityFetch<{
-        data?: { children?: Array<{ data?: { title?: string; selftext?: string; stickied?: boolean } }> };
+        data?: { children?: Array<{ data?: RedditPost }> };
       }>('reddit-public', `https://www.reddit.com/r/${sub}/hot.json?limit=25`),
     ),
   );
@@ -622,10 +666,32 @@ async function fetchReddit(): Promise<SocialItem[]> {
           if (!post?.title || post.stickied) return [];
           const text = `${post.title} ${(post.selftext ?? '').slice(0, 280)}`;
           return [
-            { origin: 'reddit' as const, text, polarity: scoreText(text), coins: extractCoins(text), countsAsVolume: true },
+            {
+              origin: 'reddit' as const,
+              text,
+              polarity: scoreText(text),
+              coins: extractCoins(text),
+              countsAsVolume: true,
+              post: {
+                id: `reddit:${post.id ?? post.permalink ?? post.title}`,
+                author: post.author ?? '',
+                followers: 0,
+                engagement: (post.ups ?? 0) + (post.num_comments ?? 0),
+                reshares: 0,
+                timestamp: toIso((post.created_utc ?? 0) * 1000),
+                url: post.permalink ? `https://www.reddit.com${post.permalink}` : '',
+              },
+            },
           ];
         }),
   );
+}
+
+const ENTITIES: Record<string, string> = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", '#39': "'" };
+
+/** StockTwits escapes post text for HTML; this is a JSON API. */
+function decodeEntities(text: string): string {
+  return text.replace(/&(amp|lt|gt|quot|apos|#39);/g, (_, name: string) => ENTITIES[name]);
 }
 
 interface StockTwitsMessage {
@@ -634,6 +700,9 @@ interface StockTwitsMessage {
   created_at?: string;
   entities?: { sentiment?: { basic?: string } | null };
   symbols?: Array<{ symbol?: string }>;
+  user?: { username?: string; followers?: number };
+  likes?: { total?: number };
+  reshares?: { reshared_count?: number };
 }
 
 /**
@@ -661,7 +730,7 @@ async function fetchStockTwits(): Promise<SocialItem[]> {
   return [...unique.values()]
     .filter((message) => message.body)
     .map((message) => {
-      const text = message.body ?? '';
+      const text = decodeEntities(message.body ?? '');
       const tag = message.entities?.sentiment?.basic;
       const tagged = (message.symbols ?? []).flatMap(({ symbol }) =>
         symbol?.endsWith('.X') ? [symbol.slice(0, -2)] : [],
@@ -673,6 +742,15 @@ async function fetchStockTwits(): Promise<SocialItem[]> {
         polarity: tag === 'Bullish' ? 1 : tag === 'Bearish' ? -1 : scoreText(text),
         coins: tagged.filter((symbol) => TRACKED_COINS.some((coin) => coin.symbol === symbol)),
         countsAsVolume: timeOf(message) >= sharedSince,
+        post: {
+          id: `stocktwits:${message.id}`,
+          author: message.user?.username ?? '',
+          followers: message.user?.followers ?? 0,
+          engagement: message.likes?.total ?? 0,
+          reshares: message.reshares?.reshared_count ?? 0,
+          timestamp: toIso(timeOf(message)),
+          url: message.user?.username ? `https://stocktwits.com/${message.user.username}/message/${message.id}` : '',
+        },
       };
     });
 }
@@ -688,7 +766,22 @@ async function fetchHeadlines(): Promise<SocialItem[]> {
     const news = await Promise.race([getLatestNews(50, undefined, { homepageOnly: true, perPage: 60 }), timeout]);
     return news.articles.map((article) => {
       const text = `${article.title} ${(article.description ?? '').slice(0, 280)}`;
-      return { origin: 'news', text, polarity: scoreText(text), coins: extractCoins(text), countsAsVolume: true };
+      return {
+        origin: 'news',
+        text,
+        polarity: scoreText(text),
+        coins: extractCoins(text),
+        countsAsVolume: true,
+        post: {
+          id: `news:${article.link}`,
+          author: article.source,
+          followers: 0,
+          engagement: 0,
+          reshares: 0,
+          timestamp: toIso(Date.parse(article.pubDate)),
+          url: article.link,
+        },
+      };
     });
   } finally {
     clearTimeout(timer);
@@ -732,6 +825,7 @@ function summarizeCoins(items: SocialItem[]): CoinSentiment[] {
         newsPositive: news.filter((item) => item.polarity > 0).length,
         newsNegative: news.filter((item) => item.polarity < 0).length,
         redditPosts: about.filter((item) => item.origin === 'reddit').length,
+        stocktwitsPosts: about.filter((item) => item.origin === 'stocktwits').length,
       },
     ];
   }).sort((a, b) => b.sentimentScore - a.sentimentScore || b.mentions - a.mentions);
@@ -827,6 +921,57 @@ async function buildCommunitySnapshot(): Promise<CommunitySnapshot> {
   };
 }
 
+function toFeedPost({ origin, text, polarity, post }: SocialItem): SocialFeed['posts'][number] {
+  return {
+    id: post.id,
+    platform: origin,
+    author: post.author,
+    authorFollowers: post.followers,
+    content: text.trim(),
+    sentiment: round(3 + 2 * polarity),
+    engagement: post.engagement + post.reshares,
+    timestamp: post.timestamp,
+    url: post.url,
+  };
+}
+
+/** StockTwits authors in the sample, most followed first. */
+function summarizeAuthors(items: SocialItem[]): InfluencerData[] {
+  const byAuthor = new Map<string, SocialItem[]>();
+  for (const item of items) {
+    if (item.origin !== 'stocktwits' || !item.post.author) continue;
+    byAuthor.set(item.post.author, [...(byAuthor.get(item.post.author) ?? []), item]);
+  }
+  return [...byAuthor]
+    .map(([author, posts]) => {
+      const followers = Math.max(...posts.map((item) => item.post.followers));
+      const average = (pick: (item: SocialItem) => number) => round(posts.reduce((sum, i) => sum + pick(i), 0) / posts.length);
+      const avgLikes = average((item) => item.post.engagement);
+      const avgRetweets = average((item) => item.post.reshares);
+      const opinions = posts.filter((item) => item.polarity !== 0);
+      return {
+        id: `stocktwits:${author}`,
+        displayName: author,
+        followers,
+        engagementRate: followers > 0 ? round(((avgLikes + avgRetweets) / followers) * 100) : 0,
+        influencerRank: 0,
+        postCount: posts.length,
+        avgLikes,
+        avgRetweets,
+        topMentions: [...new Set(posts.flatMap((item) => item.coins))].slice(0, 5),
+        categories: ['stocktwits'],
+        bullishPercent:
+          opinions.length > 0 ? round((opinions.filter((item) => item.polarity > 0).length / opinions.length) * 100, 1) : 50,
+      };
+    })
+    .sort((a, b) => b.followers - a.followers)
+    .map((author, index) => ({ ...author, influencerRank: index + 1 }));
+}
+
+async function getCommunityCoins(): Promise<CoinSentiment[]> {
+  return (await getCommunitySnapshot()).coins;
+}
+
 /** Cached for five minutes. If every input fails, the last snapshot is served for up to an hour. */
 function getCommunitySnapshot(): Promise<CommunitySnapshot> {
   return withCache(cache, 'social:community-snapshot', AGGREGATE_TTL_SECONDS, buildCommunitySnapshot);
@@ -850,7 +995,7 @@ export async function getCoinSentiment(query: string): Promise<CoinSentimentRepo
   const tracked = findTrackedCoin(query);
   const symbol = tracked?.symbol ?? query.trim().replace(/^\$/, '').toUpperCase();
 
-  const metrics = LUNARCRUSH_API_KEY ? await getSocialMetrics(symbol) : null;
+  const metrics = LUNARCRUSH_API_KEY ? await getLunarCrushMetrics(symbol) : null;
   if (!metrics && !tracked) return null;
   const market = await getMarketSentiment();
 

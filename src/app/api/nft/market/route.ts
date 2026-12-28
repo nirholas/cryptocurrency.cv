@@ -11,8 +11,10 @@
 import { type NextRequest, NextResponse } from 'next/server';
 import { getNFTMarketOverview } from '@/lib/apis/nft-markets';
 
-export const runtime = 'edge';
-export const revalidate = 300;
+// Node.js runtime: edge routes run in separate sandboxes, each with its own copy
+// of the NFT caches. Dynamic, so nothing is fetched while the site builds.
+export const runtime = 'nodejs';
+export const dynamic = 'force-dynamic';
 
 /**
  * GET /api/nft/market
@@ -20,7 +22,7 @@ export const revalidate = 300;
  */
 export async function GET(_request: NextRequest): Promise<NextResponse> {
   try {
-    const data = await getNFTMarketOverview();
+    const data = await getNFTMarketOverview({ includeSales: true });
     return NextResponse.json(data, {
       headers: {
         'Cache-Control': 'public, s-maxage=300, stale-while-revalidate=600',

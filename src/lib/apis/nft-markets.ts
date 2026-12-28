@@ -15,13 +15,15 @@
  *
  * OpenSea and Reservoir are used when a key is configured. The market overview
  * and the trending list otherwise come from public tables that need no key:
- * DefiLlama, then NFTPriceFloor, then CoinGecko.
+ * DefiLlama, then NFTPriceFloor, then CoinGecko. Sales and transfers are read
+ * from Ethereum (see nft-sales).
  *
  * @see https://docs.opensea.io/
  * @module lib/apis/nft-markets
  */
 
 import { cache, withCache } from '@/lib/cache';
+import { getOnchainActivity, getOnchainSales, type OnchainSale } from '@/lib/apis/nft-sales';
 import { resilientFetchResponse } from '@/lib/resilient-fetch';
 
 const OPENSEA_URL = 'https://api.opensea.io/api/v2';
@@ -102,6 +104,7 @@ export interface NFTMarketOverview {
   topCollections: TrendingCollection[];
   recentSales: NFTSale[];
   volumeByChain: Record<string, number>;
+  /** USD, over the last 100 sales read (`recentSales` lists the newest 20) */
   volumeByMarketplace: Record<string, number>;
   timestamp: string;
   /** Unit of every price and volume above */
@@ -222,7 +225,8 @@ async function reservoirFetch<T>(endpoint: string, params?: Record<string, strin
 }
 
 /**
- * Get collection details from OpenSea
+ * Get collection details from OpenSea, or from the public tables without a key.
+ * Accepts a slug or, where known, a contract address.
  */
 export async function getCollection(slug: string): Promise<NFTCollection | null> {
   const data = await openseaFetch<{
@@ -241,7 +245,16 @@ export async function getCollection(slug: string): Promise<NFTCollection | null>
     };
   }>(`/collections/${slug}`);
 
-  if (!data?.collection) return null;
+  if (!data?.collection) {
+    const row = findRow(await tryBoard(), slug);
+    if (!row) return null;
+    const profile = await getCollectionProfile(row.slug);
+    return {
+      ...rowCollection(row),
+      ...profile,
+      contractAddress: profile?.contractAddress || row.contractAddress,
+    };
+  }
 
   const stats = await getCollectionStats(slug);
 
@@ -264,10 +277,16 @@ export async function getCollection(slug: string): Promise<NFTCollection | null>
 }
 
 /**
- * Get collection stats from Reservoir (more reliable)
+ * Get collection stats from Reservoir, else from the public tables
  */
 export async function getCollectionStats(slugOrAddress: string): Promise<CollectionStats | null> {
-  // Try Reservoir first
+  const fromReservoir = await getReservoirStats(slugOrAddress);
+  if (fromReservoir) return fromReservoir;
+  const row = findRow(await tryBoard(), slugOrAddress);
+  return row ? rowStats(row) : null;
+}
+
+async function getReservoirStats(slugOrAddress: string): Promise<CollectionStats | null> {
   const data = await reservoirFetch<{
     collections: Array<{
       id: string;
@@ -366,6 +385,8 @@ export type NFTDataSource = 'reservoir' | 'defillama' | 'nftpricefloor' | 'coing
 
 interface BoardRow {
   slug: string;
+  /** The provider's marketplace slug, when it differs from `slug` */
+  marketSlug?: string;
   name: string;
   imageUrl: string;
   contractAddress: string;
@@ -389,6 +410,8 @@ interface BoardRow {
 interface CollectionBoard {
   source: Exclude<NFTDataSource, 'reservoir'>;
   rows: BoardRow[];
+  /** ETH price implied by the rows, or null */
+  ethUsd: number | null;
 }
 
 const BOARD_TTL_SECONDS = 300;
@@ -408,10 +431,15 @@ function median(values: number[]): number {
   return sorted[Math.floor(sorted.length / 2)];
 }
 
-async function boardFetch<T>(service: string, url: string, headers: Record<string, string> = {}): Promise<T> {
+async function boardFetch<T>(
+  service: string,
+  url: string,
+  headers: Record<string, string> = {},
+  timeoutMs = 4000,
+): Promise<T> {
   const response = await resilientFetchResponse(url, {
     service,
-    timeoutMs: 4000,
+    timeoutMs,
     retries: 0,
     headers: { Accept: 'application/json', 'User-Agent': USER_AGENT, ...headers },
     next: { revalidate: BOARD_TTL_SECONDS },
@@ -523,6 +551,7 @@ async function fetchPriceFloorRows(): Promise<BoardRow[]> {
       const id = p.providerCollectionId ?? '';
       return {
         slug: p.slug ?? '',
+        marketSlug: id,
         name: p.name ?? '',
         imageUrl: '',
         contractAddress: CONTRACT_ADDRESS.test(id) ? id : '',
@@ -625,7 +654,12 @@ async function getCollectionBoard(): Promise<CollectionBoard> {
       }
       try {
         const rows = await load();
-        if (rows.some((row) => row.volume24hEth > 0)) return { source, rows };
+        if (rows.some((row) => row.volume24hEth > 0)) {
+          const prices = rows.flatMap((row) =>
+            row.volume24hUsd && row.volume24hEth > 0 ? [row.volume24hUsd / row.volume24hEth] : [],
+          );
+          return { source, rows, ethUsd: median(prices) || null };
+        }
         failures.push(`${source}: no volume data`);
       } catch (error) {
         failures.push(`${source}: ${error instanceof Error ? error.message : String(error)}`);
@@ -634,6 +668,38 @@ async function getCollectionBoard(): Promise<CollectionBoard> {
     }
     throw new Error(`No NFT market provider available (${failures.join('; ')})`);
   });
+}
+
+function rowStats(row: BoardRow): CollectionStats {
+  return {
+    ...getEmptyStats(),
+    floorPrice: row.floorEth,
+    floorPriceChange24h: row.floorChange24h,
+    floorPriceChange7d: row.floorChange7d,
+    volume24h: row.volume24hEth,
+    volumeChange24h: row.volumeChange24h,
+    volume7d: row.volume7dEth ?? 0,
+    sales24h: row.sales24h,
+    averagePrice24h: row.sales24h > 0 ? row.volume24hEth / row.sales24h : 0,
+    numOwners: row.owners,
+    totalSupply: row.supply,
+    listedCount: row.listed,
+    marketCap: row.floorEth * row.supply,
+  };
+}
+
+function rowCollection(row: BoardRow): NFTCollection {
+  return {
+    slug: row.slug,
+    name: row.name,
+    description: '',
+    imageUrl: row.imageUrl,
+    contractAddress: row.contractAddress,
+    chain: row.chain,
+    createdDate: '',
+    stats: rowStats(row),
+    verified: false,
+  };
 }
 
 /** Highest volume first; equal volumes are ordered by floor change. */
@@ -646,43 +712,78 @@ function rankBoard(rows: BoardRow[], period: '24h' | '7d'): TrendingCollection[]
     .sort((a, b) => volumeOf(b) - volumeOf(a) || floorChangeOf(b) - floorChangeOf(a))
     .map((row, index) => {
       const volumeChange = period === '7d' ? row.volumeChange7d : row.volumeChange24h;
-      const salesCount = period === '7d' ? row.sales7d : row.sales24h;
       return {
         rank: index + 1,
-        collection: {
-          slug: row.slug,
-          name: row.name,
-          description: '',
-          imageUrl: row.imageUrl,
-          contractAddress: row.contractAddress,
-          chain: row.chain,
-          createdDate: '',
-          stats: {
-            ...getEmptyStats(),
-            floorPrice: row.floorEth,
-            floorPriceChange24h: row.floorChange24h,
-            floorPriceChange7d: row.floorChange7d,
-            volume24h: row.volume24hEth,
-            volumeChange24h: row.volumeChange24h,
-            volume7d: row.volume7dEth ?? 0,
-            sales24h: row.sales24h,
-            averagePrice24h: row.sales24h > 0 ? row.volume24hEth / row.sales24h : 0,
-            numOwners: row.owners,
-            totalSupply: row.supply,
-            listedCount: row.listed,
-            marketCap: row.floorEth * row.supply,
-          },
-          verified: false,
-        },
+        collection: rowCollection(row),
         volume24h: volumeOf(row),
         volumeChange,
-        salesCount,
+        salesCount: period === '7d' ? row.sales7d : row.sales24h,
         // Log scale and a capped change keep one-sale collections with a
         // four-digit percentage from outranking the active ones.
         trendScore:
           Math.log10(1 + volumeOf(row)) * 25 + Math.max(-50, Math.min(50, volumeChange)) * 0.5,
       };
     });
+}
+
+/** Lower case, letters and digits only: "BoredApeYachtClub" and "Bored Ape Yacht Club" match. */
+function normalizeName(name: string): string {
+  return name.toLowerCase().replace(/[^\p{L}\p{N}]/gu, '');
+}
+
+/** The board, or null when every provider is down. */
+async function tryBoard(): Promise<CollectionBoard | null> {
+  try {
+    return await getCollectionBoard();
+  } catch (error) {
+    console.error('NFT collection board unavailable:', error);
+    return null;
+  }
+}
+
+function findRow(board: CollectionBoard | null, slugOrAddress: string): BoardRow | undefined {
+  const key = slugOrAddress.toLowerCase();
+  const matches = (value?: string) => value?.toLowerCase() === key;
+  return (
+    board?.rows.find((row) => matches(row.slug)) ??
+    board?.rows.find((row) => matches(row.marketSlug) || matches(row.contractAddress))
+  );
+}
+
+interface CollectionProfile {
+  contractAddress: string;
+  externalUrl?: string;
+  twitterUsername?: string;
+  createdDate: string;
+}
+
+/**
+ * Contract, links and release date from NFTPriceFloor. Its description is left
+ * out on purpose: it is third-party HTML, and at least one carries a script.
+ */
+async function getCollectionProfile(slug: string): Promise<CollectionProfile | null> {
+  if (!/^[a-z0-9][a-z0-9-]{0,99}$/i.test(slug)) return null;
+  try {
+    return await withCache(cache, `nft:profile:${slug}`, 3600, async () => {
+      const { details } = await boardFetch<{
+        details?: { contract?: string; releaseDate?: string; socialMedia?: Array<{ name?: string; url?: string }> };
+      }>('nftpricefloor', `https://api-bff.nftpricefloor.com/projects/${slug}`, {}, 8000);
+      const link = (name: string) => {
+        const url = details?.socialMedia?.find((entry) => entry?.name === name)?.url ?? '';
+        return /^https:\/\/[^\s"'<>]+$/.test(url) ? url : undefined;
+      };
+      const contract = details?.contract ?? '';
+      const released = details?.releaseDate ?? '';
+      return {
+        contractAddress: CONTRACT_ADDRESS.test(contract) ? contract : '',
+        externalUrl: link('website'),
+        twitterUsername: link('twitter')?.match(/^https:\/\/(?:www\.)?(?:twitter|x)\.com\/(\w{1,15})\/?$/)?.[1],
+        createdDate: /^\d{4}-\d{2}-\d{2}/.test(released) ? released : '',
+      };
+    });
+  } catch {
+    return null;
+  }
 }
 
 /** Trending collections from Reservoir; empty without a key or when it fails. */
@@ -767,10 +868,43 @@ export async function getTrendingCollections(
   }
 }
 
+/** Give on-chain sales a USD price and, when the name matches the table, a slug. */
+function toSales(sales: OnchainSale[], board: CollectionBoard | null): NFTSale[] {
+  const byName = new Map((board?.rows ?? []).filter((r) => r.chain === 'ethereum').map((r) => [normalizeName(r.name), r]));
+  return sales.map(({ contract, tokenId, collectionName, price, currency, ...rest }) => {
+    const row = collectionName ? byName.get(normalizeName(collectionName)) : undefined;
+    const isEth = currency === 'ETH' || currency === 'WETH';
+    return {
+      id: `${rest.txHash}:${contract}:${tokenId}`,
+      tokenId,
+      collectionSlug: row?.slug ?? contract,
+      collectionName: row?.name ?? collectionName,
+      price,
+      currency,
+      priceUsd: isEth ? price * (board?.ethUsd ?? 0) : price,
+      ...rest,
+    };
+  });
+}
+
 /**
- * Get recent sales across all collections
+ * Get recent sales across all collections. Without a Reservoir key these are
+ * Ethereum sales settled on Seaport (OpenSea and others), read from the chain.
  */
 export async function getRecentSales(limit: number = 50): Promise<NFTSale[]> {
+  const fromReservoir = await getReservoirSales(limit);
+  if (fromReservoir.length > 0) return fromReservoir;
+
+  try {
+    const [sales, board] = await Promise.all([getOnchainSales(limit), tryBoard()]);
+    return toSales(sales, board);
+  } catch (error) {
+    console.error('On-chain NFT sales unavailable:', error);
+    return [];
+  }
+}
+
+async function getReservoirSales(limit: number): Promise<NFTSale[]> {
   const data = await reservoirFetch<{
     sales: Array<{
       id: string;
@@ -806,6 +940,31 @@ export async function getRecentSales(limit: number = 50): Promise<NFTSale[]> {
     timestamp: new Date(sale.timestamp * 1000).toISOString(),
     txHash: sale.txHash,
   }));
+}
+
+/**
+ * A day of sales and transfers from Ethereum. Bids and listings are signed
+ * off-chain and only marketplaces hold them, so those two stay empty, as does
+ * everything for a collection on another chain.
+ */
+async function getPublicActivity(slugOrAddress: string, limit: number): Promise<CollectionActivity> {
+  const empty: CollectionActivity = { sales: [], bids: [], listings: [], transfers: [] };
+  let contract = CONTRACT_ADDRESS.test(slugOrAddress) ? slugOrAddress : '';
+  const board = await tryBoard();
+  if (!contract) {
+    const row = findRow(board, slugOrAddress);
+    if (row?.chain !== 'ethereum') return empty;
+    contract = row.contractAddress || (await getCollectionProfile(row.slug))?.contractAddress || '';
+  }
+  if (!contract) return empty;
+
+  try {
+    const { sales, transfers } = await getOnchainActivity(contract, limit);
+    return { ...empty, sales: toSales(sales, board), transfers };
+  } catch (error) {
+    console.error('On-chain NFT activity unavailable:', error);
+    return empty;
+  }
 }
 
 /**
@@ -848,6 +1007,8 @@ export async function getCollectionActivity(
       limit: String(Math.floor(limit / 2)),
     }),
   ]);
+
+  if (!salesData && !ordersData) return getPublicActivity(slugOrAddress, limit);
 
   const activities = salesData?.activities || [];
   const orders = ordersData?.orders || [];
@@ -903,12 +1064,14 @@ export async function getCollectionActivity(
 }
 
 /**
- * Get NFT market overview
+ * Get NFT market overview. `includeSales` adds the recent on-chain sales; leave
+ * it out in statically rendered pages, because those reads are never cached by
+ * Next and would make the page dynamic.
  */
-export async function getNFTMarketOverview(): Promise<NFTMarketOverview> {
+export async function getNFTMarketOverview({ includeSales = false } = {}): Promise<NFTMarketOverview> {
   const [reservoir, recentSales] = await Promise.all([
     getReservoirTrending('24h', 50),
-    getRecentSales(100),
+    includeSales ? getRecentSales(100) : [],
   ]);
 
   // Volume by marketplace
@@ -964,7 +1127,7 @@ export async function getNFTMarketOverview(): Promise<NFTMarketOverview> {
 }
 
 /**
- * Search collections
+ * Search collections by name or slug: exact name first, then by weekly volume
  */
 export async function searchCollections(query: string, limit: number = 20): Promise<NFTCollection[]> {
   const data = await reservoirFetch<{
@@ -985,7 +1148,21 @@ export async function searchCollections(query: string, limit: number = 20): Prom
     limit: String(limit),
   });
 
-  if (!data?.collections) return [];
+  if (!data?.collections) {
+    const wanted = normalizeName(query);
+    if (!wanted) return [];
+    const rows = (await tryBoard())?.rows ?? [];
+    return rows
+      .filter((row) => normalizeName(row.name).includes(wanted) || normalizeName(row.slug).includes(wanted))
+      .sort(
+        (a, b) =>
+          Number(normalizeName(b.name) === wanted) - Number(normalizeName(a.name) === wanted) ||
+          (b.volume7dEth ?? b.volume24hEth) - (a.volume7dEth ?? a.volume24hEth) ||
+          b.floorEth * b.supply - a.floorEth * a.supply,
+      )
+      .slice(0, limit)
+      .map(rowCollection);
+  }
 
   return data.collections.map(c => ({
     slug: c.slug,

@@ -12,8 +12,10 @@ import { type NextRequest, NextResponse } from 'next/server';
 import { getTopInfluencers } from '@/lib/apis/lunarcrush';
 import { intParam } from '@/lib/query-params';
 
-export const runtime = 'edge';
-export const revalidate = 3600;
+// Node.js runtime: edge routes run in separate sandboxes, each with its own copy
+// of the news and social caches. Dynamic, so nothing is fetched while the site builds.
+export const runtime = 'nodejs';
+export const dynamic = 'force-dynamic';
 
 /**
  * GET /api/social/influencers
@@ -30,14 +32,14 @@ export async function GET(request: NextRequest): Promise<NextResponse> {
 
     return NextResponse.json(data, {
       headers: {
-        'Cache-Control': 'public, s-maxage=3600, stale-while-revalidate=7200',
+        'Cache-Control': 'public, s-maxage=300, stale-while-revalidate=600',
         'Access-Control-Allow-Origin': '*',
       },
     });
   } catch {
     return NextResponse.json(
       { error: 'Failed to fetch influencers' },
-      { status: 500 }
+      { status: 503, headers: { 'Cache-Control': 'no-store', 'Retry-After': '60' } }
     );
   }
 }

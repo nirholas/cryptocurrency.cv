@@ -271,7 +271,7 @@ export default async function SentimentPage({ params }: Props) {
     .map((t) => {
       const raw = t as unknown as Record<string, unknown>;
       return {
-        topic: String(raw.topic ?? raw.coin ?? ''),
+        topic: String(raw.topic ?? raw.ticker ?? raw.coin ?? ''),
         mentions: Number(raw.mentions ?? raw.volume ?? 0),
       };
     })

@@ -12,8 +12,10 @@ import { type NextRequest, NextResponse } from 'next/server';
 import { getSocialFeed } from '@/lib/apis/lunarcrush';
 import { intParam } from '@/lib/query-params';
 
-export const runtime = 'edge';
-export const revalidate = 60;
+// Node.js runtime: edge routes run in separate sandboxes, each with its own copy
+// of the news and social caches. Dynamic, so nothing is fetched while the site builds.
+export const runtime = 'nodejs';
+export const dynamic = 'force-dynamic';
 
 /**
  * GET /api/social/coins/[symbol]/feed
@@ -46,7 +48,7 @@ export async function GET(
   } catch {
     return NextResponse.json(
       { error: 'Failed to fetch social feed' },
-      { status: 500 }
+      { status: 503, headers: { 'Cache-Control': 'no-store', 'Retry-After': '60' } }
     );
   }
 }

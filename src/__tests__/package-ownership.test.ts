@@ -70,8 +70,7 @@ describe('package ownership metadata', () => {
     expect(read('sdk/rust/Cargo.toml')).toContain(`repository = "${REPOSITORY}"`);
     expect(read('sdk/ruby/fcn-sdk.gemspec')).toContain(`spec.homepage      = '${REPOSITORY}'`);
     expect(read('infra/k8s/Chart.yaml')).toContain(`  - ${REPOSITORY}`);
-    expect(read('infra/k8s/values.yaml')).toContain(
-      'repository: ghcr.io/nirholas/free-crypto-news',
-    );
+    // No public image is published, so the chart must not name one that cannot be pulled.
+    expect(read('infra/k8s/values.yaml')).toContain('repository: registry.example.com/crypto-news');
   });
 });

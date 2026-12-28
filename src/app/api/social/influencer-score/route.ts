@@ -28,7 +28,19 @@ interface InfluencerScore {
 
 const INFLUENCER_PREFIX = 'influencer:score:';
 
+/** Scores live only in KV. Without it there are none, which is not a server error. */
+function notConfigured(): NextResponse | null {
+  if (process.env.KV_REST_API_URL && process.env.KV_REST_API_TOKEN) return null;
+  return NextResponse.json(
+    { error: 'Influencer scores are not available on this server', code: 'NOT_CONFIGURED' },
+    { status: 503 },
+  );
+}
+
 export async function GET(request: NextRequest) {
+  const unavailable = notConfigured();
+  if (unavailable) return unavailable;
+
   try {
     const { searchParams } = new URL(request.url);
     const handle = searchParams.get('handle');
@@ -81,6 +93,9 @@ export async function GET(request: NextRequest) {
 }
 
 export async function POST(request: NextRequest) {
+  const unavailable = notConfigured();
+  if (unavailable) return unavailable;
+
   try {
     const jsonBody = await readJsonBody(request);
     if (!jsonBody.ok) return jsonBody.response;

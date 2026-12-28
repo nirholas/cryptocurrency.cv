@@ -130,6 +130,21 @@ const RSS_SOURCES = {
     url: 'https://nftnow.com/feed/',
     category: 'nft',
   },
+  cointelegraph_nft: {
+    name: 'Cointelegraph NFT',
+    url: 'https://cointelegraph.com/rss/tag/nft',
+    category: 'nft',
+  },
+  cryptonews_nft: {
+    name: 'crypto.news NFT',
+    url: 'https://crypto.news/tag/nft/feed/',
+    category: 'nft',
+  },
+  nftculture: {
+    name: 'NFT Culture',
+    url: 'https://www.nftculture.com/feed/',
+    category: 'nft',
+  },
   nftevening: {
     name: 'NFT Evening',
     url: 'https://nftevening.com/feed/',
@@ -4596,7 +4611,7 @@ const CATEGORY_TERMS: Record<string, RegExp> = {
   solana: /\b(?:solana|sol|raydium|jito|pump\.fun|firedancer|solflare|marinade)\b/i,
   altl1:
     /\b(?:altcoins?|altseason|solana|sol|xrp|ripple(?! effects?)|cardano|ada|dogecoin|doge|avalanche|avax|polkadot|near protocol|cosmos hub|osmosis|aptos|sui|toncoin|tron|trx|litecoin|ltc|bnb|shiba inu|shib|memecoins?|monero|xmr|zcash|zec|bittensor|tao|xlm|hedera|hbar|algorand|celestia|injective|kaspa|layer[\s-]?1s?)\b/i,
-  nft: /\b(?:nfts?|non-?fungible|opensea|magic eden|cryptopunks?|bored apes?|pudgy penguins?|digital collectibles?|ordinals)\b/i,
+  nft: /\b(?:nfts?|non-?fungible|opensea|magic eden|cryptopunks?|bored apes?|bayc|mayc|yuga labs|pudgy penguins?|azuki|moonbirds|digital collectibles?|ordinals)\b/i,
   layer2:
     /\b(?:layer[\s-]?2s?|l2s?|rollups?|arbitrum|zksync|starknet|linea|scroll network|base network|coinbase'?s base|polygon|op mainnet|superchain|data availability)\b/i,
   stablecoin: /\b(?:stablecoins?|usdt|usdc|usde|pyusd|rlusd|dai|tether|depeg\w*|cbdcs?)\b/i,

@@ -11,8 +11,10 @@
 import { type NextRequest, NextResponse } from 'next/server';
 import { getCollection } from '@/lib/apis/nft-markets';
 
-export const runtime = 'edge';
-export const revalidate = 300;
+// Node.js runtime: edge routes run in separate sandboxes, each with its own copy
+// of the NFT caches. Dynamic, so nothing is fetched while the site builds.
+export const runtime = 'nodejs';
+export const dynamic = 'force-dynamic';
 
 /**
  * GET /api/nft/collections/[slug]
