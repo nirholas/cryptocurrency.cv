@@ -11,7 +11,7 @@
 /**
  * Story provenance: who broke it, and who followed.
  *
- * An aggregator with 200+ sources sees the same event arrive 40 times. Every
+ * An aggregator with 300+ sources sees the same event arrive 40 times. Every
  * other reader of that firehose gets 40 headlines. This turns them into one
  * story with a timeline: the outlet that published first, then everyone who
  * followed and how far behind they were.

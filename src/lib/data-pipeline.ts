@@ -376,7 +376,8 @@ async function fetchFearGreed(): Promise<Record<string, unknown>> {
 
   const [currentRes, histRes] = await Promise.all([
     fetch('https://api.alternative.me/fng/', { signal: controller.signal }),
-    fetch('https://api.alternative.me/fng/?limit=30', { signal: controller.signal }),
+    // 31 readings: a 30-day change needs both ends.
+    fetch('https://api.alternative.me/fng/?limit=31', { signal: controller.signal }),
   ]);
 
   clearTimeout(timer);

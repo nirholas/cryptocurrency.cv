@@ -50,12 +50,13 @@ interface FearGreedResponse {
   historical: FearGreedData[];
   trend: {
     direction: string;
-    change7d: number;
-    change30d: number;
-    averageValue7d: number;
-    averageValue30d: number;
+    change7d: number | null;
+    change30d: number | null;
+    averageValue7d: number | null;
+    averageValue30d: number | null;
   };
   breakdown: Record<string, { value: number; weight: number }>;
+  breakdownNote?: string;
   lastUpdated: string;
 }
 
@@ -187,8 +188,10 @@ function HistoricalChart({ data }: { data: FearGreedData[] }) {
 
 function BreakdownCard({
   breakdown,
+  note,
 }: {
   breakdown: Record<string, { value: number; weight: number }>;
+  note?: string;
 }) {
   const labels: Record<string, string> = {
     volatility: 'Volatility',
@@ -196,7 +199,7 @@ function BreakdownCard({
     socialMedia: 'Social Media',
     surveys: 'Surveys',
     dominance: 'BTC Dominance',
-    trends: 'Search Trends',
+    trends: 'Trends',
   };
 
   return (
@@ -253,7 +256,7 @@ async function FearGreedContent() {
     );
   }
 
-  const { current, historical, trend, breakdown } = fgData;
+  const { current, historical, trend, breakdown, breakdownNote } = fgData;
 
   return (
     <div className="space-y-8">
@@ -306,24 +309,24 @@ async function FearGreedContent() {
                 <div>
                   <div className="text-text-secondary">7-day avg</div>
                   <div className="text-lg font-semibold tabular-nums">
-                    {Math.round(trend.averageValue7d)}
+                    {trend.averageValue7d ?? '–'}
                   </div>
                 </div>
                 <div>
                   <div className="text-text-secondary">30-day avg</div>
                   <div className="text-lg font-semibold tabular-nums">
-                    {Math.round(trend.averageValue30d)}
+                    {trend.averageValue30d ?? '–'}
                   </div>
                 </div>
                 <div>
                   <div className="text-text-secondary">7d change</div>
                   <div
                     className={`font-semibold tabular-nums ${
-                      trend.change7d >= 0 ? 'text-green-500' : 'text-red-500'
+                      (trend.change7d ?? 0) >= 0 ? 'text-green-500' : 'text-red-500'
                     }`}
                   >
-                    {trend.change7d >= 0 ? '+' : ''}
-                    {trend.change7d}
+                    {(trend.change7d ?? 0) > 0 ? '+' : ''}
+                    {trend.change7d ?? '–'}
                   </div>
                 </div>
                 <div>
@@ -348,7 +351,7 @@ async function FearGreedContent() {
 
       {/* Breakdown + Education */}
       <div className="grid gap-8 md:grid-cols-2">
-        {breakdown && <BreakdownCard breakdown={breakdown} />}
+        {breakdown && <BreakdownCard breakdown={breakdown} note={breakdownNote} />}
 
         <Card>
           <CardHeader>

@@ -63,6 +63,20 @@ describe('GET /api/whales', () => {
     expect(body.min_usd).toBe(2_000_000);
   });
 
+  it('filters by coin, and says which coins it covers for any other', async () => {
+    mockWhaleAlerts.mockResolvedValueOnce(alertsResponse());
+
+    await GET(makeRequest('?coin=BTC'));
+
+    const forwarded = new URL((mockWhaleAlerts.mock.calls[0][0] as NextRequest).url);
+    expect(forwarded.searchParams.get('blockchain')).toBe('btc');
+
+    const unknown = await GET(makeRequest('?coin=DOGE'));
+    expect(unknown.status).toBe(400);
+    expect((await unknown.json()).error).toContain('coin=ETH');
+    expect(mockWhaleAlerts).toHaveBeenCalledTimes(1);
+  });
+
   it('defaults a missing or malformed limit and min_usd instead of forwarding NaN', async () => {
     mockWhaleAlerts.mockResolvedValueOnce(alertsResponse());
 

@@ -8,13 +8,14 @@
  * For licensing inquiries: nirholas@users.noreply.github.com
  */
 
-import { type NextRequest, NextResponse } from 'next/server';
+import { after, type NextRequest, NextResponse } from 'next/server';
 import { getLatestNews, type NewsArticle } from '@/lib/crypto-news';
-import { groqNotConfiguredResponse } from '@/app/api/_utils';
 import { aiComplete, getAIConfigOrNull, AIAuthError } from '@/lib/ai-provider';
-import { generateDigest, isDigestAIConfigured, DigestNoArticlesError } from '@/lib/digest-summary';
+import { generateDigest, DigestNoArticlesError } from '@/lib/digest-summary';
 
-export const runtime = 'edge';
+// Node.js, not edge: each edge route bundles its own copy of the caches and of
+// the provider cooldowns, so none of them would learn from the others.
+export const runtime = 'nodejs';
 export const revalidate = 300; // 5 minute cache
 
 // ---------------------------------------------------------------------------
@@ -209,10 +210,6 @@ function renderDigestHtml(digest: AiDigestResponse): string {
 }
 
 // ---------------------------------------------------------------------------
-// Original Groq-based full/brief/newsletter prompt
-// ---------------------------------------------------------------------------
-
-// ---------------------------------------------------------------------------
 // Route handler
 // ---------------------------------------------------------------------------
 
@@ -280,15 +277,15 @@ export async function GET(request: NextRequest) {
     }
   }
 
-  // --- Original Groq-based formats ---
-  if (!isDigestAIConfigured()) return groqNotConfiguredResponse();
-
   try {
-    const result = await generateDigest(period, format);
+    const result = await generateDigest(period, format, (work) => after(() => work));
 
     return NextResponse.json(result, {
       headers: {
-        'Cache-Control': 'public, s-maxage=300, stale-while-revalidate=600',
+        // A digest without an AI is replaced as soon as one answers.
+        'Cache-Control': result.meta.degradedReason
+          ? 'public, s-maxage=60, stale-while-revalidate=120'
+          : 'public, s-maxage=300, stale-while-revalidate=600',
         'Access-Control-Allow-Origin': '*',
       },
     });
@@ -297,27 +294,6 @@ export async function GET(request: NextRequest) {
       return NextResponse.json({ error: error.message }, { status: 404 });
     }
     console.error('Digest error:', error);
-
-    // Same as the AI-format branch above: an unusable or exhausted provider is
-    // an upstream availability problem, so it gets a 503, not a 500.
-    const errName = (error as Error).name;
-    if (
-      error instanceof AIAuthError ||
-      errName === 'AIAuthError' ||
-      errName === 'GroqAuthError' ||
-      errName === 'GroqRateLimitError' ||
-      errName === 'AIRateLimitError' ||
-      errName === 'AIProviderUnavailableError'
-    ) {
-      return NextResponse.json(
-        {
-          error: 'AI service temporarily unavailable',
-          details: 'No configured AI provider could serve this request.',
-        },
-        { status: 503, headers: { 'Retry-After': '120' } }
-      );
-    }
-
     return NextResponse.json(
       { error: 'Failed to generate digest', details: process.env.NODE_ENV === 'development' ? String(error) : 'Internal server error' },
       { status: 500 }

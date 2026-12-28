@@ -188,8 +188,8 @@ async function handleEventsRequest(
   baseUrl: string
 ): Promise<NextResponse> {
   // Parse filters
-  const jurisdiction = searchParams.get('jurisdiction') as Jurisdiction | null;
-  const agency = searchParams.get('agency') as RegulatoryAgency | null;
+  const jurisdiction = (searchParams.get('jurisdiction')?.trim().toLowerCase() || null) as Jurisdiction | null;
+  const agency = (searchParams.get('agency')?.trim().toLowerCase() || null) as RegulatoryAgency | null;
   const actionType = searchParams.get('actionType') as RegulatoryActionType | null;
   const impact = searchParams.get('impact') as ImpactLevel | null;
   const sector = searchParams.get('sector') as AffectedSector | null;
@@ -366,7 +366,7 @@ function generateEventStats(events: RegulatoryEvent[]) {
 async function handleJurisdictionsRequest(
   searchParams: URLSearchParams
 ): Promise<NextResponse> {
-  const requestedJurisdiction = searchParams.get('jurisdiction') as Jurisdiction | null;
+  const requestedJurisdiction = (searchParams.get('jurisdiction')?.trim().toLowerCase() || null) as Jurisdiction | null;
   
   if (requestedJurisdiction) {
     if (!JURISDICTION_INFO[requestedJurisdiction]) {
@@ -402,8 +402,8 @@ async function handleJurisdictionsRequest(
 async function handleAgenciesRequest(
   searchParams: URLSearchParams
 ): Promise<NextResponse> {
-  const requestedAgency = searchParams.get('agency') as RegulatoryAgency | null;
-  const jurisdiction = searchParams.get('jurisdiction') as Jurisdiction | null;
+  const requestedAgency = (searchParams.get('agency')?.trim().toLowerCase() || null) as RegulatoryAgency | null;
+  const jurisdiction = (searchParams.get('jurisdiction')?.trim().toLowerCase() || null) as Jurisdiction | null;
   
   if (requestedAgency) {
     const info = AGENCY_INFO[requestedAgency];
@@ -472,7 +472,7 @@ async function handleAgenciesRequest(
 async function handleDeadlinesRequest(
   searchParams: URLSearchParams
 ): Promise<NextResponse> {
-  const jurisdiction = searchParams.get('jurisdiction') as Jurisdiction | null;
+  const jurisdiction = (searchParams.get('jurisdiction')?.trim().toLowerCase() || null) as Jurisdiction | null;
   const days = intParam(searchParams, 'days', { fallback: 90, min: 1, max: 365 });
   
   // Known regulatory deadlines from official sources

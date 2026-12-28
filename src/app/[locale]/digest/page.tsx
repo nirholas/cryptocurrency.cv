@@ -14,7 +14,7 @@ import DigestSubscribeForm from "@/components/DigestSubscribeForm";
 import { Badge } from "@/components/ui/Badge";
 import { Card, CardContent } from "@/components/ui/Card";
 import { generateSEOMetadata } from "@/lib/seo";
-import { generateDigest, isDigestAIConfigured } from "@/lib/digest-summary";
+import { generateDigest } from "@/lib/digest-summary";
 import { swrCached } from "@/lib/page-cache";
 import {
   Newspaper,
@@ -59,6 +59,8 @@ interface LatestDigest {
   date: string;
   summary: string;
   highlights: DigestHighlight[];
+  /** False when no AI was available and the digest was compiled from the headlines. */
+  byAI: boolean;
 }
 
 const FEATURES = [
@@ -101,7 +103,6 @@ const FEATURES = [
 ] as const;
 
 async function getLatestDigest(): Promise<LatestDigest | null> {
-  if (!isDigestAIConfigured()) return null;
   try {
     // Generate in-process (same code path as /api/digest) and keep the result
     // for five minutes: one AI call per interval instead of one per visit.
@@ -119,6 +120,7 @@ async function getLatestDigest(): Promise<LatestDigest | null> {
       date: meta.generatedAt,
       summary: digest.tldr || "",
       highlights,
+      byAI: !meta.degradedReason,
     };
   } catch {
     return null;
@@ -129,23 +131,7 @@ export default async function DigestPage({ params }: Props) {
   const { locale } = await params;
   setRequestLocale(locale);
 
-  const latest = await getLatestDigest();
-
-  const fallbackDigest: LatestDigest = {
-    title: `Crypto Daily: ${new Date().toLocaleDateString("en-US", { month: "long", day: "numeric", year: "numeric" })}`,
-    date: new Date().toISOString(),
-    summary:
-      "Today's digest covers the latest developments in Bitcoin, Ethereum, and the broader crypto market. From price action to regulatory updates, here's everything you need to know.",
-    highlights: [
-      { text: "Bitcoin holds above key support as institutional inflows continue" },
-      { text: "Ethereum L2 ecosystem TVL reaches new all-time high" },
-      { text: "DeFi lending protocols see $2B in new deposits this week" },
-      { text: "SEC provides updated guidance on crypto asset classification" },
-      { text: "AI-crypto crossover tokens surge amid growing narrative" },
-    ],
-  };
-
-  const digest = latest ?? fallbackDigest;
+  const digest = await getLatestDigest();
 
   return (
     <>
@@ -178,51 +164,57 @@ export default async function DigestPage({ params }: Props) {
         <section className="border-b border-border">
           <div className="container-main py-8 lg:py-10">
             <h2 className="text-xl font-bold font-serif mb-6">Latest Digest</h2>
-            <Card className="overflow-hidden">
-              <CardContent className="p-6 md:p-8">
-                <div className="flex flex-col md:flex-row md:items-start md:justify-between gap-4 mb-6">
-                  <div>
-                    <h3 className="font-serif text-xl md:text-2xl font-bold text-text-primary mb-1">
-                      {digest.title}
-                    </h3>
-                    <time className="text-sm text-text-tertiary">
-                      {new Date(digest.date).toLocaleDateString("en-US", {
-                        weekday: "long",
-                        month: "long",
-                        day: "numeric",
-                        year: "numeric",
-                      })}
-                    </time>
+            {digest ? (
+              <Card className="overflow-hidden">
+                <CardContent className="p-6 md:p-8">
+                  <div className="flex flex-col md:flex-row md:items-start md:justify-between gap-4 mb-6">
+                    <div>
+                      <h3 className="font-serif text-xl md:text-2xl font-bold text-text-primary mb-1">
+                        {digest.title}
+                      </h3>
+                      <time className="text-sm text-text-tertiary">
+                        {new Date(digest.date).toLocaleDateString("en-US", {
+                          weekday: "long",
+                          month: "long",
+                          day: "numeric",
+                          year: "numeric",
+                        })}
+                      </time>
+                    </div>
+                    <Badge>
+                      <Sparkles className="h-3 w-3 mr-1" /> {digest.byAI ? "AI Summary" : "From the headlines"}
+                    </Badge>
                   </div>
-                  <Badge>
-                    <Sparkles className="h-3 w-3 mr-1" /> AI Summary
-                  </Badge>
-                </div>
 
-                <p className="text-text-secondary text-sm leading-relaxed mb-6">
-                  {digest.summary}
-                </p>
+                  <p className="text-text-secondary text-sm leading-relaxed mb-6">
+                    {digest.summary}
+                  </p>
 
-                {digest.highlights.length > 0 && (
-                  <div>
-                    <h4 className="text-sm font-semibold text-text-primary mb-3">
-                      Key Highlights
-                    </h4>
-                    <ul className="space-y-2">
-                      {digest.highlights.map((h, i) => (
-                        <li
-                          key={i}
-                          className="flex items-start gap-3 text-sm text-text-secondary"
-                        >
-                          <span className="mt-1 h-1.5 w-1.5 rounded-full bg-accent shrink-0" />
-                          {h.text}
-                        </li>
-                      ))}
-                    </ul>
-                  </div>
-                )}
-              </CardContent>
-            </Card>
+                  {digest.highlights.length > 0 && (
+                    <div>
+                      <h4 className="text-sm font-semibold text-text-primary mb-3">
+                        Key Highlights
+                      </h4>
+                      <ul className="space-y-2">
+                        {digest.highlights.map((h, i) => (
+                          <li
+                            key={i}
+                            className="flex items-start gap-3 text-sm text-text-secondary"
+                          >
+                            <span className="mt-1 h-1.5 w-1.5 rounded-full bg-accent shrink-0" />
+                            {h.text}
+                          </li>
+                        ))}
+                      </ul>
+                    </div>
+                  )}
+                </CardContent>
+              </Card>
+            ) : (
+              <p className="text-sm text-text-secondary">
+                The latest digest is not available right now. Please check back in a few minutes.
+              </p>
+            )}
           </div>
         </section>
 

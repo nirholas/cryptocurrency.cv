@@ -10,6 +10,7 @@
 
 import { NextRequest, NextResponse } from 'next/server';
 import { GET as getWhaleAlerts } from '@/app/api/whale-alerts/route';
+import { chainsFromParam } from '@/lib/whale-transfers';
 import { cache, generateCacheKey, withCache } from '@/lib/cache';
 
 export const revalidate = 60;
@@ -51,10 +52,11 @@ interface WhaleAlertsPayload {
   summary?: unknown;
 }
 
-async function loadAlerts(requestUrl: string, limit: number, minUsd: number): Promise<WhaleAlertsPayload> {
+async function loadAlerts(requestUrl: string, limit: number, minUsd: number, coin: string): Promise<WhaleAlertsPayload> {
   const alertsUrl = new URL('/api/whale-alerts', requestUrl);
   alertsUrl.searchParams.set('limit', String(limit));
   alertsUrl.searchParams.set('minValue', String(minUsd));
+  if (coin) alertsUrl.searchParams.set('blockchain', coin);
 
   const response = await getWhaleAlerts(new NextRequest(alertsUrl));
   if (!response.ok) throw new Error(`whale-alerts answered ${response.status}`);
@@ -80,11 +82,15 @@ export async function GET(request: NextRequest) {
   const { searchParams } = new URL(request.url);
   const limit = parseLimit(searchParams.get('limit'));
   const minUsd = parseMinUsd(searchParams.get('min_usd'));
+  const coin = (searchParams.get('coin') ?? '').trim().toLowerCase();
+  if (chainsFromParam(coin).length === 0) {
+    return NextResponse.json({ error: 'Whale alerts cover BTC and ETH. Use coin=BTC or coin=ETH.' }, { status: 400 });
+  }
 
   let data: WhaleAlertsPayload;
   try {
-    data = await withCache(cache, generateCacheKey('whales', { limit, minUsd }), ALERTS_TTL_SECONDS, () =>
-      loadAlerts(request.url, limit, minUsd),
+    data = await withCache(cache, generateCacheKey('whales', { limit, minUsd, coin }), ALERTS_TTL_SECONDS, () =>
+      loadAlerts(request.url, limit, minUsd, coin),
     );
   } catch (error) {
     console.error('Whales API error:', error);

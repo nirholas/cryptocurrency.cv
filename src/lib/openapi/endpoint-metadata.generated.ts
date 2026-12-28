@@ -8,7 +8,7 @@
  * AUTO-GENERATED — Do not edit manually.
  * Run: node scripts/generate-endpoint-metadata.js
  *
- * Generated: 2026-12-28T06:37:33.671Z
+ * Generated: 2026-12-28T06:44:33.870Z
  * Total endpoints: 398
  *
  * Comprehensive endpoint metadata for OpenAPI spec generation,
@@ -1227,7 +1227,7 @@ export const ENDPOINT_METADATA_FULL: Record<string, EndpointMetaExtended> = {
     parameters: {
       days: { type: "number", description: "Number of days of historical data", default: "30" },
     },
-    outputSchemas: {"GET":{"type":"object","properties":{"_cache":{"type":"string"},"current":{},"historical":{"type":"array"},"trend":{},"breakdown":{},"lastUpdated":{},"_provider":{},"_confidence":{},"_cached":{}},"additionalProperties":true}},
+    outputSchemas: {"GET":{"type":"object","properties":{"current":{},"historical":{},"trend":{},"breakdown":{},"breakdownNote":{},"lastUpdated":{"type":"string"},"_source":{}}}},
   },
 
   "/api/feeds": {
@@ -3017,7 +3017,7 @@ export const ENDPOINT_METADATA_FULL: Record<string, EndpointMetaExtended> = {
     parameters: {
       days: { type: "number", description: "Number of days of historical data" },
     },
-    outputSchemas: {"GET":{"type":"object","properties":{"current":{},"historical":{},"trend":{},"lastUpdated":{},"version":{"type":"string"},"meta":{"type":"object"}}}},
+    outputSchemas: {"GET":{"type":"object","properties":{"current":{},"historical":{},"trend":{},"lastUpdated":{"type":"string"},"version":{"type":"string"},"meta":{"type":"object"}}}},
   },
 
   "/api/v1/forecast": {
@@ -3307,6 +3307,7 @@ export const ENDPOINT_METADATA_FULL: Record<string, EndpointMetaExtended> = {
     parameters: {
       limit: { type: "number", description: "Maximum number of results to return" },
       min_usd: { type: "string", description: "Filter by min usd" },
+      coin: { type: "string", description: "Cryptocurrency ID or symbol" },
     },
     outputSchemas: {"GET":{"type":"object","properties":{"alerts":{"type":"array"},"summary":{},"min_usd":{},"timestamp":{"type":"string"}}}},
   },

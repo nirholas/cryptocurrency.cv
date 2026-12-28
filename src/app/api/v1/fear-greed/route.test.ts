@@ -1,35 +1,21 @@
 import { NextRequest } from 'next/server';
-import { afterEach, beforeEach, describe, expect, it, type MockInstance, vi } from 'vitest';
-
-import { registry } from '@/lib/providers/registry';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 vi.mock('@/lib/x402', () => ({ hybridAuthMiddleware: vi.fn(async () => null) }));
+vi.mock('@/lib/fear-greed', () => ({
+  getFearGreed: vi.fn(async () => ({ current: { value: 50 }, historical: [], trend: {}, source: 'alternative.me' })),
+}));
 
+import { getFearGreed } from '@/lib/fear-greed';
 import { GET } from './route';
 
 function request(query: string) {
   return new NextRequest(`http://localhost/api/v1/fear-greed?${query}`);
 }
 
-const index = {
-  value: 50,
-  valueClassification: 'Neutral',
-  timestamp: Date.now(),
-  history: [],
-};
-
 describe('GET /api/v1/fear-greed days', () => {
-  let fetchSpy: MockInstance<typeof registry.fetch>;
-
   beforeEach(() => {
     vi.clearAllMocks();
-    fetchSpy = vi
-      .spyOn(registry, 'fetch')
-      .mockResolvedValue({ data: index } as unknown as Awaited<ReturnType<typeof registry.fetch>>);
-  });
-
-  afterEach(() => {
-    vi.restoreAllMocks();
   });
 
   it.each([
@@ -39,9 +25,9 @@ describe('GET /api/v1/fear-greed days', () => {
     ['days=5000', 365],
     ['', 30],
     ['days=7', 7],
-  ])('%s requests limit %i', async (query, expected) => {
+  ])('%s asks for %i days', async (query, expected) => {
     await GET(request(query));
 
-    expect(fetchSpy).toHaveBeenCalledWith('fear-greed', { limit: expected });
+    expect(getFearGreed).toHaveBeenCalledWith(expected);
   });
 });
