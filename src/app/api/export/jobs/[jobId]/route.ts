@@ -18,9 +18,10 @@
  */
 
 import { type NextRequest, NextResponse } from 'next/server';
-import { getExportJob, deleteExportJob } from '@/lib/data-export';
+import { getExportJob } from '@/lib/data-export';
+import { deleteExport } from '@/lib/export-jobs';
 
-export const runtime = 'edge';
+export const runtime = 'nodejs';
 
 interface RouteParams {
   params: Promise<{ jobId: string }>;
@@ -37,7 +38,7 @@ export async function GET(
 ): Promise<NextResponse> {
   try {
     const { jobId } = await params;
-    const job = getExportJob(jobId);
+    const job = await getExportJob(jobId);
 
     if (!job) {
       return NextResponse.json(
@@ -103,7 +104,7 @@ export async function DELETE(
 ): Promise<NextResponse> {
   try {
     const { jobId } = await params;
-    const job = getExportJob(jobId);
+    const job = await getExportJob(jobId);
 
     if (!job) {
       return NextResponse.json(
@@ -113,7 +114,7 @@ export async function DELETE(
     }
 
     // Remove the job from storage
-    const deleted = deleteExportJob(jobId);
+    const deleted = await deleteExport(jobId);
 
     if (!deleted) {
       return NextResponse.json(

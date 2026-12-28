@@ -25,6 +25,9 @@ import { logSafe } from '@/lib/log-safe';
 // Database collection
 const SUBSCRIBERS_COLLECTION = 'newsletter_subscribers';
 
+/** A second confirmation e-mail to the same address waits this long. */
+const RESEND_AFTER_MS = 10 * 60 * 1000;
+
 // Types
 export interface Subscriber {
   id: string;
@@ -37,6 +40,8 @@ export interface Subscriber {
   lastSentAt?: string;
   unsubscribeToken: string;
   verificationToken?: string;
+  /** When the confirmation e-mail last went out. */
+  verificationSentAt?: string;
 }
 
 export interface DigestEmail {
@@ -186,10 +191,14 @@ export async function subscribe(
   // Check if already subscribed
   const existing = await findSubscriberByEmail(email);
   if (existing) {
-    return { success: false, message: 'Email already subscribed' };
+    const sentAt = Date.parse(existing.verificationSentAt ?? '') || 0;
+    if (existing.verified || Date.now() - sentAt < RESEND_AFTER_MS) {
+      return { success: false, message: 'Email already subscribed' };
+    }
+    // Never confirmed: the first e-mail got lost, or could not be sent
+    return requestVerification({ ...existing, verificationToken: generateToken() });
   }
 
-  const verificationToken = generateToken();
   const subscriber: Subscriber = {
     id: generateId(),
     email,
@@ -199,13 +208,26 @@ export async function subscribe(
     verified: false, // Require email verification
     createdAt: new Date().toISOString(),
     unsubscribeToken: generateToken(),
-    verificationToken,
+    verificationToken: generateToken(),
   };
 
-  await saveSubscriber(subscriber);
+  return requestVerification(subscriber);
+}
 
-  // Send verification email
-  await sendVerificationEmail(subscriber, verificationToken);
+/** Store the subscriber and e-mail them their confirmation link. */
+async function requestVerification(
+  subscriber: Subscriber,
+): Promise<{ success: boolean; message: string }> {
+  await saveSubscriber(subscriber);
+  const sent = await sendVerificationEmail(subscriber, subscriber.verificationToken ?? '');
+  if (!sent) {
+    return {
+      success: true,
+      message:
+        'Your address is saved, but the confirmation email could not be sent. Subscribe again later to get it.',
+    };
+  }
+  await saveSubscriber({ ...subscriber, verificationSentAt: new Date().toISOString() });
 
   // Tokens reach the subscriber only through their inbox. Returning them here
   // would let anyone confirm an address they do not control.
@@ -218,7 +240,7 @@ export async function subscribe(
 /**
  * Send verification email using configured provider
  */
-async function sendVerificationEmail(subscriber: Subscriber, token: string): Promise<void> {
+async function sendVerificationEmail(subscriber: Subscriber, token: string): Promise<boolean> {
   const verifyUrl = `${SITE_URL}/api/newsletter?action=verify&token=${token}`;
   
   const html = `
@@ -231,7 +253,7 @@ async function sendVerificationEmail(subscriber: Subscriber, token: string): Pro
 <body style="margin: 0; padding: 20px; background-color: #f5f5f5; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;">
   <div style="max-width: 600px; margin: 0 auto; background-color: #ffffff; border-radius: 8px; overflow: hidden;">
     <div style="padding: 32px; background: #000000; text-align: center;">
-      <h1 style="margin: 0; color: #000; font-size: 24px;">📰 Crypto Vision News</h1>
+      <h1 style="margin: 0; color: #ffffff; font-size: 24px;">📰 Crypto Vision News</h1>
     </div>
     <div style="padding: 32px;">
       <h2 style="margin: 0 0 16px; color: #1a1a1a;">Verify Your Email</h2>
@@ -240,7 +262,7 @@ async function sendVerificationEmail(subscriber: Subscriber, token: string): Pro
         Click the button below to verify your email address and start receiving updates.
       </p>
       <div style="text-align: center; margin: 32px 0;">
-        <a href="${verifyUrl}" style="display: inline-block; padding: 12px 32px; background-color: #ffffff; color: #000; text-decoration: none; border-radius: 8px; font-weight: 600;">
+        <a href="${verifyUrl}" style="display: inline-block; padding: 12px 32px; background-color: #000000; color: #ffffff; text-decoration: none; border-radius: 8px; font-weight: 600;">
           Verify Email
         </a>
       </div>
@@ -273,8 +295,9 @@ If you didn't subscribe, you can safely ignore this email.
   });
 
   if (!sent) {
-    console.warn('Failed to send verification email to', logSafe(subscriber.email));
+    console.warn('Failed to send verification email to subscriber', logSafe(subscriber.id));
   }
+  return sent;
 }
 
 /**

@@ -13,6 +13,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **The Claude Code plugin ships the five API skills** (briefing, coin research, sentiment, historical trends, rug-pull check), rewritten against the real endpoints. Before, it had one general skill.
 - **Documents for agents match the API** - `llms.txt`, `llms-full.txt`, `agent.json`, SKILLS.md, AGENTS.md, the skills and the integration guides named endpoints, methods and parameters that do not exist. They are corrected, and a test now checks each against the route code. `npm run agents:sync` rewrites the generated parts.
 
+### Newsletter, exports and prices
+- **The newsletter form saves signups** - it reported success, wrote the address to the server log and stored nothing. Addresses are stored now, never logged, and the form says so when no confirmation email could be sent. Subscribing again resends a confirmation that never arrived.
+- **No prices for endpoints that do not exist** - `/api/v1`, `/api/premium` and the x402 listings offered 35 paths that answer 404, including the hour, day and week passes. A test now checks every price against the routes.
+- **Background exports run** - jobs from `POST /api/export` stayed pending forever, and the download addresses of both export APIs did not exist. Jobs are kept for an hour and are no longer listed to everyone.
+- **Exported numbers are right** - `high24h` was the all-time high; Parquet downloads are now real Parquet files.
+- **`/api/gas/estimate`** - keeps fees below 1 gwei instead of rounding them to 0, and answers 503 instead of made-up prices when no source responds.
+- **Smaller fixes** - `/api/portfolio/benchmark` checks its weights, `/api/sse` streams every requested source, `/api/yields` accepts `project`, and `/api/v1`, tag pages and `/api/ws` no longer point to other sites.
+
 ### Alerts, watchlists and stored data
 - **Alerts no longer show other people's data** - `/api/alerts` listed the rules and notifications of every user, and `?userId=` returned webhook secrets, bot tokens and Discord URLs. Rules are now reachable by their random id only, credentials are never returned, and the stream sends one user's alerts. A `userId` needs 16 characters.
 - **Alerts fire** - nothing ever checked them. `/api/cron/alerts` does so once a minute.

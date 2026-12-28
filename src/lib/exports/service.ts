@@ -241,11 +241,17 @@ const SCHEMAS: Record<DataType, SchemaDefinition> = {
 // Export Jobs Storage
 // =============================================================================
 
-const exportJobs = new Map<string, ExportJob>();
-
 // Import Edge-compatible ID utility
 import { generateId } from '@/lib/utils/id';
 import { getLlamaProtocols } from '@/lib/apis/llama-bulk';
+import { generateArticleId } from '@/lib/archive-v2';
+import { getLatestNews } from '@/lib/crypto-news';
+import {
+  EXPORT_TTL_SECONDS,
+  readExportJob,
+  saveExportFile,
+  saveExportJob,
+} from '@/lib/export-jobs';
 
 function generateJobId(): string {
   return generateId('export');
@@ -275,10 +281,10 @@ export async function createExportJob(
     createdAt: new Date(),
   };
   
-  exportJobs.set(id, job);
+  await saveExportJob(job);
   
   // Start processing in background
-  processExportJob(id).catch(console.error);
+  processExportJob({ ...job }).catch(console.error);
   
   return job;
 }
@@ -286,28 +292,17 @@ export async function createExportJob(
 /**
  * Get export job status
  */
-export function getExportJob(id: string): ExportJob | null {
-  return exportJobs.get(id) || null;
-}
-
-/**
- * List export jobs
- */
-export function listExportJobs(_userId?: string): ExportJob[] {
-  return Array.from(exportJobs.values())
-    .sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime());
+export function getExportJob(id: string): Promise<ExportJob | null> {
+  return readExportJob<ExportJob>(id);
 }
 
 /**
  * Process an export job
  */
-async function processExportJob(jobId: string): Promise<void> {
-  const job = exportJobs.get(jobId);
-  if (!job) return;
-  
+async function processExportJob(job: ExportJob): Promise<void> {
   job.status = 'processing';
   job.startedAt = new Date();
-  exportJobs.set(jobId, job);
+  await saveExportJob(job);
   
   try {
     // Fetch data based on type
@@ -316,33 +311,34 @@ async function processExportJob(jobId: string): Promise<void> {
     
     // Convert to requested format
     const result = await convertToFormat(data, job.options);
+    const { contentType, extension } = FILE_TYPES[result.format];
+    await saveExportFile(job.id, {
+      filename: `export_${job.dataType}_${Date.now()}.${extension}`,
+      contentType,
+      body: result.data ?? '',
+    });
     
     job.status = 'completed';
     job.completedAt = new Date();
     job.progress = 100;
     job.recordsProcessed = data.length;
-    job.downloadUrl = `/api/exports/${jobId}/download`;
-    job.expiresAt = new Date(Date.now() + 24 * 60 * 60 * 1000); // 24 hours
-    
-    // Store result (in production, upload to S3/GCS)
-    exportResults.set(jobId, result);
+    job.downloadUrl = `/api/exports/${job.id}?download=true`;
+    job.expiresAt = new Date(Date.now() + EXPORT_TTL_SECONDS * 1000);
   } catch (error) {
     job.status = 'failed';
-    job.error = error instanceof Error ? error.message : 'Export failed';
+    job.error = 'Export failed';
+    console.error('Export job failed:', error);
   }
   
-  exportJobs.set(jobId, job);
+  await saveExportJob(job);
 }
 
-// Temporary storage for export results
-const exportResults = new Map<string, ExportResult>();
-
-/**
- * Get export result
- */
-export function getExportResult(jobId: string): ExportResult | null {
-  return exportResults.get(jobId) || null;
-}
+const FILE_TYPES: Record<ExportFormat, { contentType: string; extension: string }> = {
+  json: { contentType: 'application/json', extension: 'json' },
+  csv: { contentType: 'text/csv', extension: 'csv' },
+  parquet: { contentType: 'application/octet-stream', extension: 'parquet' },
+  sqlite: { contentType: 'application/vnd.sqlite3', extension: 'db' },
+};
 
 // =============================================================================
 // Data Fetching
@@ -358,28 +354,19 @@ async function fetchDataForExport(
     case 'news':
       // Fetch from our actual news API
       try {
-        const params = new URLSearchParams({
-          limit: Math.min(limit, 200).toString(),
+        const { articles } = await getLatestNews(Math.min(limit, 200), undefined, {
+          from: options.startDate?.toISOString(),
+          to: options.endDate?.toISOString(),
         });
-        if (options.startDate) params.append('from', options.startDate.toISOString());
-        if (options.endDate) params.append('to', options.endDate.toISOString());
-        
-        const response = await fetch(`${process.env.NEXT_PUBLIC_API_URL || ''}/api/news?${params}`);
-        if (response.ok) {
-          const data = await response.json();
-          return (data.articles || []).map((article: Record<string, unknown>) => ({
-            id: article.id,
-            title: article.title,
-            description: article.description,
-            url: article.link || article.url,
-            source: article.source,
-            publishedAt: article.pubDate || article.publishedAt,
-            categories: article.categories || [],
-            tickers: article.tickers || [],
-            sentiment: article.sentiment,
-            language: article.language || 'en',
-          }));
-        }
+        return articles.map((article) => ({
+          id: generateArticleId(article.link),
+          title: article.title,
+          description: article.description,
+          url: article.link,
+          source: article.source,
+          category: article.category,
+          publishedAt: article.pubDate,
+        }));
       } catch (error) {
         console.error('Failed to fetch news for export:', error);
       }

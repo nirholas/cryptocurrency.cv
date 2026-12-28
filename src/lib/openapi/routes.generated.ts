@@ -2,8 +2,8 @@
 	 * AUTO-GENERATED — Do not edit manually.
 	 * Run: node scripts/generate-route-manifest.js
 	 *
-	 * Generated: 2026-12-28T05:28:01.844Z
-	 * Total routes: 398
+	 * Generated: 2026-12-28T07:43:23.799Z
+	 * Total routes: 399
 	 */
 
 	/** All discoverable API routes with their category. */
@@ -546,6 +546,10 @@
   },
   {
     "path": "/api/export/jobs/{jobId}",
+    "category": "Data Export"
+  },
+  {
+    "path": "/api/export/jobs/{jobId}/download",
     "category": "Data Export"
   },
   {
@@ -1603,7 +1607,7 @@
 ];
 
 	/** Total discoverable routes. */
-	export const ROUTE_COUNT = 398;
+	export const ROUTE_COUNT = 399;
 
 	/** All categories. */
 	export const ROUTE_CATEGORIES = [

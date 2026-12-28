@@ -96,7 +96,7 @@ export function toX402Price(price: string | number): string {
  * API v1 endpoint pricing in USD
  * Format: "$X.XXX" for x402 SDK compatibility
  *
- * NOTE: Only routes that exist in src/app/api/v1/ should be listed here.
+ * NOTE: Only routes that exist in src/app/api/v1/ should be listed here (pricing-routes.test.ts checks).
  * Free endpoints (assets, global, usage, x402) are NOT in this list.
  */
 export const API_PRICING = {
@@ -120,13 +120,9 @@ export const API_PRICING = {
   // ---------------------------------------------------------------------------
   "/api/v1/news": "$0.001",
   "/api/v1/bitcoin": "$0.001",
-  "/api/v1/breaking": "$0.001",
   "/api/v1/categories": "$0.001",
   "/api/v1/sources": "$0.001",
   "/api/v1/tags": "$0.001",
-  "/api/v1/articles": "$0.002",
-  "/api/v1/regulatory": "$0.003",
-  "/api/v1/academic": "$0.003",
 
   // ---------------------------------------------------------------------------
   // AI-Powered
@@ -145,56 +141,27 @@ export const API_PRICING = {
   // Trading & Signals
   // ---------------------------------------------------------------------------
   "/api/v1/derivatives": "$0.003",
-  "/api/v1/arbitrage": "$0.003",
   "/api/v1/signals": "$0.005",
   "/api/v1/liquidations": "$0.003",
-  "/api/v1/funding-rates": "$0.002",
-  "/api/v1/options": "$0.003",
-  "/api/v1/backtest": "$0.01",
 
   // ---------------------------------------------------------------------------
   // DeFi Data
   // ---------------------------------------------------------------------------
   "/api/v1/defi": "$0.002",
   "/api/v1/dex": "$0.002",
-  "/api/v1/bridges": "$0.002",
-  "/api/v1/yields": "$0.002",
-  "/api/v1/token-unlocks": "$0.002",
 
   // ---------------------------------------------------------------------------
   // On-Chain & Chain-Specific
   // ---------------------------------------------------------------------------
   "/api/v1/onchain": "$0.003",
   "/api/v1/whale-alerts": "$0.003",
-  "/api/v1/solana": "$0.002",
-  "/api/v1/l2": "$0.002",
-  "/api/v1/nft": "$0.003",
   "/api/v1/fundamentals": "$0.003",
-
-  // ---------------------------------------------------------------------------
-  // Social Intelligence
-  // ---------------------------------------------------------------------------
-  "/api/v1/social": "$0.003",
-  "/api/v1/influencers": "$0.003",
-  "/api/v1/social/trending": "$0.002",
 
   // ---------------------------------------------------------------------------
   // Portfolio & User
   // ---------------------------------------------------------------------------
-  "/api/v1/portfolio": "$0.003",
-  "/api/v1/watchlist": "$0.002",
   "/api/v1/predictions": "$0.003",
   "/api/v1/alerts": "$0.001",
-
-  // ---------------------------------------------------------------------------
-  // Analytics & Intelligence
-  // ---------------------------------------------------------------------------
-  "/api/v1/anomalies": "$0.003",
-  "/api/v1/entities": "$0.003",
-  "/api/v1/claims": "$0.003",
-  "/api/v1/correlations": "$0.005",
-  "/api/v1/analytics/headlines": "$0.002",
-  "/api/v1/analytics/credibility": "$0.002",
 
   // ---------------------------------------------------------------------------
   // Premium Data (CSV/JSON exports)
@@ -202,11 +169,6 @@ export const API_PRICING = {
   "/api/v1/export": "$0.01",
   "/api/v1/historical": "$0.005",
 
-  // ---------------------------------------------------------------------------
-  // Feeds
-  // ---------------------------------------------------------------------------
-  "/api/v1/rss": "$0.001",
-  "/api/v1/sse": "$0.003",
 } as const;
 
 // =============================================================================
@@ -461,17 +423,6 @@ export const PREMIUM_PRICING: Record<string, PremiumEndpointConfig> = {
       "Historical data",
     ],
   },
-  "/api/premium/alerts/create": {
-    price: 0.01,
-    description: "Create a premium price alert",
-    category: "alerts",
-    rateLimit: 30,
-    features: [
-      "Complex conditions",
-      "Multi-asset",
-      "7-day duration",
-    ],
-  },
 
   // =========================================================================
   // REALTIME STREAMING
@@ -488,75 +439,7 @@ export const PREMIUM_PRICING: Record<string, PremiumEndpointConfig> = {
       "SSE format",
     ],
   },
-  "/api/premium/ws/prices": {
-    price: 0.1,
-    description: "1 hour of real-time price WebSocket access",
-    category: "realtime",
-    rateLimit: 5,
-    duration: 3600,
-    features: [
-      "Sub-second updates",
-      "1000+ coins",
-      "Low latency",
-      "Reconnection support",
-    ],
-  },
-  "/api/premium/ws/orderbook": {
-    price: 0.2,
-    description: "1 hour of live orderbook depth data",
-    category: "realtime",
-    rateLimit: 3,
-    duration: 3600,
-    features: [
-      "Real-time depth",
-      "Multiple exchanges",
-      "Low latency",
-      "Reconnection support",
-    ],
-  },
 
-  // =========================================================================
-  // TIME-BASED PASSES
-  // =========================================================================
-  "/api/premium/pass/hour": {
-    price: 0.25,
-    description: "1 hour unlimited premium API access",
-    category: "pass",
-    rateLimit: 10,
-    duration: 3600,
-    features: [
-      "All premium endpoints",
-      "No per-request fees",
-      "Higher rate limits",
-      "Priority support",
-    ],
-  },
-  "/api/premium/pass/day": {
-    price: 2.0,
-    description: "24 hour unlimited premium API access",
-    category: "pass",
-    rateLimit: 5,
-    duration: 86400,
-    features: [
-      "All premium endpoints",
-      "No per-request fees",
-      "Highest rate limits",
-      "Priority support",
-    ],
-  },
-  "/api/premium/pass/week": {
-    price: 10.0,
-    description: "7 day unlimited premium API access",
-    category: "pass",
-    rateLimit: 2,
-    duration: 604800,
-    features: [
-      "All premium endpoints",
-      "No per-request fees",
-      "Highest rate limits",
-      "Priority support",
-    ],
-  },
 } as const;
 
 export type PremiumEndpoint = keyof typeof PREMIUM_PRICING;
@@ -615,11 +498,6 @@ export const PREMIUM_CATEGORIES = {
     name: "System",
     icon: "settings",
     description: "API management features",
-  },
-  pass: {
-    name: "Access Passes",
-    icon: "ticket",
-    description: "Unlimited access for a time period",
   },
 } as const;
 
@@ -966,54 +844,7 @@ export const ENDPOINT_METADATA: Record<string, EndpointMeta> = {
     },
   },
 
-  "/api/v1/correlation": {
-    description:
-      "Correlation matrix showing price correlation between top cryptocurrencies.",
-    parameters: {
-      coins: {
-        type: "string",
-        description: "Comma-separated coin IDs (default: top 10)",
-      },
-      days: {
-        type: "number",
-        description: "Lookback period in days",
-        default: "30",
-      },
-    },
-  },
 
-  "/api/v1/screener": {
-    description: "Advanced cryptocurrency screener with customizable filters.",
-    parameters: {
-      min_market_cap: {
-        type: "number",
-        description: "Minimum market cap in USD",
-      },
-      max_market_cap: {
-        type: "number",
-        description: "Maximum market cap in USD",
-      },
-      min_volume: { type: "number", description: "Minimum 24h volume in USD" },
-      min_change_24h: {
-        type: "number",
-        description: "Minimum 24h price change %",
-      },
-      max_change_24h: {
-        type: "number",
-        description: "Maximum 24h price change %",
-      },
-      sort: {
-        type: "string",
-        description: "Sort field",
-        default: "market_cap",
-      },
-      order: {
-        type: "string",
-        description: "Sort order: asc or desc",
-        default: "desc",
-      },
-    },
-  },
 };
 
 /**

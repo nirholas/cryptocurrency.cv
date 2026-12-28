@@ -26,6 +26,7 @@ import {
   isPaymentsConfigured,
   CURRENT_NETWORK,
 } from '@/lib/x402';
+import { RATE_LIMITS_COPY } from '@/lib/openapi/discovery-copy';
 
 // The wallet is a runtime setting, so this cannot be prerendered.
 export const dynamic = 'force-dynamic';
@@ -36,7 +37,7 @@ export async function GET() {
       name: 'Crypto Data Aggregator API',
       version: '1.0.0',
       description: 'Real-time cryptocurrency market data API with x402 micropayments support',
-      docs: 'https://crypto-data-aggregator.vercel.app/docs/api',
+      docs: 'https://cryptocurrency.cv/developers',
 
       // x402 Configuration
       x402: {
@@ -58,7 +59,7 @@ export async function GET() {
         methods: [
           {
             type: 'x402',
-            description: 'Pay per request with USDC on Base (recommended for occasional use)',
+            description: 'Pay per request with USDC (recommended for occasional use)',
             header: 'PAYMENT-SIGNATURE',
             network: CURRENT_NETWORK,
             docs: 'https://docs.x402.org',
@@ -96,10 +97,9 @@ export async function GET() {
 
       // Rate Limits
       rateLimit: {
-        free: '100 requests/day',
-        pro: '10,000 requests/day',
-        enterprise: 'Unlimited',
-        x402: 'Unlimited (pay per request)',
+        pro: API_TIERS.pro.rateLimit,
+        enterprise: API_TIERS.enterprise.rateLimit,
+        x402: RATE_LIMITS_COPY.x402,
         headers: {
           limit: 'X-RateLimit-Limit',
           remaining: 'X-RateLimit-Remaining',
@@ -111,7 +111,7 @@ export async function GET() {
       examples: {
         withApiKey: {
           description: 'Using API key authentication',
-          curl: 'curl -H "X-API-Key: pro_your_key_here" https://crypto-data-aggregator.vercel.app/api/v1/coins',
+          curl: 'curl -H "X-API-Key: cda_your_key_here" https://cryptocurrency.cv/api/v1/coins',
         },
         withX402: {
           description: 'Using x402 micropayments',
@@ -128,9 +128,9 @@ export async function GET() {
 
       // Support
       support: {
-        docs: 'https://crypto-data-aggregator.vercel.app/docs/api',
-        pricing: 'https://crypto-data-aggregator.vercel.app/pricing',
-        github: 'https://github.com/nirholas/crypto-data-aggregator',
+        docs: 'https://cryptocurrency.cv/developers',
+        pricing: 'https://cryptocurrency.cv/pricing',
+        github: 'https://github.com/nirholas/cryptocurrency.cv',
       },
     },
     {

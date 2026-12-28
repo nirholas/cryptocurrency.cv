@@ -55,7 +55,7 @@ export async function GET(request: NextRequest) {
 <body>
   <div class="header-banner">
     <h1>Crypto Vision News API</h1>
-    <p>100% FREE • No API Keys • No Rate Limits</p>
+    <p>Free public endpoints, no API key needed</p>
     <span class="badge">300+ Sources • Real-time News</span>
   </div>
   <div id="swagger-ui"></div>

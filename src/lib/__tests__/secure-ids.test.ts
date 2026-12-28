@@ -37,8 +37,8 @@ describe('academic API keys', () => {
 });
 
 describe('export job ids', () => {
-  it('are unguessable UUIDs, not a timestamp plus Math.random', () => {
-    const id = createExportJob({ format: 'json' });
+  it('are unguessable UUIDs, not a timestamp plus Math.random', async () => {
+    const { id } = await createExportJob({ format: 'json' });
     expect(id).toMatch(/^export_[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/);
   });
 });

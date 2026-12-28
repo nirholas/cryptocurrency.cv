@@ -217,7 +217,6 @@ function shouldSupportPost(endpoint: string): boolean {
     '/api/v1/alerts',
     '/api/v1/portfolio',
     '/api/v1/export',
-    '/api/premium/alerts/create',
     '/api/premium/alerts/custom',
     '/api/premium/alerts/bulk',
   ];

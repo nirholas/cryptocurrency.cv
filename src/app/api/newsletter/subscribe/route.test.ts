@@ -1,6 +1,9 @@
 import { NextRequest } from 'next/server';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { logger } from '@/lib/logger';
+import { getSubscriberStats } from '@/lib/newsletter';
+
 import { POST } from './route';
 
 function post(body: string, ip: string) {
@@ -26,6 +29,22 @@ describe('POST /api/newsletter/subscribe', () => {
 
     expect(res.status).toBe(400);
     expect(await res.json()).toMatchObject({ error: 'Invalid JSON' });
+  });
+
+  it('stores the subscriber, and keeps the address out of the log', async () => {
+    const log = vi.spyOn(logger, 'info').mockImplementation(() => {});
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const email = 'reader@example.com';
+    const before = (await getSubscriberStats()).total;
+
+    const first = await POST(post(JSON.stringify({ email }), '203.0.113.12'));
+    expect(first.status).toBe(200);
+    // No e-mail provider here, so it must not claim that one was sent
+    expect((await first.json()).message).toContain('could not be sent');
+    await POST(post(JSON.stringify({ email }), '203.0.113.12'));
+
+    expect((await getSubscriberStats()).total).toBe(before + 1);
+    expect(JSON.stringify([log.mock.calls, vi.mocked(console.warn).mock.calls])).not.toContain(email);
   });
 
   it('returns 400, not 500, for a null body', async () => {

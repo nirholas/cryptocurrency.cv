@@ -1825,7 +1825,7 @@ export default function DevelopersContent() {
                         <tbody className="text-text-secondary">
                           {[
                             ["API Key Required", "No", "Optional"],
-                            ["Rate Limit", "100 req/min", "Unlimited"],
+                            ["Rate Limit", "20 to 120 req/hour", "50,000+ req/day"],
                             ["News Endpoints", "✓", "✓"],
                             ["Market Data", "✓", "✓"],
                             ["DeFi & On-Chain", "✓", "✓"],

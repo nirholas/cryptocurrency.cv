@@ -26,7 +26,6 @@
 import { type NextRequest, NextResponse } from 'next/server';
 import {
   createExportJob,
-  listExportJobs,
   getAllSchemas,
   listMonthlyArchives,
   createMonthlyArchive,
@@ -69,13 +68,12 @@ export async function GET(request: NextRequest) {
       });
     }
     
-    // List export jobs
-    const jobs = listExportJobs();
-    
+    // Jobs are not listed: the id is all it takes to read one.
     return NextResponse.json({
       success: true,
-      jobs,
-      count: jobs.length,
+      message: 'POST a dataType and a format to create an export. The answer has its id and download address.',
+      schemas: '/api/exports?schema=true',
+      archives: '/api/exports?archives=true',
     });
   } catch (error) {
     console.error('Export list error:', error);
@@ -206,7 +204,7 @@ export async function POST(request: NextRequest) {
       job,
       message: 'Export job created',
       statusUrl: `/api/exports/${job.id}`,
-      downloadUrl: `/api/exports/${job.id}/download`,
+      downloadUrl: `/api/exports/${job.id}?download=true`,
     });
   } catch (error) {
     console.error('Export creation error:', error);

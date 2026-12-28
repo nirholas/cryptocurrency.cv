@@ -38,11 +38,19 @@ export async function GET(request: NextRequest): Promise<NextResponse> {
     }
 
     const coins = coinsParam.split(',').map(s => s.trim()).filter(Boolean);
-    const weights = weightsParam.split(',').map(s => parseFloat(s.trim()));
+    const weights = weightsParam.split(',').map(s => Number(s.trim() || NaN));
 
     if (coins.length === 0 || coins.length !== weights.length) {
       return NextResponse.json(
         { error: 'Invalid parameters', message: "'coins' and 'weights' must have the same non-zero length" },
+        { status: 400 },
+      );
+    }
+
+    const total = weights.reduce((sum, weight) => sum + weight, 0);
+    if (!weights.every((weight) => weight >= 0) || Math.abs(total - 1) > 0.01) {
+      return NextResponse.json(
+        { error: 'Invalid parameters', message: "'weights' must be positive numbers that add up to 1, for example 0.6,0.4" },
         { status: 400 },
       );
     }
@@ -71,6 +79,14 @@ export async function GET(request: NextRequest): Promise<NextResponse> {
     // Calculate normalised return series for the portfolio
     const portfolioReturns = calculateWeightedReturns(coins, weights, historicalMap);
 
+    if (portfolioReturns.returns.length === 0) {
+      const missing = coins.filter(id => (historicalMap.get(id)?.length ?? 0) < 2);
+      return NextResponse.json(
+        { error: 'No price history', message: `No price history for: ${missing.join(', ')}. Use CoinGecko ids such as bitcoin.` },
+        { status: 404 },
+      );
+    }
+
     // Calculate normalised return series for each benchmark. Benchmark ids come
     // from the query string, so they key Maps rather than plain objects.
     const benchmarkReturns = new Map<string, { dates: string[]; returns: number[] }>();
@@ -86,9 +102,7 @@ export async function GET(request: NextRequest): Promise<NextResponse> {
     }
 
     // Summary statistics
-    const portfolioPerf = portfolioReturns.returns.length > 0
-      ? portfolioReturns.returns[portfolioReturns.returns.length - 1]
-      : 0;
+    const portfolioPerf = portfolioReturns.returns[portfolioReturns.returns.length - 1];
 
     const benchmarkSummary = new Map<string, number>();
     for (const [bId, br] of benchmarkReturns) {

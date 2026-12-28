@@ -59,7 +59,7 @@
     "i18n:freshness": "node scripts/translation-freshness.js",
     "i18n:freshness:strict": "STALE_THRESHOLD_DAYS=7 node scripts/translation-freshness.js",
     "i18n:watch": "npx tsx scripts/i18n/watch.ts",
-    "docs:generate": "node scripts/generate-endpoint-metadata.js && node scripts/generate-api-docs.js",
+    "docs:generate": "node scripts/generate-route-manifest.js && node scripts/generate-endpoint-metadata.js && node scripts/generate-api-docs.js",
     "docs:validate": "node scripts/validate-endpoint-docs.js",
     "audit:x402": "tsx sdk/x402-conformance/src/cli.ts https://cryptocurrency.cv",
     "audit:x402:local": "tsx sdk/x402-conformance/src/cli.ts http://localhost:3000 --fail-on error",

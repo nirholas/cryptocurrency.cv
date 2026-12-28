@@ -12,7 +12,8 @@
  * @fileoverview Newsletter Subscription API
  *
  * Handles newsletter subscriptions with email validation and storage.
- * In production, integrate with services like Buttondown, ConvertKit, or Mailchimp.
+ * Buttondown, ConvertKit or Mailchimp keep the list when one is configured;
+ * otherwise it is stored with the subscribers of /api/newsletter.
  *
  * @module api/newsletter/subscribe
  */
@@ -23,7 +24,10 @@ import { logger } from '@/lib/logger';
 import { getValidNewsletterIds } from '@/lib/newsletters';
 
 import { resilientFetchResponse } from '@/lib/resilient-fetch';
-export const runtime = 'edge';
+import { subscribe } from '@/lib/newsletter';
+
+// The subscriber database needs Node.js
+export const runtime = 'nodejs';
 
 interface SubscriptionRequest {
   email: string;
@@ -280,17 +284,21 @@ export async function POST(request: NextRequest) {
       }
     }
 
-    // If no external service is configured, log and accept the subscription
-    // In production, you might want to store this in a database
-    logger.info(
-      `Newsletter subscription: ${normalizedEmail} -> [${selectedNewsletters.join(', ')}]`,
-    );
+    // No external service took it
+    const stored = await subscribe(normalizedEmail, { categories: selectedNewsletters });
+    const alreadySubscribed = stored.message === 'Email already subscribed';
+    if (!stored.success && !alreadySubscribed) {
+      return NextResponse.json(
+        { success: false, message: stored.message } as SubscriptionResponse,
+        { status: 400 },
+      );
+    }
 
     return NextResponse.json({
       success: true,
-      message: 'Successfully subscribed! Thank you for joining.',
+      message: alreadySubscribed ? "You're already subscribed!" : stored.message,
       subscribed: true,
-      newsletters: selectedNewsletters,
+      ...(!alreadySubscribed && { newsletters: selectedNewsletters }),
     } as SubscriptionResponse);
   } catch (error) {
     logger.error(

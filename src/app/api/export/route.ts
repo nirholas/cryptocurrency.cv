@@ -16,13 +16,15 @@
  * 
  * @route GET /api/export - Export data synchronously
  * @route POST /api/export - Create async export job
- * @route GET /api/export/[jobId] - Check export job status
+ * @route GET /api/export/jobs/[jobId] - Check export job status
  */
 
 import { type NextRequest, NextResponse } from 'next/server';
 import {
   exportData,
   createExportJob,
+  runExportJob,
+  toExportFile,
   NEWS_SCHEMA,
   MARKET_DATA_SCHEMA,
   PREDICTIONS_SCHEMA,
@@ -41,6 +43,7 @@ import {
   getRecentPredictions, 
   type Prediction,
 } from '@/lib/predictions/registry';
+import { exportFileResponse } from '@/lib/export-jobs';
 import { readJsonBody } from '@/lib/json-body';
 
 export const runtime = 'nodejs';
@@ -103,7 +106,9 @@ async function fetchMarketData(limit: number): Promise<Record<string, unknown>[]
       marketCapRank: coin.market_cap_rank,
       priceChange24h: coin.price_change_percentage_24h,
       priceChange7d: coin.price_change_percentage_7d_in_currency || null,
-      high24h: coin.ath, // ATH as proxy (CoinGecko doesn't provide 24h high in this endpoint)
+      high24h: coin.high_24h ?? null,
+      low24h: coin.low_24h ?? null,
+      ath: coin.ath,
       circulatingSupply: coin.circulating_supply,
       totalSupply: coin.total_supply,
       maxSupply: coin.max_supply,
@@ -184,12 +189,32 @@ async function fetchSocialData(limit: number): Promise<Record<string, unknown>[]
   }
 }
 
+const FORMATS: ExportFormat[] = ['json', 'csv', 'parquet', 'sqlite', 'ndjson'];
+
+function fetchRows(
+  dataType: string,
+  limit: number,
+  dateFrom?: string,
+  dateTo?: string,
+): Promise<Record<string, unknown>[]> {
+  switch (dataType) {
+    case 'market':
+      return fetchMarketData(limit);
+    case 'predictions':
+      return fetchPredictionData(limit);
+    case 'social':
+      return fetchSocialData(limit);
+    default:
+      return fetchNewsData(limit, dateFrom, dateTo);
+  }
+}
+
 /**
  * GET /api/export
  * 
  * Synchronous data export (for smaller datasets)
  */
-export async function GET(request: NextRequest): Promise<NextResponse> {
+export async function GET(request: NextRequest): Promise<Response> {
   try {
     const { searchParams } = new URL(request.url);
     
@@ -201,19 +226,18 @@ export async function GET(request: NextRequest): Promise<NextResponse> {
     const download = searchParams.get('download') === 'true';
 
     // Validate format
-    const validFormats: ExportFormat[] = ['json', 'csv', 'parquet', 'sqlite', 'ndjson'];
-    if (!validFormats.includes(format)) {
+    if (!FORMATS.includes(format)) {
       return NextResponse.json(
         { 
           error: `Invalid format: ${format}`,
-          validFormats,
+          validFormats: FORMATS,
         },
         { status: 400 }
       );
     }
 
     // Validate data type
-    if (!SCHEMAS[dataType]) {
+    if (!Object.hasOwn(SCHEMAS, dataType)) {
       return NextResponse.json(
         {
           error: `Invalid data type: ${dataType}`,
@@ -223,22 +247,7 @@ export async function GET(request: NextRequest): Promise<NextResponse> {
       );
     }
 
-    // Fetch real data from our aggregation services
-    let data: Record<string, unknown>[];
-    switch (dataType) {
-      case 'market':
-        data = await fetchMarketData(limit);
-        break;
-      case 'predictions':
-        data = await fetchPredictionData(limit);
-        break;
-      case 'social':
-        data = await fetchSocialData(limit);
-        break;
-      case 'news':
-      default:
-        data = await fetchNewsData(limit, dateFrom, dateTo);
-    }
+    const data = await fetchRows(dataType, limit, dateFrom, dateTo);
 
     // Return empty result with message if no data
     if (data.length === 0) {
@@ -266,25 +275,9 @@ export async function GET(request: NextRequest): Promise<NextResponse> {
 
     // If download requested, return file
     if (download && result.data) {
-      const contentTypes: Record<ExportFormat, string> = {
-        json: 'application/json',
-        csv: 'text/csv',
-        ndjson: 'application/x-ndjson',
-        parquet: 'application/json', // Actually parquet-json
-        sqlite: 'application/sql',
-      };
-
-      const body = typeof result.data === 'string' 
-        ? result.data 
-        : new TextDecoder().decode(result.data);
-
-      return new NextResponse(body, {
-        headers: {
-          'Content-Type': contentTypes[format],
-          'Content-Disposition': `attachment; filename="${result.filename}"`,
-          'X-Row-Count': String(result.rowCount),
-          'X-Checksum': result.checksum,
-        },
+      return exportFileResponse(toExportFile(result), {
+        'X-Row-Count': String(result.rowCount),
+        'X-Checksum': result.checksum,
       });
     }
 
@@ -348,18 +341,24 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
     };
 
     // Cap limit to prevent abuse (10K max, same as GET)
-    const cappedLimit = Math.min(limit, 10_000);
+    const cappedLimit = Number.isInteger(limit) && limit > 0 ? Math.min(limit, 10_000) : 10_000;
 
     // Validate
-    if (!SCHEMAS[type]) {
+    if (!Object.hasOwn(SCHEMAS, type)) {
       return NextResponse.json(
         { error: `Invalid type: ${type}`, validTypes: Object.keys(SCHEMAS) },
         { status: 400 }
       );
     }
+    if (!FORMATS.includes(format)) {
+      return NextResponse.json(
+        { error: `Invalid format: ${format}`, validFormats: FORMATS },
+        { status: 400 }
+      );
+    }
 
     // Create job
-    const jobId = createExportJob({
+    const job = await createExportJob({
       format,
       dateFrom,
       dateTo,
@@ -368,17 +367,19 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
       compress,
       schema: SCHEMAS[type],
     });
+    const jobId = job.id;
+    void runExportJob(job, () => fetchRows(type, cappedLimit, dateFrom, dateTo));
 
     return NextResponse.json({
       success: true,
       job: {
         id: jobId,
         status: 'pending',
-        message: 'Export job created. Check status at /api/export/jobs/{jobId}',
+        message: `Export job created. Check its status at /api/export/jobs/${jobId}; it is kept for an hour.`,
       },
       _links: {
         status: `/api/export/jobs/${jobId}`,
-        list: '/api/export/jobs',
+        download: `/api/export/jobs/${jobId}/download`,
       },
     }, { status: 202 });
   } catch (error) {

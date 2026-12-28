@@ -15,6 +15,8 @@
  * Optimized for search engine discovery and internal linking.
  */
 
+import { SITE_URL } from '@/lib/constants';
+
 export interface Tag {
   slug: string;
   name: string;
@@ -1097,7 +1099,7 @@ export function generateTagStructuredData(tag: Tag, articleCount: number): objec
     '@type': 'CollectionPage',
     name: `${tag.name} Crypto News`,
     description: tag.description,
-    url: `https://freecryptonews.io/tags/${tag.slug}`,
+    url: `${SITE_URL}/tags/${tag.slug}`,
     mainEntity: {
       '@type': 'ItemList',
       numberOfItems: articleCount,
@@ -1110,19 +1112,19 @@ export function generateTagStructuredData(tag: Tag, articleCount: number): objec
           '@type': 'ListItem',
           position: 1,
           name: 'Home',
-          item: 'https://freecryptonews.io',
+          item: SITE_URL,
         },
         {
           '@type': 'ListItem',
           position: 2,
           name: 'Tags',
-          item: 'https://freecryptonews.io/tags',
+          item: `${SITE_URL}/tags`,
         },
         {
           '@type': 'ListItem',
           position: 3,
           name: tag.name,
-          item: `https://freecryptonews.io/tags/${tag.slug}`,
+          item: `${SITE_URL}/tags/${tag.slug}`,
         },
       ],
     },

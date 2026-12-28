@@ -27,6 +27,13 @@
  * @module data-export
  */
 
+import {
+  readExportJob,
+  saveExportFile,
+  saveExportJob,
+  type ExportFile,
+} from '@/lib/export-jobs';
+
 // =============================================================================
 // TYPES
 // =============================================================================
@@ -1054,64 +1061,72 @@ export interface ExportJob {
   status: ExportProgress['status'];
   options: ExportOptions;
   progress: ExportProgress;
-  result?: ExportResult;
+  /** Without the file itself, which is stored beside the job. */
+  result?: Omit<ExportResult, 'data'>;
   error?: string;
-  createdAt: Date;
-  completedAt?: Date;
+  createdAt: string;
+  completedAt?: string;
 }
 
-const exportJobs = new Map<string, ExportJob>();
+const CONTENT_TYPES: Record<ExportFormat, string> = {
+  json: 'application/json',
+  csv: 'text/csv',
+  ndjson: 'application/x-ndjson',
+  parquet: 'application/vnd.apache.parquet',
+  sqlite: 'application/sql',
+};
 
-export function createExportJob(options: ExportOptions): string {
-  const id = `export_${crypto.randomUUID()}`;
-  
-  exportJobs.set(id, {
-    id,
+/** The export as a file. Parquet travels as base64 inside JSON, but not in a file. */
+export function toExportFile(result: ExportResult): ExportFile {
+  const data = result.data ?? '';
+  return {
+    filename: result.filename,
+    contentType: CONTENT_TYPES[result.format],
+    body:
+      result.format === 'parquet' && typeof data === 'string'
+        ? new Uint8Array(Buffer.from(data, 'base64'))
+        : data,
+  };
+}
+
+export async function createExportJob(options: ExportOptions): Promise<ExportJob> {
+  const job: ExportJob = {
+    id: `export_${crypto.randomUUID()}`,
     status: 'pending',
     options,
-    progress: {
-      status: 'pending',
-      progress: 0,
-      rowsProcessed: 0,
-      totalRows: 0,
-    },
-    createdAt: new Date(),
-  });
-  
-  return id;
+    progress: { status: 'pending', progress: 0, rowsProcessed: 0, totalRows: 0 },
+    createdAt: new Date().toISOString(),
+  };
+  await saveExportJob(job);
+  return job;
 }
 
-export function getExportJob(id: string): ExportJob | undefined {
-  return exportJobs.get(id);
-}
+/** Fetch the rows, write the file and record the outcome. Never rejects. */
+export async function runExportJob(
+  job: ExportJob,
+  loadRows: () => Promise<Record<string, unknown>[]>,
+): Promise<void> {
+  const finish = (status: 'completed' | 'failed', rows: number, extra: Partial<ExportJob>) =>
+    saveExportJob({
+      ...job,
+      status,
+      progress: { status, progress: 100, rowsProcessed: rows, totalRows: rows },
+      completedAt: new Date().toISOString(),
+      ...extra,
+    });
 
-export function deleteExportJob(id: string): boolean {
-  return exportJobs.delete(id);
-}
-
-export function updateExportJob(id: string, update: Partial<ExportJob>): void {
-  const job = exportJobs.get(id);
-  if (job) {
-    Object.assign(job, update);
+  try {
+    const rows = await loadRows();
+    const result = await exportData(rows, job.options);
+    await saveExportFile(job.id, toExportFile(result));
+    const { data: _file, ...summary } = result;
+    await finish('completed', rows.length, { result: summary });
+  } catch (error) {
+    console.error('Export job failed:', error);
+    await finish('failed', 0, { error: 'The export failed' }).catch(() => {});
   }
 }
 
-export function listExportJobs(status?: ExportProgress['status']): ExportJob[] {
-  return Array.from(exportJobs.values())
-    .filter(job => !status || job.status === status)
-    .sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime());
-}
-
-export function cleanupOldJobs(maxAgeMs: number = 24 * 60 * 60 * 1000): number {
-  const cutoff = Date.now() - maxAgeMs;
-  let cleaned = 0;
-  
-  for (const [id, job] of exportJobs) {
-    if (job.createdAt.getTime() < cutoff) {
-      exportJobs.delete(id);
-      cleaned++;
-    }
-  }
-  
-  return cleaned;
+export function getExportJob(id: string): Promise<ExportJob | null> {
+  return readExportJob<ExportJob>(id);
 }

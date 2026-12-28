@@ -16,7 +16,8 @@
  */
 
 import { type NextRequest, NextResponse } from 'next/server';
-import { getExportJob, getExportResult, getMonthlyArchive } from '@/lib/exports';
+import { exportFileResponse, readExportFile } from '@/lib/export-jobs';
+import { getExportJob, getMonthlyArchive } from '@/lib/exports';
 
 // =============================================================================
 // GET - Job status or download
@@ -49,7 +50,7 @@ export async function GET(
     }
     
     // Get export job
-    const job = getExportJob(id);
+    const job = await getExportJob(id);
     
     if (!job) {
       return NextResponse.json(
@@ -72,49 +73,16 @@ export async function GET(
         );
       }
       
-      const result = getExportResult(id);
+      const file = await readExportFile(id);
       
-      if (!result?.data) {
+      if (!file) {
         return NextResponse.json(
           { success: false, error: 'Export data not available' },
           { status: 404 }
         );
       }
       
-      // Determine content type
-      const contentTypes: Record<string, string> = {
-        json: 'application/json',
-        csv: 'text/csv',
-        parquet: 'application/octet-stream',
-        sqlite: 'application/vnd.sqlite3',
-      };
-      
-      const fileExtensions: Record<string, string> = {
-        json: 'json',
-        csv: 'csv',
-        parquet: 'parquet',
-        sqlite: 'db',
-      };
-      
-      const contentType = contentTypes[result.format] || 'application/octet-stream';
-      const extension = fileExtensions[result.format] || 'dat';
-      const filename = `export_${job.dataType}_${Date.now()}.${extension}`;
-      
-      // Convert Buffer or string to valid body type
-      const body = typeof result.data === 'string' 
-        ? result.data 
-        : new Uint8Array(result.data).buffer;
-
-      return new NextResponse(body as BodyInit, {
-        headers: {
-          'Content-Type': contentType,
-          'Content-Disposition': `attachment; filename="${filename}"`,
-          'Content-Length': result.byteSize.toString(),
-          'X-Checksum-SHA256': result.checksum,
-          'X-Record-Count': result.recordCount.toString(),
-          'X-Schema-Version': result.schemaVersion,
-        },
-      });
+      return exportFileResponse(file);
     }
     
     // Return job status

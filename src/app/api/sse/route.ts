@@ -11,7 +11,6 @@
 /**
  * Server-Sent Events (SSE) for Real-time Updates
  * 
- * Vercel-compatible alternative to WebSocket.
  * Streams news updates to connected clients.
  * 
  * Scalability:
@@ -21,7 +20,7 @@
  */
 
 import { type NextRequest } from 'next/server';
-import { getLatestNews, getBreakingNews } from '@/lib/crypto-news';
+import { getLatestNews, getBreakingNews, type NewsArticle } from '@/lib/crypto-news';
 import { SSE_MAX_DURATION_MS, sseCloseFrame, sseRetryFrame } from '@/lib/sse-lifetime';
 
 export const runtime = 'edge';
@@ -36,6 +35,18 @@ const MAX_CONCURRENT_SSE = parseInt(process.env.SSE_MAX_CONNECTIONS ?? '500', 10
 // (lib/sse-lifetime). Clients reconnect via EventSource's built-in retry.
 const MAX_CONNECTION_DURATION = SSE_MAX_DURATION_MS;
 let activeConnections = 0;
+const MAX_SOURCES = 10;
+
+/** The ten newest articles, from the named sources or from all of them. */
+async function latestArticles(sources: string[]): Promise<NewsArticle[]> {
+  if (sources.length <= 1) return (await getLatestNews(10, sources[0])).articles;
+
+  const results = await Promise.allSettled(sources.map((source) => getLatestNews(10, source)));
+  const loaded = results.flatMap((r) => (r.status === 'fulfilled' ? r.value.articles : []));
+  return [...new Map(loaded.map((article) => [article.link, article])).values()]
+    .sort((a, b) => Date.parse(b.pubDate) - Date.parse(a.pubDate))
+    .slice(0, 10);
+}
 
 export async function GET(request: NextRequest) {
   // --- Connection cap ---
@@ -48,8 +59,10 @@ export async function GET(request: NextRequest) {
   activeConnections++;
 
   const searchParams = request.nextUrl.searchParams;
-  const sources = searchParams.get('sources')?.split(',') || [];
-  const categories = searchParams.get('categories')?.split(',') || [];
+  const list = (name: string) =>
+    (searchParams.get(name) ?? '').split(',').map((s) => s.trim()).filter(Boolean);
+  const sources = [...new Set(list('sources'))].slice(0, MAX_SOURCES);
+  const categories = list('categories');
   const includeBreaking = searchParams.get('breaking') !== 'false';
 
   // Create a TransformStream for SSE
@@ -106,7 +119,7 @@ export async function GET(request: NextRequest) {
 
         try {
           // Fetch latest news
-          const news = await getLatestNews(10, sources[0] || undefined);
+          const news = { articles: await latestArticles(sources) };
           
           // Check for new articles
           if (news.articles.length > 0) {

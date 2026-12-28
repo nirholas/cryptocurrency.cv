@@ -202,7 +202,7 @@ Confidence: ${signal.confidence}%
 ⏰ Impact Window: ${signal.expectedImpactWindow}
 
 Caught by Alpha Signal Intelligence
-🔗 freecryptonews.io/alpha`;
+🔗 cryptocurrency.cv`;
 }
 
 export const ALPHA_BADGES: AlphaBadge[] = [

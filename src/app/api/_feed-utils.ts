@@ -162,7 +162,7 @@ export async function resolveFeed(
         articles: articles.slice(0, limit),
         meta: {
           title: 'Crypto Vision News - All Sources',
-          description: 'News aggregated from 300+ crypto news sources - 100% FREE',
+          description: 'News aggregated from 300+ crypto news sources',
           feedUrl: `${BASE_URL}${path}`,
         },
       };

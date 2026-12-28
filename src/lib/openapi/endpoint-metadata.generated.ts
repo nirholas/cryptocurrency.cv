@@ -8,8 +8,8 @@
  * AUTO-GENERATED — Do not edit manually.
  * Run: node scripts/generate-endpoint-metadata.js
  *
- * Generated: 2026-12-28T07:29:50.297Z
- * Total endpoints: 398
+ * Generated: 2026-12-28T07:43:24.217Z
+ * Total endpoints: 399
  *
  * Comprehensive endpoint metadata for OpenAPI spec generation,
  * x402 Bazaar agent discovery, and API documentation.
@@ -25,7 +25,7 @@ export interface EndpointMetaExtended extends EndpointMeta {
 }
 
 /**
- * Complete endpoint metadata for all 398 discoverable API routes.
+ * Complete endpoint metadata for all 399 discoverable API routes.
  * Used by the OpenAPI generator, documentation tools, and agent discovery.
  */
 export const ENDPOINT_METADATA_FULL: Record<string, EndpointMetaExtended> = {
@@ -1174,17 +1174,15 @@ export const ENDPOINT_METADATA_FULL: Record<string, EndpointMetaExtended> = {
 
   "/api/export/jobs": {
     description: "Check status of async export jobs",
-    parameters: {
-      status: { type: "string", description: "Filter by status" },
-      cleanup: { type: "string", description: "Filter by cleanup" },
-      maxAge: { type: "number", description: "Filter by maxAge", default: "3600000" },
-    },
-    outputSchemas: {"GET":{"type":"object","properties":{"success":{"type":"boolean"},"count":{"type":"number"},"jobs":{"type":"array"},"_links":{"type":"object"}}}},
   },
 
   "/api/export/jobs/{jobId}": {
     description: "Export Job Status API Get status of a specific export job",
     methods: ["GET", "DELETE"],
+  },
+
+  "/api/export/jobs/{jobId}/download": {
+    description: "Export Jobs API List and manage export jobs",
   },
 
   "/api/exports": {
@@ -1194,7 +1192,7 @@ export const ENDPOINT_METADATA_FULL: Record<string, EndpointMetaExtended> = {
       schema: { type: "string", description: "Filter by schema" },
       archives: { type: "string", description: "Filter by archives" },
     },
-    outputSchemas: {"GET":{"type":"object","properties":{"success":{"type":"boolean"},"schemaVersion":{"type":"string"},"schemas":{},"formats":{"type":"array"},"compression":{"type":"array"},"archives":{},"count":{"type":"number"},"jobs":{}}},"POST":{"type":"object","properties":{"success":{"type":"boolean"},"archive":{},"message":{"type":"string"},"job":{},"statusUrl":{"type":"string"},"downloadUrl":{"type":"string"}}}},
+    outputSchemas: {"GET":{"type":"object","properties":{"success":{"type":"boolean"},"schemaVersion":{"type":"string"},"schemas":{},"formats":{"type":"array"},"compression":{"type":"array"},"archives":{},"count":{"type":"number"},"message":{"type":"string"}}},"POST":{"type":"object","properties":{"success":{"type":"boolean"},"archive":{},"message":{"type":"string"},"job":{},"statusUrl":{"type":"string"},"downloadUrl":{"type":"string"}}}},
   },
 
   "/api/exports/{id}": {
@@ -1321,7 +1319,7 @@ export const ENDPOINT_METADATA_FULL: Record<string, EndpointMetaExtended> = {
     parameters: {
       network: { type: "string", description: "Network name (e.g., ethereum, bitcoin)", default: "ethereum" },
     },
-    outputSchemas: {"GET":{"type":"object","properties":{"network":{"type":"string"},"unit":{"type":"string"},"fast":{"type":"object"},"standard":{"type":"object"},"slow":{"type":"object"},"economy":{"type":"object"},"minimum":{},"timestamp":{"type":"string"},"source":{"type":"string"},"baseFee":{},"lastBlock":{},"note":{"type":"string"}}}},
+    outputSchemas: {"GET":{"type":"object","properties":{"network":{"type":"string"},"unit":{"type":"string"},"fast":{"type":"object"},"standard":{"type":"object"},"slow":{"type":"object"},"economy":{"type":"object"},"minimum":{},"timestamp":{},"source":{},"baseFee":{},"lastBlock":{}}}},
   },
 
   "/api/gas/history": {
@@ -2071,7 +2069,7 @@ export const ENDPOINT_METADATA_FULL: Record<string, EndpointMetaExtended> = {
 
   "/api/premium": {
     description: "Premium tier overview and features",
-    outputSchemas: {"GET":{"type":"object","properties":{"name":{"type":"string"},"version":{"type":"string"},"description":{"type":"string"},"quickStart":{"type":"object"},"payment":{},"accessPasses":{"type":"array"},"categories":{},"freeEndpoints":{"type":"array"},"valueComparison":{"type":"object"},"sdks":{"type":"object"},"support":{"type":"object"}}}},
+    outputSchemas: {"GET":{"type":"object","properties":{"name":{"type":"string"},"version":{"type":"string"},"description":{"type":"string"},"quickStart":{"type":"object"},"payment":{},"categories":{},"freeEndpoints":{"type":"array"},"valueComparison":{"type":"object"},"sdks":{"type":"object"},"support":{"type":"object"}}}},
   },
 
   "/api/premium/ai/analyze": {
@@ -2629,8 +2627,6 @@ export const ENDPOINT_METADATA_FULL: Record<string, EndpointMetaExtended> = {
     description: "Server-Sent Events connection for real-time updates",
     streaming: true,
     parameters: {
-      sources: { type: "string", description: "Comma-separated list of sources" },
-      categories: { type: "string", description: "Filter by categories" },
       breaking: { type: "string", description: "Filter by breaking" },
     },
   },
@@ -3333,12 +3329,13 @@ export const ENDPOINT_METADATA_FULL: Record<string, EndpointMetaExtended> = {
     description: "DeFi yield farming opportunities",
     parameters: {
       chain: { type: "string", description: "Blockchain network (e.g., ethereum, solana)" },
+      project: { type: "string", description: "DeFi project or protocol name" },
       limit: { type: "number", description: "Maximum number of results to return", default: "10" },
     },
-    outputSchemas: {"GET":{"type":"object","properties":{"chain":{},"count":{"type":"number"},"yields":{},"timestamp":{"type":"string"},"source":{"type":"string"}}}},
+    outputSchemas: {"GET":{"type":"object","properties":{"chain":{},"count":{"type":"number"},"yields":{},"timestamp":{"type":"string"},"source":{"type":"string"}},"additionalProperties":true}},
   },
 
 };
 
 /** Total documented endpoints. */
-export const ENDPOINT_COUNT = 398;
+export const ENDPOINT_COUNT = 399;

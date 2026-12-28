@@ -24,17 +24,20 @@ export const revalidate = 300; // 5 minutes
 export async function GET(request: NextRequest) {
   const { searchParams } = new URL(request.url);
   const chain = searchParams.get('chain');
+  const project = searchParams.get('project');
   const limit = intParam(searchParams, 'limit', { fallback: 10, min: 1, max: 50 });
 
   try {
     const pools = await getLlamaYieldPools();
     const chainLower = chain?.toLowerCase();
+    const projectLower = project?.toLowerCase();
 
     // filter() copies, so sorting never touches the shared cached array.
     const topPools = pools
       .filter(
         (p) =>
           (!chainLower || p.chain.toLowerCase() === chainLower) &&
+          (!projectLower || p.project.toLowerCase() === projectLower) &&
           (p.apy ?? 0) > 0 &&
           p.tvlUsd > 100000,
       )
@@ -57,6 +60,7 @@ export async function GET(request: NextRequest) {
 
     return NextResponse.json({
       chain: chain || 'all',
+      ...(project && { project }),
       count: topPools.length,
       yields: topPools,
       timestamp: new Date().toISOString(),

@@ -42,56 +42,21 @@ export async function GET() {
         step2: 'Receive 402 response with payment requirements',
         step3: 'Pay with USDC using any x402-compatible wallet',
         step4: 'Include payment proof in header and receive data',
-        example: `curl -H "X-Payment: <base64-payment>" https://api.example.com/api/premium/ai/sentiment`,
+        example: `curl -H "X-Payment: <base64-payment>" https://cryptocurrency.cv/api/premium/ai/sentiment`,
       },
 
       // Payment info
       payment: pricingInfo.paymentInfo,
-
-      // Pricing tiers
-      accessPasses: [
-        {
-          name: '1 Hour Pass',
-          path: '/api/premium/pass/hour',
-          price: '$0.25',
-          duration: '1 hour',
-          benefits: ['All premium endpoints', 'No per-request fees', 'Higher rate limits'],
-        },
-        {
-          name: '24 Hour Pass',
-          path: '/api/premium/pass/day',
-          price: '$2.00',
-          duration: '24 hours',
-          benefits: [
-            'All premium endpoints',
-            'No per-request fees',
-            'Highest rate limits',
-            'Priority support',
-          ],
-        },
-        {
-          name: 'Weekly Pass',
-          path: '/api/premium/pass/week',
-          price: '$10.00',
-          duration: '7 days',
-          benefits: [
-            'All premium endpoints',
-            'No per-request fees',
-            'Highest rate limits',
-            'Priority support',
-          ],
-        },
-      ],
 
       // Endpoints by category
       categories: endpointsByCategory,
 
       // Free alternatives
       freeEndpoints: [
-        { path: '/api/market/coins', description: 'Basic market data (limited)' },
+        { path: '/api/market/coins', description: 'Market data' },
         { path: '/api/trending', description: 'Trending coins' },
         { path: '/api/news', description: 'Latest crypto news' },
-        { path: '/api/charts/history', description: 'Price history (30 days)' },
+        { path: '/api/charts', description: 'Price history' },
         { path: '/api/sentiment', description: 'Basic sentiment (limited)' },
       ],
 
@@ -123,8 +88,8 @@ export async function GET() {
       // Support
       support: {
         documentation: '/docs/api',
-        github: 'https://github.com/nirholas/crypto-data-aggregator',
-        issues: 'https://github.com/nirholas/crypto-data-aggregator/issues',
+        github: 'https://github.com/nirholas/cryptocurrency.cv',
+        issues: 'https://github.com/nirholas/cryptocurrency.cv/issues',
       },
     },
     {

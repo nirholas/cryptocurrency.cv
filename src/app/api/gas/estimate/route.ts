@@ -10,9 +10,9 @@
 
 import { type NextRequest, NextResponse } from 'next/server';
 import { getRecommendedFees } from '@/lib/bitcoin-onchain';
+import { getEthereumGasSnapshot } from '@/lib/gas-snapshot';
 
-export const runtime = 'edge';
-export const revalidate = 30;
+export const dynamic = 'force-dynamic';
 
 /**
  * GET /api/gas/estimate
@@ -67,66 +67,29 @@ export async function GET(request: NextRequest): Promise<NextResponse> {
       );
     }
 
-    // Ethereum gas via Etherscan
-    const etherscanKey = process.env.ETHERSCAN_API_KEY || '';
-    const etherscanUrl = `https://api.etherscan.io/v2/api?chainid=1&module=gastracker&action=gasoracle${etherscanKey ? `&apikey=${etherscanKey}` : ''}`;
-
-    const response = await fetch(etherscanUrl, {
-      next: { revalidate: 30 },
-    });
-
-    if (response.ok) {
-      const data = await response.json();
-
-      if (data.status === '1' && data.result) {
-        return NextResponse.json(
-          {
-            network: 'ethereum',
-            unit: 'gwei',
-            baseFee: parseFloat(data.result.suggestBaseFee) || null,
-            fast: {
-              value: parseInt(data.result.FastGasPrice),
-              label: 'Fast (~15 sec)',
-            },
-            standard: {
-              value: parseInt(data.result.ProposeGasPrice),
-              label: 'Standard (~30 sec)',
-            },
-            slow: {
-              value: parseInt(data.result.SafeGasPrice),
-              label: 'Safe (~1 min)',
-            },
-            lastBlock: data.result.LastBlock,
-            timestamp: new Date().toISOString(),
-            source: 'etherscan',
-          },
-          {
-            headers: {
-              'Cache-Control': 'public, s-maxage=30, stale-while-revalidate=60',
-              'Access-Control-Allow-Origin': '*',
-            },
-          },
-        );
-      }
+    const gas = await getEthereumGasSnapshot();
+    if (!gas) {
+      return NextResponse.json(
+        { error: 'Gas prices are temporarily unavailable' },
+        { status: 503, headers: { 'Cache-Control': 'no-store', 'Retry-After': '15' } },
+      );
     }
 
-    // Fallback estimate
     return NextResponse.json(
       {
         network: 'ethereum',
         unit: 'gwei',
-        baseFee: null,
-        fast: { value: 50, label: 'Fast (~15 sec)' },
-        standard: { value: 30, label: 'Standard (~30 sec)' },
-        slow: { value: 20, label: 'Safe (~1 min)' },
-        lastBlock: null,
-        timestamp: new Date().toISOString(),
-        source: 'estimate',
-        note: 'Estimates based on typical gas prices. Add ETHERSCAN_API_KEY for live data.',
+        baseFee: gas.baseFee,
+        fast: { value: gas.high.gwei, label: 'Fast (~15 sec)' },
+        standard: { value: gas.medium.gwei, label: 'Standard (~30 sec)' },
+        slow: { value: gas.low.gwei, label: 'Safe (~1 min)' },
+        lastBlock: gas.lastBlock,
+        timestamp: gas.timestamp,
+        source: gas.source,
       },
       {
         headers: {
-          'Cache-Control': 'public, s-maxage=30, stale-while-revalidate=60',
+          'Cache-Control': 'public, s-maxage=15, stale-while-revalidate=30',
           'Access-Control-Allow-Origin': '*',
         },
       },

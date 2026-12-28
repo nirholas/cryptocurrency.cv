@@ -11,9 +11,8 @@
 /**
  * WebSocket API Route
  * 
- * Note: Vercel doesn't support native WebSocket in Edge functions.
- * This provides a polling fallback and instructions for WS setup.
- * For true WebSocket, deploy the standalone ws-server.ts to Railway/Render.
+ * The site streams over Server-Sent Events. WebSocket needs the standalone
+ * ws-server.js, which docker-compose.yml runs beside the app.
  */
 
 import { type NextRequest, NextResponse } from 'next/server';
@@ -21,7 +20,6 @@ import { getStats } from '@/lib/websocket';
 
 export const runtime = 'edge';
 
-// Server-Sent Events for real-time updates (Vercel-compatible)
 export async function GET(request: NextRequest) {
   const searchParams = request.nextUrl.searchParams;
   const mode = searchParams.get('mode');
@@ -31,7 +29,7 @@ export async function GET(request: NextRequest) {
     return NextResponse.json({
       message: 'WebSocket server stats',
       stats: getStats(),
-      wsEndpoint: process.env.WS_ENDPOINT || 'wss://your-ws-server.railway.app',
+      wsEndpoint: process.env.WS_ENDPOINT || null,
       sseEndpoint: '/api/sse',
     });
   }
@@ -40,9 +38,8 @@ export async function GET(request: NextRequest) {
   return NextResponse.json({
     message: 'WebSocket endpoint info',
     instructions: {
-      vercel: 'Vercel Edge does not support WebSocket. Use SSE endpoint instead.',
-      sse: '/api/sse - Server-Sent Events endpoint (Vercel compatible)',
-      websocket: 'Deploy ws-server.ts to Railway/Render for full WebSocket support',
+      sse: '/api/sse - Server-Sent Events endpoint',
+      websocket: 'Self-hosted only: run ws-server.js (the websocket service in docker-compose.yml)',
     },
     endpoints: {
       sse: '/api/sse',
@@ -52,10 +49,10 @@ export async function GET(request: NextRequest) {
     example: {
       sse: `
 const events = new EventSource('/api/sse?sources=coindesk,theblock');
-events.onmessage = (e) => console.log(JSON.parse(e.data));
+events.addEventListener('news', (e) => console.log(JSON.parse(e.data)));
       `.trim(),
       websocket: `
-const ws = new WebSocket('wss://your-ws-server.railway.app');
+const ws = new WebSocket('ws://localhost:8080');
 ws.onopen = () => ws.send(JSON.stringify({ type: 'subscribe', payload: { sources: ['coindesk'] } }));
 ws.onmessage = (e) => console.log(JSON.parse(e.data));
       `.trim(),
