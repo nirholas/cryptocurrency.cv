@@ -48,6 +48,15 @@ describe("OrderBook spread", () => {
     expect(screen.getByText(OVERLAP_NOTE)).toBeTruthy();
   });
 
+  it("rounds a spread below one dollar", async () => {
+    renderBook({
+      bids: [level(48412.67)],
+      asks: [level(48406.17)],
+      bestValidSpread: { exchange: "binance", spread: 0.009990150002, spreadPercent: 0.0000206 },
+    });
+    expect((await screen.findAllByText("$0.01")).length).toBe(2);
+  });
+
   it("never shows a negative spread when no single exchange has a valid one", async () => {
     const { container } = renderBook({
       bids: [level(101)],

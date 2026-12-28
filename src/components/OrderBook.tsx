@@ -45,6 +45,11 @@ function formatPrice(n: number): string {
   return n.toPrecision(4);
 }
 
+/** Two significant digits are enough below $1, so 0.00999 reads as 0.01. */
+function formatSpread(n: number): string {
+  return n >= 1 ? formatPrice(n) : String(Number(n.toPrecision(2)));
+}
+
 function formatAmount(n: number): string {
   if (n >= 1_000_000) return `${(n / 1_000_000).toFixed(2)}M`;
   if (n >= 1_000) return `${(n / 1_000).toFixed(2)}K`;
@@ -192,7 +197,7 @@ export default function OrderBook({
           <div className="flex items-center gap-2 mt-1">
             <span className="text-xs text-text-tertiary">Spread:</span>
             <span className="text-xs font-medium text-text-primary">
-              ${formatPrice(data.spread.value)}
+              ${formatSpread(data.spread.value)}
             </span>
             <span className="text-[10px] text-text-tertiary">
               ({data.spread.percent.toFixed(3)}%)
@@ -271,7 +276,7 @@ export default function OrderBook({
                 SPREAD
               </span>
               <span className="text-xs font-bold text-text-primary">
-                {data.spread ? `$${formatPrice(data.spread.value)}` : "n/a"}
+                {data.spread ? `$${formatSpread(data.spread.value)}` : "n/a"}
               </span>
             </div>
 
