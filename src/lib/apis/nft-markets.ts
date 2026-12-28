@@ -11,20 +11,25 @@
 /**
  * NFT Market APIs Integration
  * 
- * Multi-source NFT market data from OpenSea and Reservoir Protocol.
  * Collection stats, floor prices, sales volume, and trending data.
- * 
+ *
+ * OpenSea and Reservoir are used when a key is configured. The market overview
+ * and the trending list otherwise come from public tables that need no key:
+ * DefiLlama, then NFTPriceFloor, then CoinGecko.
+ *
  * @see https://docs.opensea.io/
- * @see https://docs.reservoir.tools/
  * @module lib/apis/nft-markets
  */
 
+import { cache, withCache } from '@/lib/cache';
 import { resilientFetchResponse } from '@/lib/resilient-fetch';
 
 const OPENSEA_URL = 'https://api.opensea.io/api/v2';
 const RESERVOIR_URL = 'https://api.reservoir.tools';
 const OPENSEA_API_KEY = process.env.OPENSEA_API_KEY || '';
 const RESERVOIR_API_KEY = process.env.RESERVOIR_API_KEY || '';
+const USER_AGENT = 'FreeCryptoNews/1.0 (+https://cryptocurrency.cv)';
+const CONTRACT_ADDRESS = /^0x[0-9a-f]{40}$/i;
 
 // =============================================================================
 // Types
@@ -89,14 +94,24 @@ export interface TrendingCollection {
 
 export interface NFTMarketOverview {
   totalVolume24h: number;
-  totalVolume7d: number;
+  /** null when the provider has no 7-day figures */
+  totalVolume7d: number | null;
   totalSales24h: number;
+  /** Median floor of the 50 most traded collections: one 1,500 ETH floor would swamp a mean */
   averageFloorPrice: number;
   topCollections: TrendingCollection[];
   recentSales: NFTSale[];
   volumeByChain: Record<string, number>;
   volumeByMarketplace: Record<string, number>;
   timestamp: string;
+  /** Unit of every price and volume above */
+  currency: 'ETH';
+  /** null when the provider reports no USD figures */
+  totalVolume24hUsd: number | null;
+  /** How many collections had a sale in the last 24h; the totals cover all of them */
+  collectionsTraded24h: number;
+  /** null when every provider failed; the figures above are then unknown, not zero */
+  source: NFTDataSource | null;
 }
 
 export interface CollectionActivity {
@@ -170,9 +185,11 @@ async function openseaFetch<T>(endpoint: string, params?: Record<string, string>
 }
 
 /**
- * Fetch from Reservoir API
+ * Fetch from Reservoir API. Skipped without a key: the public host is gone.
  */
 async function reservoirFetch<T>(endpoint: string, params?: Record<string, string>): Promise<T | null> {
+  if (!RESERVOIR_API_KEY) return null;
+
   try {
     const url = new URL(`${RESERVOIR_URL}${endpoint}`);
     if (params) {
@@ -183,11 +200,8 @@ async function reservoirFetch<T>(endpoint: string, params?: Record<string, strin
 
     const headers: Record<string, string> = {
       'Accept': 'application/json',
+      'x-api-key': RESERVOIR_API_KEY,
     };
-    
-    if (RESERVOIR_API_KEY) {
-      headers['x-api-key'] = RESERVOIR_API_KEY;
-    }
 
     const response = await resilientFetchResponse(url.toString(), {
       service: 'reservoir', timeoutMs: 8000, retries: 1,
@@ -340,12 +354,341 @@ function getEmptyStats(): CollectionStats {
   };
 }
 
+// =============================================================================
+// Keyless collection board
+// =============================================================================
+//
+// OpenSea needs a key and Reservoir has shut down, so the market overview and
+// the trending list are built from public collection tables. Everything is
+// expressed in ETH, the unit the rest of this module uses.
+
+export type NFTDataSource = 'reservoir' | 'defillama' | 'nftpricefloor' | 'coingecko';
+
+interface BoardRow {
+  slug: string;
+  name: string;
+  imageUrl: string;
+  contractAddress: string;
+  chain: string;
+  floorEth: number;
+  floorChange24h: number;
+  floorChange7d: number;
+  volume24hEth: number;
+  volume24hUsd: number | null;
+  volumeChange24h: number;
+  /** null when the provider has no 7-day figure */
+  volume7dEth: number | null;
+  volumeChange7d: number;
+  sales24h: number;
+  sales7d: number;
+  owners: number;
+  supply: number;
+  listed: number;
+}
+
+interface CollectionBoard {
+  source: Exclude<NFTDataSource, 'reservoir'>;
+  rows: BoardRow[];
+}
+
+const BOARD_TTL_SECONDS = 300;
+/** A provider that fails is left alone this long, so its timeout is not paid on every refresh. */
+const PROVIDER_COOLDOWN_MS = 10 * 60_000;
+const providerSkipUntil = new Map<string, number>();
+
+/** Finite number from a JSON number or numeric string, else 0. */
+function num(value: unknown): number {
+  const n = typeof value === 'string' && value.trim() !== '' ? Number(value) : value;
+  return typeof n === 'number' && Number.isFinite(n) ? n : 0;
+}
+
+function median(values: number[]): number {
+  if (values.length === 0) return 0;
+  const sorted = [...values].sort((a, b) => a - b);
+  return sorted[Math.floor(sorted.length / 2)];
+}
+
+async function boardFetch<T>(service: string, url: string, headers: Record<string, string> = {}): Promise<T> {
+  const response = await resilientFetchResponse(url, {
+    service,
+    timeoutMs: 4000,
+    retries: 0,
+    headers: { Accept: 'application/json', 'User-Agent': USER_AGENT, ...headers },
+    next: { revalidate: BOARD_TTL_SECONDS },
+  });
+  if (!response.ok) throw new Error(`HTTP ${response.status}`);
+  return (await response.json()) as T;
+}
+
+interface LlamaCollection {
+  collectionId?: string;
+  name?: string;
+  image?: string;
+  floor?: number;
+  floorPrice?: number;
+  floorPricePctChange1Day?: number;
+  floorPricePctChange7Day?: number;
+  volume1d?: number;
+  volume7d?: number;
+  salesCount1d?: number;
+  salesCount7d?: number;
+  totalSupply?: number;
+  onSaleCount?: number;
+}
+
+/** DefiLlama: volumes and floors are in ETH. */
+async function fetchLlamaRows(): Promise<BoardRow[]> {
+  const body = await boardFetch<LlamaCollection[] | { data?: LlamaCollection[] }>(
+    'defillama-nft',
+    'https://nft.llama.fi/collections',
+  );
+  const list = Array.isArray(body) ? body : (body?.data ?? []);
+  return list
+    .filter((c) => c?.name)
+    .map((c) => ({
+      slug: c.collectionId ?? '',
+      name: c.name ?? '',
+      imageUrl: c.image ?? '',
+      contractAddress: CONTRACT_ADDRESS.test(c.collectionId ?? '') ? (c.collectionId ?? '') : '',
+      chain: 'ethereum',
+      floorEth: num(c.floor ?? c.floorPrice),
+      floorChange24h: num(c.floorPricePctChange1Day),
+      floorChange7d: num(c.floorPricePctChange7Day),
+      volume24hEth: num(c.volume1d),
+      volume24hUsd: null,
+      volumeChange24h: 0,
+      volume7dEth: num(c.volume7d),
+      volumeChange7d: 0,
+      sales24h: num(c.salesCount1d),
+      sales7d: num(c.salesCount7d),
+      owners: 0,
+      supply: num(c.totalSupply),
+      listed: num(c.onSaleCount),
+    }));
+}
+
+interface PeriodStats {
+  val24h?: number;
+  diff24h?: number;
+  val7d?: number;
+  diff7d?: number;
+}
+
+interface PriceFloorProject {
+  name?: string;
+  slug?: string;
+  blockchain?: string;
+  nativeCurrency?: string;
+  providerCollectionId?: string;
+  stats?: {
+    totalSupply?: number;
+    listedCount?: number;
+    totalOwners?: number;
+    floorInfo?: { currentFloorNative?: number; currentFloorUsd?: number };
+    floorTemporalityUsd?: { diff24h?: number; diff7d?: number };
+    salesTemporalityUsd?: { volume?: PeriodStats; count?: PeriodStats };
+  };
+}
+
 /**
- * Get trending collections
+ * NFTPriceFloor: about 1,800 collections on every major chain. Native amounts
+ * come in ETH, MATIC, SOL, BTC and others (and are sometimes missing), so
+ * everything is converted from USD with the ETH price the same payload implies.
  */
-export async function getTrendingCollections(
-  period: '1h' | '6h' | '24h' | '7d' = '24h',
-  limit: number = 25
+async function fetchPriceFloorRows(): Promise<BoardRow[]> {
+  const list = await boardFetch<PriceFloorProject[]>(
+    'nftpricefloor',
+    'https://api-bff.nftpricefloor.com/projects',
+  );
+  if (!Array.isArray(list)) return [];
+
+  const ethUsd = median(
+    list
+      .filter((p) => p?.nativeCurrency === 'eth')
+      .map((p) => {
+        const native = num(p.stats?.floorInfo?.currentFloorNative);
+        // Dust floors are rounded too coarsely to imply a price.
+        return native >= 0.05 ? num(p.stats?.floorInfo?.currentFloorUsd) / native : 0;
+      })
+      .filter((price) => price > 0),
+  );
+  if (ethUsd <= 0) return [];
+
+  return list
+    .filter((p) => p?.name && p.stats)
+    .map((p) => {
+      const { stats } = p;
+      const volume = stats?.salesTemporalityUsd?.volume;
+      const count = stats?.salesTemporalityUsd?.count;
+      const id = p.providerCollectionId ?? '';
+      return {
+        slug: p.slug ?? '',
+        name: p.name ?? '',
+        imageUrl: '',
+        contractAddress: CONTRACT_ADDRESS.test(id) ? id : '',
+        chain: p.blockchain ?? 'ethereum',
+        floorEth: num(stats?.floorInfo?.currentFloorUsd) / ethUsd,
+        floorChange24h: num(stats?.floorTemporalityUsd?.diff24h),
+        floorChange7d: num(stats?.floorTemporalityUsd?.diff7d),
+        volume24hEth: num(volume?.val24h) / ethUsd,
+        volume24hUsd: num(volume?.val24h),
+        volumeChange24h: num(volume?.diff24h),
+        volume7dEth: num(volume?.val7d) / ethUsd,
+        volumeChange7d: num(volume?.diff7d),
+        sales24h: num(count?.val24h),
+        sales7d: num(count?.val7d),
+        owners: num(stats?.totalOwners),
+        supply: num(stats?.totalSupply),
+        listed: num(stats?.listedCount),
+      };
+    });
+}
+
+/** CoinGecko's keyless tier has no volume ranking, so ask for the largest collections one by one. */
+const COINGECKO_COLLECTIONS = [
+  'cryptopunks',
+  'bored-ape-yacht-club',
+  'mutant-ape-yacht-club',
+  'pudgy-penguins',
+  'lilpudgys',
+  'azuki',
+  'milady-maker',
+  'moonbirds',
+];
+
+interface CoinGeckoCollection {
+  id?: string;
+  name?: string;
+  contract_address?: string;
+  asset_platform_id?: string;
+  image?: { small?: string };
+  floor_price?: { native_currency?: number };
+  floor_price_24h_percentage_change?: { native_currency?: number };
+  floor_price_7d_percentage_change?: { native_currency?: number };
+  volume_24h?: { native_currency?: number; usd?: number };
+  volume_24h_percentage_change?: { native_currency?: number };
+  one_day_sales?: number;
+  number_of_unique_addresses?: number;
+  total_supply?: number;
+}
+
+async function fetchCoinGeckoRows(): Promise<BoardRow[]> {
+  const headers: Record<string, string> = process.env.COINGECKO_API_KEY
+    ? { 'x-cg-demo-api-key': process.env.COINGECKO_API_KEY }
+    : {};
+  const results = await Promise.allSettled(
+    COINGECKO_COLLECTIONS.map((id) =>
+      boardFetch<CoinGeckoCollection>('coingecko-nft', `https://api.coingecko.com/api/v3/nfts/${id}`, headers),
+    ),
+  );
+  return results
+    .flatMap((r) => (r.status === 'fulfilled' && r.value?.name ? [r.value] : []))
+    .map((c) => ({
+      slug: c.id ?? '',
+      name: c.name ?? '',
+      imageUrl: c.image?.small ?? '',
+      contractAddress: c.contract_address ?? '',
+      chain: c.asset_platform_id ?? 'ethereum',
+      floorEth: num(c.floor_price?.native_currency),
+      floorChange24h: num(c.floor_price_24h_percentage_change?.native_currency),
+      floorChange7d: num(c.floor_price_7d_percentage_change?.native_currency),
+      volume24hEth: num(c.volume_24h?.native_currency),
+      volume24hUsd: num(c.volume_24h?.usd),
+      volumeChange24h: num(c.volume_24h_percentage_change?.native_currency),
+      volume7dEth: null,
+      volumeChange7d: 0,
+      sales24h: num(c.one_day_sales),
+      sales7d: 0,
+      owners: num(c.number_of_unique_addresses),
+      supply: num(c.total_supply),
+      listed: 0,
+    }));
+}
+
+const BOARD_PROVIDERS: Array<{ source: CollectionBoard['source']; load: () => Promise<BoardRow[]> }> = [
+  { source: 'defillama', load: fetchLlamaRows },
+  { source: 'nftpricefloor', load: fetchPriceFloorRows },
+  { source: 'coingecko', load: fetchCoinGeckoRows },
+];
+
+/**
+ * First provider that reports any 24h volume. Cached for five minutes; if all
+ * of them fail, the last good board is served for up to an hour, then it throws.
+ */
+async function getCollectionBoard(): Promise<CollectionBoard> {
+  return withCache(cache, 'nft:collection-board', BOARD_TTL_SECONDS, async () => {
+    const failures: string[] = [];
+    for (const { source, load } of BOARD_PROVIDERS) {
+      if (Date.now() < (providerSkipUntil.get(source) ?? 0)) {
+        failures.push(`${source}: cooling down`);
+        continue;
+      }
+      try {
+        const rows = await load();
+        if (rows.some((row) => row.volume24hEth > 0)) return { source, rows };
+        failures.push(`${source}: no volume data`);
+      } catch (error) {
+        failures.push(`${source}: ${error instanceof Error ? error.message : String(error)}`);
+      }
+      providerSkipUntil.set(source, Date.now() + PROVIDER_COOLDOWN_MS);
+    }
+    throw new Error(`No NFT market provider available (${failures.join('; ')})`);
+  });
+}
+
+/** Highest volume first; equal volumes are ordered by floor change. */
+function rankBoard(rows: BoardRow[], period: '24h' | '7d'): TrendingCollection[] {
+  const volumeOf = (row: BoardRow) => (period === '7d' ? (row.volume7dEth ?? 0) : row.volume24hEth);
+  const floorChangeOf = (row: BoardRow) => (period === '7d' ? row.floorChange7d : row.floorChange24h);
+
+  return rows
+    .filter((row) => volumeOf(row) > 0)
+    .sort((a, b) => volumeOf(b) - volumeOf(a) || floorChangeOf(b) - floorChangeOf(a))
+    .map((row, index) => {
+      const volumeChange = period === '7d' ? row.volumeChange7d : row.volumeChange24h;
+      const salesCount = period === '7d' ? row.sales7d : row.sales24h;
+      return {
+        rank: index + 1,
+        collection: {
+          slug: row.slug,
+          name: row.name,
+          description: '',
+          imageUrl: row.imageUrl,
+          contractAddress: row.contractAddress,
+          chain: row.chain,
+          createdDate: '',
+          stats: {
+            ...getEmptyStats(),
+            floorPrice: row.floorEth,
+            floorPriceChange24h: row.floorChange24h,
+            floorPriceChange7d: row.floorChange7d,
+            volume24h: row.volume24hEth,
+            volumeChange24h: row.volumeChange24h,
+            volume7d: row.volume7dEth ?? 0,
+            sales24h: row.sales24h,
+            averagePrice24h: row.sales24h > 0 ? row.volume24hEth / row.sales24h : 0,
+            numOwners: row.owners,
+            totalSupply: row.supply,
+            listedCount: row.listed,
+            marketCap: row.floorEth * row.supply,
+          },
+          verified: false,
+        },
+        volume24h: volumeOf(row),
+        volumeChange,
+        salesCount,
+        // Log scale and a capped change keep one-sale collections with a
+        // four-digit percentage from outranking the active ones.
+        trendScore:
+          Math.log10(1 + volumeOf(row)) * 25 + Math.max(-50, Math.min(50, volumeChange)) * 0.5,
+      };
+    });
+}
+
+/** Trending collections from Reservoir; empty without a key or when it fails. */
+async function getReservoirTrending(
+  period: '1h' | '6h' | '24h' | '7d',
+  limit: number
 ): Promise<TrendingCollection[]> {
   const data = await reservoirFetch<{
     collections: Array<{
@@ -402,6 +745,26 @@ export async function getTrendingCollections(
     salesCount: c.salesCount?.[period === '24h' ? '1day' : period] || 0,
     trendScore: (c.volumeChange?.['1day'] || 0) * 0.5 + (c.salesCount?.['1day'] || 0) * 0.3,
   }));
+}
+
+/**
+ * Get trending collections, highest volume first. The keyless providers only
+ * have daily and weekly figures, so `1h` and `6h` return the daily ranking.
+ */
+export async function getTrendingCollections(
+  period: '1h' | '6h' | '24h' | '7d' = '24h',
+  limit: number = 25
+): Promise<TrendingCollection[]> {
+  const fromReservoir = await getReservoirTrending(period, limit);
+  if (fromReservoir.length > 0) return fromReservoir;
+
+  try {
+    const board = await getCollectionBoard();
+    return rankBoard(board.rows, period === '7d' ? '7d' : '24h').slice(0, limit);
+  } catch (error) {
+    console.error('NFT trending collections unavailable:', error);
+    return [];
+  }
 }
 
 /**
@@ -543,14 +906,10 @@ export async function getCollectionActivity(
  * Get NFT market overview
  */
 export async function getNFTMarketOverview(): Promise<NFTMarketOverview> {
-  const [trending, recentSales] = await Promise.all([
-    getTrendingCollections('24h', 50),
+  const [reservoir, recentSales] = await Promise.all([
+    getReservoirTrending('24h', 50),
     getRecentSales(100),
   ]);
-
-  const totalVolume24h = trending.reduce((sum, t) => sum + t.volume24h, 0);
-  const totalSales24h = trending.reduce((sum, t) => sum + t.salesCount, 0);
-  const avgFloorPrice = trending.reduce((sum, t) => sum + t.collection.stats.floorPrice, 0) / Math.max(trending.length, 1);
 
   // Volume by marketplace
   const volumeByMarketplace: Record<string, number> = {};
@@ -558,16 +917,49 @@ export async function getNFTMarketOverview(): Promise<NFTMarketOverview> {
     volumeByMarketplace[sale.marketplace] = (volumeByMarketplace[sale.marketplace] || 0) + sale.priceUsd;
   });
 
+  let source: NFTDataSource | null = reservoir.length > 0 ? 'reservoir' : null;
+  let traded = reservoir;
+  let totalVolume24hUsd: number | null = null;
+  let totalVolume7d: number | null =
+    reservoir.length > 0 ? reservoir.reduce((sum, t) => sum + t.collection.stats.volume7d, 0) : null;
+
+  if (!source) {
+    try {
+      const board = await getCollectionBoard();
+      source = board.source;
+      traded = rankBoard(board.rows, '24h');
+      totalVolume24hUsd = board.rows.some(row => row.volume24hUsd !== null)
+        ? board.rows.reduce((sum, row) => sum + (row.volume24hUsd ?? 0), 0)
+        : null;
+      totalVolume7d = board.rows.some(row => row.volume7dEth !== null)
+        ? board.rows.reduce((sum, row) => sum + (row.volume7dEth ?? 0), 0)
+        : null;
+    } catch (error) {
+      console.error('NFT market overview unavailable:', error);
+    }
+  }
+
+  const volumeByChain: Record<string, number> = {};
+  for (const { collection, volume24h } of traded) {
+    volumeByChain[collection.chain] = (volumeByChain[collection.chain] || 0) + volume24h;
+  }
+
+  const floors = traded.slice(0, 50).map(t => t.collection.stats.floorPrice).filter(floor => floor > 0);
+
   return {
-    totalVolume24h,
-    totalVolume7d: totalVolume24h * 7, // Estimate
-    totalSales24h,
-    averageFloorPrice: avgFloorPrice,
-    topCollections: trending.slice(0, 20),
+    totalVolume24h: traded.reduce((sum, t) => sum + t.volume24h, 0),
+    totalVolume7d,
+    totalSales24h: traded.reduce((sum, t) => sum + t.salesCount, 0),
+    averageFloorPrice: median(floors),
+    topCollections: traded.slice(0, 20),
     recentSales: recentSales.slice(0, 20),
-    volumeByChain: { ethereum: totalVolume24h },
+    volumeByChain,
     volumeByMarketplace,
     timestamp: new Date().toISOString(),
+    currency: 'ETH',
+    totalVolume24hUsd,
+    collectionsTraded24h: traded.length,
+    source,
   };
 }
 

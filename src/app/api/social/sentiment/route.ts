@@ -9,30 +9,47 @@
  */
 
 import { type NextRequest, NextResponse } from 'next/server';
-import { getMarketSentiment } from '@/lib/apis/lunarcrush';
+import { getCoinSentiment, getMarketSentiment, SENTIMENT_COINS } from '@/lib/apis/lunarcrush';
 
-export const runtime = 'edge';
+// Node.js runtime: the sentiment is built from the news feeds, and an edge route
+// would keep its own copy of the feed cache.
+export const runtime = 'nodejs';
 export const revalidate = 300;
+
+const CORS = { 'Access-Control-Allow-Origin': '*' };
 
 /**
  * GET /api/social/sentiment
- * Returns overall crypto market sentiment derived from social data.
- * Shorthand alias for /api/social/sentiment/market.
+ * Crypto market sentiment derived from social data and headlines.
+ *
+ * @param coin - ticker, name or id (`btc`, `bitcoin`); `asset` is accepted too.
+ *   The same fields then describe that coin, and `market` holds the overall mood.
  */
-export async function GET(_request: NextRequest): Promise<NextResponse> {
+export async function GET(request: NextRequest): Promise<NextResponse> {
+  const params = request.nextUrl.searchParams;
+  const coin = (params.get('coin') ?? params.get('asset') ?? '').trim();
+
+  if (coin && !/^\$?[\w .-]{1,40}$/.test(coin)) {
+    return NextResponse.json({ error: 'Invalid coin' }, { status: 400, headers: CORS });
+  }
+
   try {
-    const data = await getMarketSentiment();
+    const data = coin ? await getCoinSentiment(coin) : await getMarketSentiment();
+    if (!data) {
+      return NextResponse.json(
+        { error: `No social sentiment for "${coin}"`, supportedCoins: SENTIMENT_COINS },
+        { status: 404, headers: CORS },
+      );
+    }
 
     return NextResponse.json(data, {
-      headers: {
-        'Cache-Control': 'public, s-maxage=300, stale-while-revalidate=600',
-        'Access-Control-Allow-Origin': '*',
-      },
+      headers: { ...CORS, 'Cache-Control': 'public, s-maxage=300, stale-while-revalidate=600' },
     });
-  } catch {
+  } catch (error) {
+    console.error('Social sentiment unavailable:', error);
     return NextResponse.json(
-      { error: 'Failed to fetch sentiment' },
-      { status: 500 }
+      { error: 'Social sentiment is temporarily unavailable' },
+      { status: 503, headers: { ...CORS, 'Cache-Control': 'no-store', 'Retry-After': '60' } },
     );
   }
 }
