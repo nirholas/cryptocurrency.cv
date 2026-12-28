@@ -19,7 +19,7 @@
  */
 
 import { type NextRequest, NextResponse } from 'next/server';
-import { hybridAuthMiddleware, x402ModeHeaders } from '@/lib/x402';
+import { hybridAuthMiddleware, pricedCacheControl, x402ModeHeaders } from '@/lib/x402';
 import { ApiError } from '@/lib/api-error';
 import { createRequestLogger } from '@/lib/logger';
 import { getLatestNews, type NewsArticle } from '@/lib/crypto-news';
@@ -244,10 +244,9 @@ export async function GET(request: NextRequest): Promise<NextResponse> {
       },
       {
         headers: {
-          // Paid content: a shared cache would hand it to callers who did not pay.
           'Cache-Control': degradedReason
             ? 'no-store'
-            : `private, max-age=${ANALYSIS_TTL_SECONDS}`,
+            : pricedCacheControl(ENDPOINT, ANALYSIS_TTL_SECONDS),
           'Access-Control-Allow-Origin': '*',
           'X-Data-Source': analysis.method === 'ai' ? 'AI' : 'Keyword',
           ...x402ModeHeaders(),

@@ -19,8 +19,8 @@ and 500 recent articles) is available at https://cryptocurrency.cv/api/llms-full
 **Authentication:** Public endpoints (/api/news, /api/market/*, /api/defi, /api/rss, etc.) are free with no API key required; /api/v1/* and /api/premium/* endpoints use API keys or x402 USDC micropayments. Send a key in the `X-API-Key` header. Free API keys are no longer issued.
 **Rate limits, anonymous free tier (per IP):** 120 requests/hour on `/api/news*`, `/api/prices*`, `/api/sources*`, `/api/market*`, `/api/coins*`, `/api/archive*`, `/api/article*`, `/api/articles*`, `/api/signals*`, `/api/exchanges*`, `/api/rss*`, `/api/atom*`, `/api/fear-greed`, `/api/trending`, `/api/unlocks`; 20 requests/hour (10 for browsers) on every other route, including `/api/defi`, search and the AI routes. `/api/health`, `/api/version`, `/api/openapi.json`, `/api/mcp` and `/api/sse` are exempt. Anonymous `/api/news` returns at most 3 articles and `/api/prices` at most 3 coins, flagged by `free_tier`, `limited`, `maxResults` and `upgrade` in the response (source: `src/middleware/config.ts`).
 **Rate limits, API-key tier:** Pro 50,000 requests/day, Enterprise 500,000 requests/day.
-**Rate limits, x402 pay-per-request tier:** billed per request with no daily quota or key; paid calls still count towards the 20 requests/hour per-IP limit.
-**Payments off:** on a deployment where payments are not enabled, paid routes answer 503 `PAYMENTS_NOT_CONFIGURED` and no payment is requested or taken.
+**Rate limits, x402 pay-per-request tier:** billed per request with no daily quota or key; paid calls do not count towards the per-IP limits.
+**Payments are currently switched off:** `/api/v1/*` is free with no key, limited to 20 requests/hour per IP, and `/api/premium/*` answers 503 `PAYMENTS_NOT_CONFIGURED` without a key. No payment is requested or taken.
 **CORS:** Open (`Access-Control-Allow-Origin: *`)
 **Format:** JSON (default), RSS, Atom, plain text where noted
 **License:** Source-available, all rights reserved; the hosted API is free to use. See LICENSE.

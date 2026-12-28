@@ -70,6 +70,7 @@ import { TIER_LIMITS } from '@/middleware/config';
 import {
   API_TIERS,
   getReceiveAddress,
+  isFreeUntilCharging,
   isPaymentsConfigured,
   isValidPayToAddress,
   PREMIUM_PRICING,
@@ -80,10 +81,12 @@ import { buildMppChallenge, buildPaymentRequiredBody } from '@/lib/x402/payment-
 const request = (path: string, headers: Record<string, string> = {}) =>
   new NextRequest(`https://cryptocurrency.cv${path}`, { headers });
 
+// `closed` is the wallet setting under which the route answers 503: /api/v1 is
+// free until a wallet is set, so only an unusable one closes it.
 const PAID_ROUTES = [
-  { path: '/api/v1/news', GET: getNews, amount: '1000' },
-  { path: '/api/v1/sentiment?asset=BTC', GET: getSentiment, amount: '5000' },
-  { path: '/api/premium/ai/signals', GET: getSignals, amount: '50000' },
+  { path: '/api/v1/news', GET: getNews, amount: '1000', closed: ZERO },
+  { path: '/api/v1/sentiment?asset=BTC', GET: getSentiment, amount: '5000', closed: '0xtypo' },
+  { path: '/api/premium/ai/signals', GET: getSignals, amount: '50000', closed: undefined },
 ];
 
 const payload = Buffer.from(JSON.stringify({ x402Version: 2, payload: {} })).toString('base64');
@@ -250,7 +253,7 @@ describe('challenge builders with no wallet', () => {
   });
 });
 
-describe.each(PAID_ROUTES)('GET $path', ({ path, GET, amount }) => {
+describe.each(PAID_ROUTES)('GET $path', ({ path, GET, amount, closed }) => {
   it('answers 402 within 100 ms, before any work, when no credentials are sent', async () => {
     vi.stubEnv('X402_PAY_TO', WALLET);
     await GET(request(path)); // the first call also pays for lazy module setup
@@ -277,8 +280,9 @@ describe.each(PAID_ROUTES)('GET $path', ({ path, GET, amount }) => {
   });
 
   it.each([{}, { 'X-PAYMENT': payload }, { 'PAYMENT-SIGNATURE': 'x' }])(
-    'answers 503 with no wallet, whatever payment header is sent (%o)',
+    'answers 503 with no usable wallet, whatever payment header is sent (%o)',
     async (headers) => {
+      vi.stubEnv('X402_PAY_TO', closed);
       const res = await GET(request(path, headers as Record<string, string>));
 
       expect(res.status).toBe(503);
@@ -289,6 +293,7 @@ describe.each(PAID_ROUTES)('GET $path', ({ path, GET, amount }) => {
   );
 
   it('ignores X402_ALLOW_FREE_DEV in production', async () => {
+    vi.stubEnv('X402_PAY_TO', closed);
     vi.stubEnv('X402_ALLOW_FREE_DEV', 'true');
     vi.stubEnv('NODE_ENV', 'production');
     expect((await GET(request(path))).status).toBe(503);
@@ -314,15 +319,53 @@ describe.each(PAID_ROUTES)('GET $path', ({ path, GET, amount }) => {
     mocks.getLatestNews.mockResolvedValue({ articles: [] });
     mocks.generateSignals.mockImplementation(async () => NextResponse.json({ signals: [] }));
 
+    vi.stubEnv('X402_PAY_TO', WALLET);
     const paid = await GET(request(path, KEY));
     expect(paid.status).toBe(200);
     expect(paid.headers.get('Cache-Control') ?? '').not.toContain('public');
     expect(paid.headers.has('X-X402-Mode')).toBe(false);
 
+    vi.stubEnv('X402_PAY_TO', closed);
     vi.stubEnv('X402_ALLOW_FREE_DEV', 'true');
     const free = await GET(request(path));
     expect(free.status).toBe(200);
     expect(free.headers.get('X-X402-Mode')).toBe('dev-free');
+  });
+});
+
+describe('before charging starts (no wallet set)', () => {
+  const article = { title: 'BTC up', link: 'https://example.com/a', source: 'E', timeAgo: '1h' };
+
+  it.each([
+    ['/api/v1/news', getNews, 'public, s-maxage=60, stale-while-revalidate=120'],
+    ['/api/v1/sentiment?limit=9', getSentiment, 'public, s-maxage=300, stale-while-revalidate=600'],
+  ])('%s is free and cacheable, and takes no payment', async (path, GET, cacheControl) => {
+    vi.stubEnv('NODE_ENV', 'production');
+    mocks.getLatestNews.mockResolvedValue({ articles: [article] });
+    mocks.promptAIJson.mockResolvedValue({
+      articles: [{ ...article, sentiment: 'bullish', impactLevel: 'low', affectedAssets: [] }],
+      market: { overall: 'bullish', score: 1, confidence: 1, summary: '', keyDrivers: [] },
+    });
+    for (const headers of [{}, { 'PAYMENT-SIGNATURE': payload }]) {
+      const res = await GET(request(path, headers as Record<string, string>));
+      expect(res.status).toBe(200);
+      expect(res.headers.get('Cache-Control')).toBe(cacheControl);
+    }
+    expect(fetchSpy).not.toHaveBeenCalled();
+    expect(mocks.sdkWithX402).not.toHaveBeenCalled();
+  });
+
+  it('covers /api/v1 and the price stream, and ends when any wallet is set', () => {
+    expect(isFreeUntilCharging('/api/v1/coins')).toBe(true);
+    expect(isFreeUntilCharging('/api/premium/streams/prices')).toBe(true);
+    expect(isFreeUntilCharging('/api/premium/ai/signals')).toBe(false);
+    for (const name of PAY_TO_VARS) {
+      for (const value of [WALLET, ZERO, '0xtypo']) {
+        vi.stubEnv(name, value);
+        expect(isFreeUntilCharging('/api/v1/coins')).toBe(false);
+        vi.stubEnv(name, undefined);
+      }
+    }
   });
 });
 

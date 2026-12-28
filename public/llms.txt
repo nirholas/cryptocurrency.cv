@@ -13,8 +13,8 @@ Free Crypto News is a source-available project by [nirholas](https://github.com/
 - Every other anonymous route, including `/api/defi`, search and the AI routes, is limited to 20 requests/hour per IP (10 for browsers). The AI routes also need an AI provider configured on the host and can return an error when it is out of quota.
 - Exempt from limits: `/api/health`, `/api/version`, `/api/openapi.json`, `/api/mcp`, `/api/sse`.
 - API-key tier (`X-API-Key` header): Pro 50,000 requests/day, Enterprise 500,000 requests/day. Free API keys are no longer issued.
-- x402 pay-per-request tier (USDC): billed per request with no daily quota or key; paid calls still count towards the 20 requests/hour per-IP limit.
-- On a deployment where payments are not enabled, paid routes answer 503 `PAYMENTS_NOT_CONFIGURED` and no payment is requested or taken.
+- x402 pay-per-request tier (USDC): billed per request with no daily quota or key; paid calls do not count towards the per-IP limits.
+- Payments are currently switched off: `/api/v1/*` is free with no key, limited to 20 requests/hour per IP, and `/api/premium/*` answers 503 `PAYMENTS_NOT_CONFIGURED` without a key. No payment is requested or taken.
 - Source of truth: `src/middleware/config.ts`, docs/API.md, docs/X402.md.
 
 ## Endpoints (anonymous, no key)

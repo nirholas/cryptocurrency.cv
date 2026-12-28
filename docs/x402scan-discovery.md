@@ -195,10 +195,11 @@ is gated on three things, all of which must be true:
 2. **`X402_PAY_TO` is set** to a real wallet on the production service (the older
    `X402_RECEIVE_ADDRESS` and `X402_PAYMENT_ADDRESS` still work). Without it no
    endpoint issues a payment challenge, because a challenge could only name the
-   zero address and burn the payment. `/api/v1/*`, `/api/premium/*`, key upgrades
-   and `/.well-known/x402` answer `503 PAYMENTS_NOT_CONFIGURED`, the other paid
-   endpoints are served under the anonymous rate limits, and there is nothing to
-   register. Verify before registering:
+   zero address and burn the payment. `/api/premium/*`, key upgrades and
+   `/.well-known/x402` answer `503 PAYMENTS_NOT_CONFIGURED`, `/api/v1/*` and the
+   other paid endpoints are served free under the anonymous rate limits, and
+   there is nothing to register. A wallet that is set but invalid closes
+   `/api/v1/*` as well. Verify before registering:
 
    ```bash
    curl -s https://cryptocurrency.cv/api/v1/news | jq -r '.accepts[0].payTo'

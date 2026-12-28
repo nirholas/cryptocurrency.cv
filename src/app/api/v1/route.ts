@@ -22,6 +22,7 @@ import {
   getEndpointMetadata,
   FACILITATOR_URL,
   getReceiveAddress,
+  isFreeUntilCharging,
   isPaymentsConfigured,
   CURRENT_NETWORK,
 } from '@/lib/x402';
@@ -45,6 +46,9 @@ export async function GET() {
         enabled: isPaymentsConfigured(),
         // null while no wallet is configured: there is nobody to pay.
         payTo: getReceiveAddress(),
+        ...(isFreeUntilCharging('/api/v1/') && {
+          note: 'Payments are switched off: /api/v1 endpoints are currently free, no key or payment needed.',
+        }),
         token: 'USDC',
         docs: 'https://docs.x402.org',
       },

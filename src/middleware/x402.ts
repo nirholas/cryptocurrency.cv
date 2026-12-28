@@ -311,7 +311,7 @@ export const x402Gate: MiddlewareHandler = async (ctx) => {
     if (!warnedNoReceiveAddress) {
       warnedNoReceiveAddress = true;
       console.warn(
-        '[x402] No receiving wallet is set: /api/v1 and /api/premium answer 503 without an API key, and other paid endpoints are served under the anonymous rate limits. Set X402_PAY_TO to enable micropayments.',
+        '[x402] No receiving wallet is set: /api/premium answers 503 without an API key, and every other paid endpoint is served free under the anonymous rate limits. Set X402_PAY_TO to start charging.',
       );
     }
     return ctx;

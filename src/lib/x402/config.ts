@@ -190,10 +190,42 @@ export function getReceiveAddress(): `0x${string}` | null {
 /**
  * True when the deployment has a real wallet to receive x402 payments. Without
  * one a 402 challenge could only name the zero address, so nothing may ask for
- * a payment: paid endpoints answer 503 PAYMENTS_NOT_CONFIGURED instead.
+ * a payment: a paid endpoint is either free (see isFreeUntilCharging) or
+ * answers 503 PAYMENTS_NOT_CONFIGURED.
  */
 export function isPaymentsConfigured(): boolean {
   return isValidPayToAddress(getReceiveAddress());
+}
+
+/**
+ * Endpoints given away until this deployment starts charging. The rest of
+ * /api/premium stays closed: it has never been served free.
+ */
+const FREE_UNTIL_CHARGING = [/^\/api\/v1\//, /^\/api\/premium\/streams\/prices$/];
+
+/**
+ * True when a priced endpoint is served free because payments have not been
+ * switched on. Setting a wallet switches them on; nothing else has to change.
+ *
+ * A wallet that is set but unusable does not count as "not switched on": the
+ * operator meant to charge, so a typo must not give paid data away.
+ */
+export function isFreeUntilCharging(endpoint: string): boolean {
+  return (
+    PAY_TO_ENV_VARS.every((name) => !process.env[name]?.trim()) &&
+    FREE_UNTIL_CHARGING.some((pattern) => pattern.test(endpoint))
+  );
+}
+
+/**
+ * Cache-Control for the data of a priced endpoint. Paid data must stay out of
+ * shared caches, which would hand it to callers who did not pay. Free data
+ * belongs in them: a cached answer does not use up the caller's rate limit.
+ */
+export function pricedCacheControl(endpoint: string, seconds: number): string {
+  return isFreeUntilCharging(endpoint)
+    ? `public, s-maxage=${seconds}, stale-while-revalidate=${seconds * 2}`
+    : `private, max-age=${seconds}`;
 }
 
 /** Alias of isPaymentsConfigured, kept for existing importers. */

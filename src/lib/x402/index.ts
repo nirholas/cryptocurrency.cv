@@ -54,6 +54,7 @@ import {
   getReceiveAddress,
   IS_BUILD_TIME,
   isFreeDevMode,
+  isFreeUntilCharging,
   isPaymentsConfigured,
   X402_SETTLED_HEADER,
 } from './config';
@@ -89,6 +90,8 @@ export {
   getReceiveAddress,
   isPaymentsConfigured,
   isFreeDevMode,
+  isFreeUntilCharging,
+  pricedCacheControl,
   
   // Token addresses
   USDC_ADDRESS,
@@ -338,7 +341,8 @@ async function checkPayment(
  * database, a feed, an AI provider or the payment facilitator.
  *
  * @returns null when the request may proceed, otherwise the response to send:
- * 402 (payment required), 503 (no wallet configured), 401 or 429 (API key).
+ * 402 (payment required), 503 (no usable wallet, and not free until charging
+ * starts), 401 or 429 (API key).
  */
 export async function hybridAuthMiddleware(
   request: NextRequest,
@@ -350,7 +354,9 @@ export async function hybridAuthMiddleware(
   if (!price) return null;
 
   if (!isPaymentsConfigured()) {
-    return isFreeDevMode() ? null : paymentsNotConfiguredResponse(endpoint);
+    return isFreeDevMode() || isFreeUntilCharging(endpoint)
+      ? null
+      : paymentsNotConfiguredResponse(endpoint);
   }
 
   const header = getPaymentHeader(request);
