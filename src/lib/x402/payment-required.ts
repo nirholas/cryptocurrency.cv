@@ -23,6 +23,7 @@
  * @module lib/x402/payment-required
  */
 
+import { NextResponse } from 'next/server';
 import {
   API_PRICING,
   PREMIUM_PRICING,
@@ -30,7 +31,7 @@ import {
   usdToUsdc,
 } from '@/lib/x402/pricing';
 import {
-  RECEIVE_ADDRESS,
+  getReceiveAddress,
   CURRENT_NETWORK,
   USDC_ADDRESSES,
 } from '@/lib/x402/config';
@@ -311,10 +312,11 @@ export function buildBazaarExtensions(path: string, method: string) {
 export function buildMppChallenge(pathname: string, amountAtomic: string, origin: string = BASE_URL): string {
   const id = `ch_${crypto.randomUUID()}`;
   const expires = new Date(Date.now() + 300_000).toISOString(); // 5 minutes
+  const payTo = getReceiveAddress();
   const requestObj = {
     currency: USDC_ASSET,
     amount: amountAtomic,
-    recipient: RECEIVE_ADDRESS,
+    ...(payTo && { recipient: payTo }),
   };
   // Base64url-encode the request JSON
   const requestB64 = Buffer.from(JSON.stringify(requestObj)).toString('base64url');
@@ -328,13 +330,19 @@ export function buildMppChallenge(pathname: string, amountAtomic: string, origin
  * Used as fallback when the SDK proxy cannot initialise, and as the
  * safety net when the proxy throws at request time.
  *
+ * With no receiving wallet configured the `payTo` field is left out, so the
+ * document cannot be paid. It never names the zero address.
+ *
  * @see https://x402scan.com/discovery/spec
  */
 export function buildPaymentRequiredBody(
   pathname: string,
   method: string,
   origin: string = BASE_URL,
+  price: string = getRoutePrice(pathname),
 ): Record<string, unknown> {
+  const payTo = getReceiveAddress();
+  const amount = usdToUsdc(price);
   const meta = getEndpointMeta(pathname, method);
   const inputSchema = buildInputSchemaForAccepts(pathname, method, origin);
   const outputSchema = meta.outputSchema ?? GENERIC_OUTPUT_SCHEMA;
@@ -349,9 +357,11 @@ export function buildPaymentRequiredBody(
         // Atomic token units, never decimal dollars. The OpenAPI spec quotes
         // the same price in decimal USD; mixing the two is the mismatch
         // x402scan reports as a malformed runtime amount.
-        amount: usdToUsdc(getRoutePrice(pathname)),
+        amount,
+        // The x402 v1 name for the same figure, still read by v1 clients.
+        maxAmountRequired: amount,
         asset: USDC_ASSET,
-        payTo: RECEIVE_ADDRESS,
+        ...(payTo && { payTo }),
         maxTimeoutSeconds: 60,
         extra: {
           name: ARBITRUM_USDC.name,
@@ -370,4 +380,69 @@ export function buildPaymentRequiredBody(
     },
     extensions: buildBazaarExtensions(pathname, method),
   };
+}
+
+/** The parts of a request a gate response reads. */
+interface GatedRequest {
+  method: string;
+  headers: { get(name: string): string | null };
+  nextUrl: { origin: string; pathname: string; protocol?: string };
+}
+
+/** A gate answer depends on the caller's credentials, so no cache may reuse it. */
+const GATE_HEADERS = {
+  'Access-Control-Allow-Origin': '*',
+  'Cache-Control': 'no-store',
+};
+
+/**
+ * 503 for a paid endpoint on a deployment with no receiving wallet.
+ */
+export function paymentsNotConfiguredResponse(endpoint: string): NextResponse {
+  return NextResponse.json(
+    {
+      error: 'Paid endpoint unavailable',
+      code: 'PAYMENTS_NOT_CONFIGURED',
+      message: `${endpoint} is a paid endpoint and payments are not enabled on this deployment. No payment was requested or taken.`,
+    },
+    { status: 503, headers: { ...GATE_HEADERS, 'Retry-After': '3600' } },
+  );
+}
+
+/**
+ * 402 challenge for a request that carries no usable credentials, built from
+ * local pricing alone so it never waits on the facilitator.
+ *
+ * Answers 503 when there is no wallet to name, so no caller of this function
+ * can issue a challenge that burns the payment.
+ */
+export function paymentRequiredResponse(
+  request: GatedRequest,
+  endpoint: string,
+  price: string = getRoutePrice(endpoint),
+  message = `This endpoint requires a payment of ${price} USD, or a valid API key.`,
+): NextResponse {
+  if (!getReceiveAddress()) return paymentsNotConfiguredResponse(endpoint);
+
+  const origin = resolveOrigin(request);
+  const { pathname } = request.nextUrl;
+  return NextResponse.json(
+    {
+      ...buildPaymentRequiredBody(pathname, request.method, origin, price),
+      code: 'PAYMENT_REQUIRED',
+      message,
+      price,
+      getKey: '/api-keys',
+    },
+    {
+      status: 402,
+      headers: {
+        ...GATE_HEADERS,
+        'WWW-Authenticate': buildMppChallenge(pathname, usdToUsdc(price), origin),
+        'X-Payment-Required': 'true',
+        'X-Price-USD': price,
+        'X-Network': CURRENT_NETWORK,
+      },
+    },
+  );
 }

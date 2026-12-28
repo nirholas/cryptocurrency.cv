@@ -19,7 +19,7 @@
  */
 
 import { type NextRequest, NextResponse } from 'next/server';
-import { hybridAuthMiddleware } from '@/lib/x402';
+import { hybridAuthMiddleware, x402ModeHeaders } from '@/lib/x402';
 import { ApiError } from '@/lib/api-error';
 import { createRequestLogger } from '@/lib/logger';
 import { getLatestNews } from '@/lib/crypto-news';
@@ -41,12 +41,12 @@ const VALID_CATEGORIES = [
 ];
 
 export async function GET(request: NextRequest): Promise<NextResponse> {
-  const logger = createRequestLogger(request);
-  const startTime = Date.now();
-
-  // Check authentication (API key or x402 payment)
+  // Check authentication (API key or x402 payment) before any other work
   const authResponse = await hybridAuthMiddleware(request, ENDPOINT);
   if (authResponse) return authResponse;
+
+  const logger = createRequestLogger(request);
+  const startTime = Date.now();
 
   const searchParams = request.nextUrl.searchParams;
   const limit = intParam(searchParams, 'limit', { fallback: 20, min: 1, max: 100 });
@@ -128,9 +128,11 @@ export async function GET(request: NextRequest): Promise<NextResponse> {
       },
       {
         headers: {
-          'Cache-Control': 'public, s-maxage=60, stale-while-revalidate=120',
+          // Paid content: a shared cache would hand it to callers who did not pay.
+          'Cache-Control': 'private, max-age=60',
           'Access-Control-Allow-Origin': '*',
           'X-Data-Source': 'CryptoNews',
+          ...x402ModeHeaders(),
         },
       }
     );

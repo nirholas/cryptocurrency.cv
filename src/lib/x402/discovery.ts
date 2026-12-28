@@ -24,7 +24,8 @@ import { ROUTE_MANIFEST } from '@/lib/openapi/routes.generated';
 import { ENDPOINT_METADATA_FULL } from '@/lib/openapi/endpoint-metadata.generated';
 import {
   getOwnershipProofs,
-  RECEIVE_ADDRESS,
+  getReceiveAddress,
+  isValidPayToAddress,
   CURRENT_NETWORK,
   USDC_ADDRESSES,
 } from '@/lib/x402/config';
@@ -183,58 +184,30 @@ export interface X402Discovery {
   x402Version: number;
   resources: X402Resource[];
   ownershipProofs?: string[];
-}
-
-/**
- * x402 Well-Known v1 Discovery response shape.
- */
-export interface X402WellKnownV1 {
-  version: 1;
-  name?: string;
-  description?: string;
-  resources: string[];
-  ownershipProofs?: string[];
-}
-
-/**
- * Build the v1 well-known discovery document for x402scan compatibility.
- *
- * Returns the format expected by x402scan:
- * ```json
- * { "version": 1, "resources": ["https://cryptocurrency.cv/api/v1/coins", ...], "ownershipProofs": ["0x..."] }
- * ```
- *
- * @see https://github.com/Merit-Systems/x402scan
- */
-export function buildX402WellKnownV1(): X402WellKnownV1 {
-  const seen = new Set<string>();
-  const resources: string[] = [];
-
-  for (const { path } of ROUTE_MANIFEST) {
-    if (!isX402Protected(path)) continue;
-    const url = `${BASE_URL}${path}`;
-    if (seen.has(url)) continue;
-    seen.add(url);
-    resources.push(url);
-  }
-
-  const ownershipProofs = getOwnershipProofs();
-
-  return {
-    version: 1,
-    name: 'Crypto Vision — Live Crypto Prices, Breaking News & Market Intelligence',
-    description:
-      'Live cryptocurrency prices, breaking news, and market analysis. 350+ free API endpoints, developer SDKs, embeddable widgets, and AI integrations. Bitcoin, Ethereum, DeFi & more — updated every minute.',
-    resources,
-    ...(ownershipProofs && { ownershipProofs }),
-  };
+  /** Set, with an empty `resources`, when there is no wallet to pay. */
+  error?: 'PAYMENTS_NOT_CONFIGURED';
+  message?: string;
 }
 
 /**
  * Build the complete x402 discovery document (v2).
  * Returns structured resources with accepts arrays, schemas, and payment details.
+ *
+ * With no receiving wallet it advertises nothing: an agent that pays what this
+ * document lists would otherwise send its USDC to the zero address.
  */
 export function buildX402Discovery(): X402Discovery {
+  const payTo = getReceiveAddress();
+  if (!payTo) {
+    return {
+      x402Version: 1,
+      error: 'PAYMENTS_NOT_CONFIGURED',
+      message:
+        'x402 payments are disabled until X402_PAY_TO is set to a valid non-zero EVM address',
+      resources: [],
+    };
+  }
+
   const now = new Date().toISOString();
   const resources: X402Resource[] = [];
 
@@ -262,7 +235,7 @@ export function buildX402Discovery(): X402Discovery {
             network: NETWORK,
             maxAmountRequired,
             asset: USDC_ASSET,
-            payTo: RECEIVE_ADDRESS,
+            payTo,
             resource: fullUrl,
             description,
             mimeType: 'application/json',
@@ -282,6 +255,11 @@ export function buildX402Discovery(): X402Discovery {
         },
       });
     }
+  }
+
+  // Last check before publishing: a burned payment cannot be undone.
+  if (!resources.every((r) => r.accepts.every((accept) => isValidPayToAddress(accept.payTo)))) {
+    throw new Error('[x402] Refusing to publish a discovery document with an invalid payTo');
   }
 
   const ownershipProofs = getOwnershipProofs();

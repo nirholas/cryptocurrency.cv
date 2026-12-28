@@ -18,17 +18,20 @@
  */
 
 import { NextResponse } from 'next/server';
-import { buildX402WellKnownV1 } from '@/lib/x402/discovery';
+import { buildX402Discovery } from '@/lib/x402/discovery';
 
 export const runtime = 'nodejs';
-export const revalidate = 300;
+// The wallet is a runtime setting: a prerendered copy would keep advertising
+// whatever was configured when the image was built.
+export const dynamic = 'force-dynamic';
 
 export async function GET() {
-  const discovery = buildX402WellKnownV1();
+  const discovery = buildX402Discovery();
 
   return NextResponse.json(discovery, {
+    status: discovery.error ? 503 : 200,
     headers: {
-      'Cache-Control': 'public, max-age=300, s-maxage=300',
+      'Cache-Control': discovery.error ? 'no-store' : 'public, max-age=300, s-maxage=300',
       'Access-Control-Allow-Origin': '*',
     },
   });

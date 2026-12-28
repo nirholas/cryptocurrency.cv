@@ -152,58 +152,97 @@ export const FACILITATOR_URL: string = (() => {
 // PAYMENT ADDRESS CONFIGURATION
 // =============================================================================
 
-/**
- * EVM payment receiving address (your wallet)
- *
- * CRITICAL: Set X402_PAYMENT_ADDRESS in production environment!
- * Payments will fail if this is the zero address.
- */
-export const PAYMENT_ADDRESS: `0x${string}` = (() => {
-  const addr = process.env.X402_PAYMENT_ADDRESS;
-  if (addr && /^0x[a-fA-F0-9]{40}$/.test(addr)) {
-    return addr as `0x${string}`;
-  }
-  return '0x0000000000000000000000000000000000000000' as `0x${string}`;
-})();
+/** The EVM burn address. USDC sent here is destroyed, so it is never a payee. */
+export const ZERO_ADDRESS = '0x0000000000000000000000000000000000000000';
+
+/** True only for a well-formed EVM address that somebody could actually collect from. */
+export function isValidPayToAddress(addr?: string | null): addr is `0x${string}` {
+  return !!addr && /^0x[a-fA-F0-9]{40}$/.test(addr) && addr.toLowerCase() !== ZERO_ADDRESS;
+}
 
 /**
- * Receive address — where x402 payments are sent.
- * Falls back to PAYMENT_ADDRESS so a single env var works everywhere.
+ * Settings that can name the receiving wallet, highest priority first.
+ * X402_PAYMENT_ADDRESS is what existing deployments and .env.example use.
  */
-export const RECEIVE_ADDRESS: `0x${string}` = (() => {
-  const addr = process.env.X402_RECEIVE_ADDRESS;
-  if (addr && /^0x[a-fA-F0-9]{40}$/.test(addr)) {
-    return addr as `0x${string}`;
+const PAY_TO_ENV_VARS = [
+  'X402_PAY_TO',
+  'X402_RECEIVE_ADDRESS',
+  'X402_PAYMENT_ADDRESS',
+  'PAYMENT_ADDRESS',
+] as const;
+
+/**
+ * The wallet x402 payments go to, or null when there is none. Read from the
+ * environment on every call.
+ *
+ * The first setting with a value decides, even when that value is unusable: a
+ * typo in X402_PAY_TO turns payments off instead of quietly sending them to
+ * whichever wallet a lower-priority setting still names.
+ */
+export function getReceiveAddress(): `0x${string}` | null {
+  for (const name of PAY_TO_ENV_VARS) {
+    const value = process.env[name]?.trim();
+    if (value) return isValidPayToAddress(value) ? value : null;
   }
-  return PAYMENT_ADDRESS;
-})();
+  return null;
+}
+
+/**
+ * True when the deployment has a real wallet to receive x402 payments. Without
+ * one a 402 challenge could only name the zero address, so nothing may ask for
+ * a payment: paid endpoints answer 503 PAYMENTS_NOT_CONFIGURED instead.
+ */
+export function isPaymentsConfigured(): boolean {
+  return isValidPayToAddress(getReceiveAddress());
+}
+
+/** Alias of isPaymentsConfigured, kept for existing importers. */
+export const isX402Configured = isPaymentsConfigured;
+
+/**
+ * True when paid endpoints may be served free for local development:
+ * X402_ALLOW_FREE_DEV=true, no wallet configured, and never in production.
+ */
+export function isFreeDevMode(): boolean {
+  return (
+    process.env.X402_ALLOW_FREE_DEV === 'true' &&
+    process.env.NODE_ENV !== 'production' &&
+    process.env.VERCEL_ENV !== 'production' &&
+    !isPaymentsConfigured()
+  );
+}
+
+/**
+ * Receiving wallet as resolved when this module loaded.
+ *
+ * This is ZERO_ADDRESS when no wallet is configured, so it must never be put
+ * in a payment document without checking isPaymentsConfigured() first. Prefer
+ * getReceiveAddress(), whose null cannot be mistaken for a payee.
+ */
+export const RECEIVE_ADDRESS: `0x${string}` = getReceiveAddress() ?? ZERO_ADDRESS;
+
+/**
+ * Same wallet as RECEIVE_ADDRESS. The two used to be resolved separately, so
+ * setting only X402_RECEIVE_ADDRESS switched payments on while the challenges
+ * built from this constant still named the zero address.
+ */
+export const PAYMENT_ADDRESS: `0x${string}` = RECEIVE_ADDRESS;
 
 /**
  * Solana payment receiving address
  */
-/**
- * True when the deployment has a real wallet to receive x402 payments. Without
- * one, every 402 challenge would direct USDC to the zero address (an
- * unrecoverable burn) for something nobody can ever unlock, so data endpoints
- * are served under the anonymous rate limits instead and anything that SELLS
- * (tier upgrades) refuses with 503.
- */
-export function isX402Configured(): boolean {
-  return RECEIVE_ADDRESS.toLowerCase() !== '0x0000000000000000000000000000000000000000';
-}
-
 export const SOLANA_PAYMENT_ADDRESS: string = process.env.X402_SOLANA_PAYMENT_ADDRESS || '';
 
 // Validate payment address in production at runtime only (not during build)
 // We use a function that's called at request time, not module load time
 export function validatePaymentConfig(): void {
   if (typeof window === 'undefined' && IS_PRODUCTION) {
-    if (PAYMENT_ADDRESS === '0x0000000000000000000000000000000000000000') {
+    if (!isPaymentsConfigured()) {
       const errorMessage = [
         '━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━',
-        '[x402] WARNING: X402_PAYMENT_ADDRESS not configured!',
-        '[x402] All x402 payments would be LOST with zero address.',
-        '[x402] Set X402_PAYMENT_ADDRESS to your wallet address.',
+        '[x402] WARNING: no valid receiving wallet is configured!',
+        '[x402] Paid endpoints answer 503 until one is set.',
+        '[x402] Set X402_PAY_TO to your wallet address.',
         '━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━',
       ].join('\n');
       console.error(errorMessage);
@@ -314,7 +353,7 @@ export function getOwnershipProofs(): string[] | undefined {
  * Check if x402 payments are properly configured
  */
 export function isX402Enabled(): boolean {
-  return isX402Configured();
+  return isPaymentsConfigured();
 }
 
 /**

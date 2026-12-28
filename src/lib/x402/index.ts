@@ -14,6 +14,10 @@
  * SINGLE SOURCE OF TRUTH for all x402 functionality.
  * Import everything x402-related from '@/lib/x402'.
  *
+ * The gate itself (`hybridAuthMiddleware`, `withX402`) is defined at the bottom
+ * of this file, in front of the API key and SDK code in ./auth. Import it from
+ * here: ./auth alone lets a request through when no wallet is configured.
+ *
  * @module lib/x402
  * @see https://docs.x402.org
  * @see https://github.com/coinbase/x402
@@ -41,6 +45,17 @@
  * ```
  */
 
+import type { NextRequest, NextResponse } from 'next/server';
+import {
+  hybridAuthMiddleware as checkCredentials,
+  withX402 as withSdkPayment,
+} from './auth';
+import { getReceiveAddress, IS_BUILD_TIME, isFreeDevMode, isPaymentsConfigured } from './config';
+import { paymentRequiredResponse, paymentsNotConfiguredResponse } from './payment-required';
+import { PREMIUM_PRICING, type PremiumEndpoint } from './pricing';
+import { getRoutePrice as getGatePrice } from './routes';
+import { collectPayment, decodePaymentHeader } from './verify-payment';
+
 // =============================================================================
 // CONFIGURATION (from ./config.ts)
 // =============================================================================
@@ -63,6 +78,11 @@ export {
   // Payment addresses
   PAYMENT_ADDRESS,
   SOLANA_PAYMENT_ADDRESS,
+  ZERO_ADDRESS,
+  isValidPayToAddress,
+  getReceiveAddress,
+  isPaymentsConfigured,
+  isFreeDevMode,
   
   // Token addresses
   USDC_ADDRESS,
@@ -165,19 +185,14 @@ export {
 } from './routes';
 
 // =============================================================================
-// MIDDLEWARE (from ./middleware.ts)
+// MIDDLEWARE (from ./auth.ts)
 // =============================================================================
 export {
   // Core hybrid auth handler for onProtectedRequest hook
   handleProtectedRequest,
   
-  // Middleware for API routes
-  hybridAuthMiddleware,
-  x402PremiumMiddleware,
-  
   // Middleware utilities
   getPaymentMiddleware,
-  withX402,
   
   // Response generators
   create402Response,
@@ -251,3 +266,141 @@ export {
   extractApiKeyFromRequest,
   validateHttpServerConfig,
 } from './http-server';
+
+// =============================================================================
+// GATE
+// =============================================================================
+
+/** Marks a paid response that was served free by X402_ALLOW_FREE_DEV. */
+export function x402ModeHeaders(): Record<string, string> {
+  return isFreeDevMode() ? { 'X-X402-Mode': 'dev-free' } : {};
+}
+
+/** Same places, in the same order, as the API key check in ./auth. */
+function presentsApiKey(request: NextRequest): boolean {
+  return Boolean(
+    request.headers.get('X-API-Key') ||
+      request.headers.get('Authorization')?.replace(/^Bearer\s+/i, '') ||
+      request.nextUrl.searchParams.get('api_key'),
+  );
+}
+
+function getPaymentHeader(request: NextRequest): string | null {
+  return (
+    request.headers.get('PAYMENT-SIGNATURE') ||
+    request.headers.get('X-PAYMENT') ||
+    request.headers.get('Payment')
+  );
+}
+
+/**
+ * Check a payment header on a /api/v1 request. Returns null when it is good.
+ *
+ * The edge gate (middleware/x402) verifies and settles payments before a route
+ * runs, and settling again would reject a caller who has already paid. It
+ * skips callers it trusts by Origin, though, and marks those `x-speraxos`. An
+ * Origin is easy to forge, so for them the payment is collected here: a header
+ * that merely exists is not a payment.
+ */
+async function checkPayment(
+  request: NextRequest,
+  endpoint: string,
+  price: string,
+  header: string,
+): Promise<NextResponse | null> {
+  if (!decodePaymentHeader(header)) {
+    return paymentRequiredResponse(
+      request,
+      endpoint,
+      price,
+      'The payment header is not a base64-encoded x402 payload.',
+    );
+  }
+  if (!request.headers.has('x-speraxos')) return null;
+
+  const payment = await collectPayment(header, {
+    priceUsd: Number(price.replace('$', '')),
+    description: `API access: ${endpoint}`,
+    payTo: getReceiveAddress() ?? undefined,
+    resource: request.nextUrl.pathname,
+  });
+  return payment.valid ? null : paymentRequiredResponse(request, endpoint, price, payment.reason);
+}
+
+/**
+ * Auth gate for /api/v1 routes. Call it before doing any other work: a caller
+ * with no credentials is answered from local pricing, without touching the
+ * database, a feed, an AI provider or the payment facilitator.
+ *
+ * @returns null when the request may proceed, otherwise the response to send:
+ * 402 (payment required), 503 (no wallet configured), 401 or 429 (API key).
+ */
+export async function hybridAuthMiddleware(
+  request: NextRequest,
+  endpoint: string,
+): Promise<NextResponse | null> {
+  if (presentsApiKey(request)) return checkCredentials(request, endpoint);
+
+  const price = getGatePrice('GET', endpoint);
+  if (!price) return null;
+
+  if (!isPaymentsConfigured()) {
+    return isFreeDevMode() ? null : paymentsNotConfiguredResponse(endpoint);
+  }
+
+  const header = getPaymentHeader(request);
+  return header
+    ? checkPayment(request, endpoint, price, header)
+    : paymentRequiredResponse(request, endpoint, price);
+}
+
+/** `hybridAuthMiddleware` for premium endpoints; anything unpriced passes. */
+export async function x402PremiumMiddleware(
+  request: NextRequest,
+  endpoint: PremiumEndpoint,
+): Promise<NextResponse | null> {
+  return PREMIUM_PRICING[endpoint] ? hybridAuthMiddleware(request, endpoint) : null;
+}
+
+/**
+ * Wrap a premium route handler so it only runs for a valid API key or a
+ * payment the @x402/next SDK has verified. The SDK is reached only when a
+ * payment is presented; everyone else is answered from local pricing.
+ *
+ * @example
+ * ```typescript
+ * export const GET = withX402('/api/premium/ai/analyze', async (request) => {
+ *   return NextResponse.json({ result: '...' });
+ * });
+ * ```
+ */
+export function withX402<
+  T extends (request: NextRequest, ...args: unknown[]) => Promise<NextResponse>,
+>(endpoint: PremiumEndpoint, handler: T): T {
+  if (!PREMIUM_PRICING[endpoint]) return handler;
+
+  // Built on first use, so it always sees the wallet that is configured.
+  let paid: T | null = null;
+
+  return (async (request: NextRequest, ...args: unknown[]) => {
+    const hasPayment =
+      !presentsApiKey(request) && decodePaymentHeader(getPaymentHeader(request)) !== null;
+
+    if (hasPayment && isPaymentsConfigured()) {
+      // With build-time flags set (CI=true counts) ./auth returns the bare
+      // handler, which would accept any payment header unchecked.
+      if (IS_BUILD_TIME) return paymentRequiredResponse(request, endpoint);
+      paid ??= withSdkPayment(endpoint, handler);
+      return paid(request, ...args);
+    }
+
+    const denied = await hybridAuthMiddleware(request, endpoint);
+    if (denied) return denied;
+
+    const response = await handler(request, ...args);
+    for (const [name, value] of Object.entries(x402ModeHeaders())) {
+      response.headers.set(name, value);
+    }
+    return response;
+  }) as unknown as T;
+}

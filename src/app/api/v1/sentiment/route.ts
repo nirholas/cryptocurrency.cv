@@ -19,12 +19,20 @@
  */
 
 import { type NextRequest, NextResponse } from 'next/server';
-import { hybridAuthMiddleware } from '@/lib/x402';
+import { hybridAuthMiddleware, x402ModeHeaders } from '@/lib/x402';
 import { ApiError } from '@/lib/api-error';
 import { createRequestLogger } from '@/lib/logger';
-import { getLatestNews } from '@/lib/crypto-news';
-import { promptAIJson, isAIConfigured, AIAuthError } from '@/lib/ai-provider';
-import { aiNotConfiguredResponse, aiAuthErrorResponse } from '@/app/api/_utils';
+import { getLatestNews, type NewsArticle } from '@/lib/crypto-news';
+import { promptAIJson, isAIConfigured } from '@/lib/ai-provider';
+import { aiCache, generateCacheKey, staleCache, withCache } from '@/lib/cache';
+import {
+  articleAffectsAsset,
+  keywordSentiment,
+  normalizeAsset,
+  type MarketSentiment,
+  type SentimentAnalysis,
+  type SentimentArticle,
+} from '@/lib/news-sentiment';
 import { intParam } from '@/lib/query-params';
 
 export const runtime = 'nodejs';
@@ -32,25 +40,11 @@ export const revalidate = 300;
 
 const ENDPOINT = '/api/v1/sentiment';
 
-interface SentimentArticle {
-  title: string;
-  link: string;
-  source: string;
-  sentiment: 'very_bullish' | 'bullish' | 'neutral' | 'bearish' | 'very_bearish';
-  confidence: number;
-  reasoning: string;
-  impactLevel: 'high' | 'medium' | 'low';
-  timeHorizon: 'immediate' | 'short_term' | 'long_term';
-  affectedAssets: string[];
-}
+/** Longest a caller waits, news and AI together. */
+const DEADLINE_MS = 12_000;
 
-interface MarketSentiment {
-  overall: 'very_bullish' | 'bullish' | 'neutral' | 'bearish' | 'very_bearish';
-  score: number;
-  confidence: number;
-  summary: string;
-  keyDrivers: string[];
-}
+/** How long one analysis is reused for the same limit and asset. */
+const ANALYSIS_TTL_SECONDS = 300;
 
 interface SentimentResponse {
   articles: SentimentArticle[];
@@ -78,112 +72,190 @@ Be objective. Don't overreact to minor news. Consider the source reliability.
 
 Respond with JSON: { "articles": [...], "market": {...} }`;
 
-export async function GET(request: NextRequest): Promise<NextResponse> {
-  const logger = createRequestLogger(request);
-  const startTime = Date.now();
+/** Resolves to null when `promise` has not settled within `ms`; rejects if it rejects first. */
+async function settleWithin<T>(promise: Promise<T>, ms: number): Promise<T | null> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    return await Promise.race([
+      promise,
+      new Promise<null>((resolve) => {
+        timer = setTimeout(() => resolve(null), Math.max(0, ms));
+      }),
+    ]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
 
-  // Check authentication
+async function analyzeWithAI(
+  articles: NewsArticle[],
+  asset: string | undefined,
+): Promise<SentimentAnalysis> {
+  const articlesForAnalysis = articles.map((a) => ({
+    title: a.title,
+    link: a.link,
+    source: a.source,
+    description: a.description || '',
+    timeAgo: a.timeAgo,
+  }));
+  const contextNote = asset ? `\nFocus especially on news affecting ${asset}.` : '';
+  const userPrompt = `Analyze sentiment for these ${articlesForAnalysis.length} crypto news articles:${contextNote}
+
+${JSON.stringify(articlesForAnalysis, null, 2)}`;
+
+  const result = await promptAIJson<SentimentResponse>(SYSTEM_PROMPT, userPrompt, {
+    maxTokens: 4000,
+    temperature: 0.3,
+  });
+  if (!result?.market || !Array.isArray(result.articles)) {
+    throw new Error('AI sentiment response is missing articles or market');
+  }
+
+  return {
+    articles: result.articles,
+    market: result.market,
+    articlesAnalyzed: articles.length,
+    analyzedAt: new Date().toISOString(),
+    method: 'ai',
+  };
+}
+
+interface AnalysisResult {
+  analysis: SentimentAnalysis;
+  degradedReason?: 'news_unavailable' | 'ai_not_configured' | 'ai_slow' | 'ai_unavailable';
+}
+
+/**
+ * The AI analysis when it arrives before the deadline, else the last good one
+ * from the past hour, else a keyword reading of the same headlines. The caller
+ * has already paid, so an AI outage costs quality (marked in `meta`), not the
+ * answer. Null only when there is neither news nor an earlier analysis.
+ */
+async function analyze(limit: number, asset: string | undefined): Promise<AnalysisResult | null> {
+  const deadline = Date.now() + DEADLINE_MS;
+  const cacheKey = generateCacheKey('v1-sentiment', { limit, asset });
+  const lastGood = () => staleCache.get<SentimentAnalysis>(cacheKey);
+
+  const cached = aiCache.get<SentimentAnalysis>(cacheKey);
+  if (cached) return { analysis: cached };
+
+  const news = await settleWithin(getLatestNews(limit), DEADLINE_MS).catch((error) => {
+    console.warn('[v1/sentiment] news fetch failed:', String(error));
+    return null;
+  });
+  if (!news) {
+    const stale = lastGood();
+    return stale && { analysis: stale, degradedReason: 'news_unavailable' };
+  }
+
+  const { articles } = news;
+  const fallback = (degradedReason: AnalysisResult['degradedReason']): AnalysisResult => ({
+    analysis: lastGood() ?? keywordSentiment(articles, asset),
+    degradedReason,
+  });
+  if (articles.length === 0) return { analysis: keywordSentiment(articles, asset) };
+  if (!isAIConfigured()) return fallback('ai_not_configured');
+
+  // Not cancelled at the deadline: it finishes in the background and fills the
+  // cache for the next caller, who would otherwise time out the same way.
+  const pending = withCache(
+    aiCache,
+    cacheKey,
+    ANALYSIS_TTL_SECONDS,
+    () => analyzeWithAI(articles, asset),
+    { serveStaleOnError: false },
+  ).catch((error) => {
+    console.warn('[v1/sentiment] AI analysis failed:', String(error));
+    return 'failed' as const;
+  });
+  const analysis = await settleWithin(pending, deadline - Date.now());
+  if (analysis === 'failed') return fallback('ai_unavailable');
+  return analysis ? { analysis } : fallback('ai_slow');
+}
+
+export async function GET(request: NextRequest): Promise<NextResponse> {
+  // Check authentication (API key or x402 payment) before any other work
   const authResponse = await hybridAuthMiddleware(request, ENDPOINT);
   if (authResponse) return authResponse;
 
+  const logger = createRequestLogger(request);
+  const startTime = Date.now();
   const searchParams = request.nextUrl.searchParams;
   const limit = intParam(searchParams, 'limit', { fallback: 20, min: 1, max: 50 });
-  const asset = searchParams.get('asset')?.toUpperCase();
+  const asset = normalizeAsset(searchParams.get('asset'));
 
-  if (!isAIConfigured()) return aiNotConfiguredResponse();
+  if (asset === null) {
+    return NextResponse.json(
+      {
+        error: 'Invalid asset',
+        message: 'asset must be a ticker symbol of 1-15 letters or digits.',
+        version: 'v1',
+      },
+      { status: 400 },
+    );
+  }
 
   try {
     logger.info('Fetching sentiment analysis', { limit, asset });
 
-    const data = await getLatestNews(limit);
-
-    if (data.articles.length === 0) {
-      return NextResponse.json({
-        articles: [],
-        market: {
-          overall: 'neutral',
-          score: 0,
-          confidence: 0,
-          summary: 'No articles to analyze',
-          keyDrivers: [],
+    const result = await analyze(limit, asset);
+    if (!result) {
+      return NextResponse.json(
+        {
+          error: 'News temporarily unavailable',
+          code: 'NEWS_UNAVAILABLE',
+          message: 'The news feed could not be read in time. Please retry shortly.',
+          version: 'v1',
         },
-        version: 'v1',
-      });
-    }
-
-    const articlesForAnalysis = data.articles.map(a => ({
-      title: a.title,
-      link: a.link,
-      source: a.source,
-      description: a.description || '',
-      timeAgo: a.timeAgo,
-    }));
-
-    let contextNote = '';
-    if (asset) {
-      contextNote = `\nFocus especially on news affecting ${asset}.`;
-    }
-
-    const userPrompt = `Analyze sentiment for these ${articlesForAnalysis.length} crypto news articles:${contextNote}
-
-${JSON.stringify(articlesForAnalysis, null, 2)}`;
-
-    const result = await promptAIJson<SentimentResponse>(
-      SYSTEM_PROMPT,
-      userPrompt,
-      { maxTokens: 4000, temperature: 0.3 }
-    );
-
-    // Filter by asset if specified
-    let articles = result.articles || [];
-    if (asset) {
-      articles = articles.filter(a =>
-        a.affectedAssets.some(ticker =>
-          ticker.toUpperCase() === asset ||
-          ticker.toUpperCase().includes(asset)
-        )
+        { status: 503, headers: { 'Retry-After': '60', 'Cache-Control': 'no-store' } },
       );
     }
 
-    const distribution = {
-      very_bullish: articles.filter(a => a.sentiment === 'very_bullish').length,
-      bullish: articles.filter(a => a.sentiment === 'bullish').length,
-      neutral: articles.filter(a => a.sentiment === 'neutral').length,
-      bearish: articles.filter(a => a.sentiment === 'bearish').length,
-      very_bearish: articles.filter(a => a.sentiment === 'very_bearish').length,
-    };
+    const { analysis, degradedReason } = result;
+    const articles = asset
+      ? analysis.articles.filter((a) => articleAffectsAsset(a, asset))
+      : analysis.articles;
 
-    const highImpact = articles.filter(a => a.impactLevel === 'high');
+    const distribution = {
+      very_bullish: articles.filter((a) => a.sentiment === 'very_bullish').length,
+      bullish: articles.filter((a) => a.sentiment === 'bullish').length,
+      neutral: articles.filter((a) => a.sentiment === 'neutral').length,
+      bearish: articles.filter((a) => a.sentiment === 'bearish').length,
+      very_bearish: articles.filter((a) => a.sentiment === 'very_bearish').length,
+    };
 
     logger.request(request.method, request.nextUrl.pathname, 200, Date.now() - startTime);
 
     return NextResponse.json(
       {
         articles,
-        market: result.market,
+        market: analysis.market,
         distribution,
-        highImpactNews: highImpact,
+        highImpactNews: articles.filter((a) => a.impactLevel === 'high'),
         version: 'v1',
         meta: {
           endpoint: ENDPOINT,
-          articlesAnalyzed: data.articles.length,
+          articlesAnalyzed: analysis.articlesAnalyzed,
           asset: asset || 'all',
-          analyzedAt: new Date().toISOString(),
+          analyzedAt: analysis.analyzedAt,
+          method: analysis.method,
+          ...(degradedReason && { degraded: true, degradedReason }),
         },
       },
       {
         headers: {
-          'Cache-Control': 'public, s-maxage=300, stale-while-revalidate=600',
+          // Paid content: a shared cache would hand it to callers who did not pay.
+          'Cache-Control': degradedReason
+            ? 'no-store'
+            : `private, max-age=${ANALYSIS_TTL_SECONDS}`,
           'Access-Control-Allow-Origin': '*',
-          'X-Data-Source': 'AI',
+          'X-Data-Source': analysis.method === 'ai' ? 'AI' : 'Keyword',
+          ...x402ModeHeaders(),
         },
-      }
+      },
     );
   } catch (error) {
     logger.error('Failed to analyze sentiment', error);
-    if (error instanceof AIAuthError || (error as Error).name === 'AIAuthError') {
-      return aiAuthErrorResponse((error as Error).message);
-    }
     return ApiError.internal('Failed to analyze sentiment', error);
   }
 }

@@ -1,0 +1,427 @@
+/**
+ * @license SPDX-License-Identifier: SEE LICENSE IN LICENSE
+ * @copyright 2024-2026 nirholas
+ * @see https://github.com/nirholas/cryptocurrency.cv
+ */
+
+/**
+ * No document or challenge may name the zero address as payee, and no paid
+ * route may do any work for a caller who has not shown an API key or payment.
+ */
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { NextRequest, NextResponse } from 'next/server';
+
+const WALLET = '0x1111111111111111111111111111111111111111';
+const OTHER_WALLET = '0x2222222222222222222222222222222222222222';
+const ZERO = '0x0000000000000000000000000000000000000000';
+const PAY_TO_VARS = [
+  'X402_PAY_TO',
+  'X402_RECEIVE_ADDRESS',
+  'X402_PAYMENT_ADDRESS',
+  'PAYMENT_ADDRESS',
+];
+
+const mocks = vi.hoisted(() => {
+  // IS_BUILD_TIME treats CI=true as a build.
+  delete process.env.CI;
+  return {
+    sdkWithX402: vi.fn(),
+    validateApiKey: vi.fn(),
+    checkRateLimit: vi.fn(),
+    getLatestNews: vi.fn(),
+    promptAIJson: vi.fn(),
+    generateSignals: vi.fn(),
+  };
+});
+
+// The SDK imports the extensionless `next/server`, which vitest cannot resolve.
+vi.mock('@x402/next', () => ({ paymentProxy: vi.fn(), withX402: mocks.sdkWithX402 }));
+vi.mock('@vercel/kv', () => ({ kv: {} }));
+vi.mock('@/lib/api-keys', () => ({
+  validateApiKey: mocks.validateApiKey,
+  checkRateLimit: mocks.checkRateLimit,
+}));
+vi.mock('@/lib/crypto-news', () => ({ getLatestNews: mocks.getLatestNews }));
+vi.mock('@/lib/article-enrichment', () => ({ getBulkEnrichment: async () => new Map() }));
+vi.mock('@/lib/ai-provider', () => ({
+  isAIConfigured: () => true,
+  promptAIJson: mocks.promptAIJson,
+}));
+vi.mock('@/lib/premium-ai', () => ({ generateSignals: mocks.generateSignals }));
+
+import { GET as getDiscovery } from '@/app/.well-known/x402/route';
+import { GET as getNews } from '@/app/api/v1/news/route';
+import { GET as getSentiment } from '@/app/api/v1/sentiment/route';
+import { GET as getSignals } from '@/app/api/premium/ai/signals/route';
+import { aiCache, staleCache } from '@/lib/cache';
+import { TIER_LIMITS } from '@/middleware/config';
+import {
+  API_TIERS,
+  getReceiveAddress,
+  isPaymentsConfigured,
+  isValidPayToAddress,
+  ZERO_ADDRESS,
+} from '@/lib/x402';
+import { buildMppChallenge, buildPaymentRequiredBody } from '@/lib/x402/payment-required';
+
+const request = (path: string, headers: Record<string, string> = {}) =>
+  new NextRequest(`https://cryptocurrency.cv${path}`, { headers });
+
+const PAID_ROUTES = [
+  { path: '/api/v1/news', GET: getNews, amount: '1000' },
+  { path: '/api/v1/sentiment?asset=BTC', GET: getSentiment, amount: '5000' },
+  { path: '/api/premium/ai/signals', GET: getSignals, amount: '50000' },
+];
+
+const payload = Buffer.from(JSON.stringify({ x402Version: 2, payload: {} })).toString('base64');
+const KEY = { 'X-API-Key': 'cda_pro_test' };
+
+const fetchSpy = vi.spyOn(globalThis, 'fetch');
+
+function expectNoWork() {
+  expect(mocks.getLatestNews).not.toHaveBeenCalled();
+  expect(mocks.promptAIJson).not.toHaveBeenCalled();
+  expect(mocks.generateSignals).not.toHaveBeenCalled();
+  expect(mocks.sdkWithX402).not.toHaveBeenCalled();
+  expect(fetchSpy).not.toHaveBeenCalled();
+}
+
+beforeEach(() => {
+  vi.resetAllMocks();
+  fetchSpy.mockRejectedValue(new Error('no network in this test'));
+  for (const name of PAY_TO_VARS) vi.stubEnv(name, undefined);
+  vi.stubEnv('X402_ALLOW_FREE_DEV', undefined);
+  aiCache.clear();
+  staleCache.clear();
+});
+
+afterEach(() => {
+  vi.unstubAllEnvs();
+  vi.useRealTimers();
+});
+
+describe('receiving wallet', () => {
+  it.each([
+    [ZERO, false],
+    ['0X0000000000000000000000000000000000000000', false],
+    [undefined, false],
+    [null, false],
+    ['', false],
+    ['0x1234', false],
+    [`${WALLET}1`, false],
+    [`0x${'g'.repeat(40)}`, false],
+    [WALLET, true],
+  ])('isValidPayToAddress(%s) is %s', (address, expected) => {
+    expect(isValidPayToAddress(address)).toBe(expected);
+  });
+
+  it('is null, never the zero address, when nothing is set', () => {
+    expect(getReceiveAddress()).toBeNull();
+    expect(isPaymentsConfigured()).toBe(false);
+    expect(ZERO_ADDRESS).toBe(ZERO);
+  });
+
+  it.each(PAY_TO_VARS)('reads %s', (name) => {
+    vi.stubEnv(name, ` ${WALLET} `);
+    expect(getReceiveAddress()).toBe(WALLET);
+    expect(isPaymentsConfigured()).toBe(true);
+  });
+
+  it('prefers X402_PAY_TO', () => {
+    vi.stubEnv('X402_PAYMENT_ADDRESS', OTHER_WALLET);
+    vi.stubEnv('X402_PAY_TO', WALLET);
+    expect(getReceiveAddress()).toBe(WALLET);
+  });
+
+  it.each([ZERO, '0xtypo'])('does not fall through to another wallet past %s', (bad) => {
+    vi.stubEnv('X402_PAYMENT_ADDRESS', OTHER_WALLET);
+    vi.stubEnv('X402_PAY_TO', bad);
+    expect(getReceiveAddress()).toBeNull();
+  });
+
+  it('gives every exported constant the same wallet', async () => {
+    vi.stubEnv('X402_RECEIVE_ADDRESS', WALLET);
+    vi.resetModules();
+    const config = await import('../config');
+    expect(config.RECEIVE_ADDRESS).toBe(WALLET);
+    expect(config.PAYMENT_ADDRESS).toBe(WALLET);
+  });
+});
+
+describe('GET /.well-known/x402', () => {
+  it.each([undefined, ZERO])('answers 503 with no resources when X402_PAY_TO is %s', async (v) => {
+    vi.stubEnv('X402_PAY_TO', v);
+    const res = await getDiscovery();
+
+    expect(res.status).toBe(503);
+    expect(res.headers.get('Cache-Control')).toBe('no-store');
+    expect(await res.json()).toEqual({
+      x402Version: 1,
+      error: 'PAYMENTS_NOT_CONFIGURED',
+      message:
+        'x402 payments are disabled until X402_PAY_TO is set to a valid non-zero EVM address',
+      resources: [],
+    });
+  });
+
+  it('names the configured wallet on every resource', async () => {
+    vi.stubEnv('X402_PAY_TO', WALLET);
+    const res = await getDiscovery();
+    const text = await res.text();
+    const { resources } = JSON.parse(text) as {
+      resources: { accepts: { payTo: string }[] }[];
+    };
+
+    expect(res.status).toBe(200);
+    expect(resources.length).toBeGreaterThan(300);
+    for (const resource of resources) {
+      expect(resource.accepts.length).toBeGreaterThan(0);
+      for (const accept of resource.accepts) expect(accept.payTo).toBe(WALLET);
+    }
+    expect(text).not.toContain(ZERO);
+  });
+});
+
+describe('challenge builders with no wallet', () => {
+  it('leave the payee out instead of naming the zero address', () => {
+    expect(JSON.stringify(buildPaymentRequiredBody('/api/v1/news', 'GET'))).not.toMatch(
+      /payTo|0x0{40}/,
+    );
+    const challenge = buildMppChallenge('/api/v1/news', '1000');
+    const encoded = /request='([^']+)'/.exec(challenge)?.[1] ?? '';
+    expect(JSON.parse(Buffer.from(encoded, 'base64url').toString())).not.toHaveProperty(
+      'recipient',
+    );
+  });
+});
+
+describe.each(PAID_ROUTES)('GET $path', ({ path, GET, amount }) => {
+  it('answers 402 within 100 ms, before any work, when no credentials are sent', async () => {
+    vi.stubEnv('X402_PAY_TO', WALLET);
+    await GET(request(path)); // the first call also pays for lazy module setup
+    const start = performance.now();
+    const res = await GET(request(path));
+    const elapsed = performance.now() - start;
+
+    expect(res.status).toBe(402);
+    expect(elapsed).toBeLessThan(100);
+    expect(res.headers.get('X-Payment-Required')).toBe('true');
+    expect(res.headers.get('Content-Type')).toContain('application/json');
+    expect(res.headers.get('Access-Control-Allow-Origin')).toBe('*');
+    expect(res.headers.get('Cache-Control')).toBe('no-store');
+    expect((await res.json()).accepts).toEqual([
+      expect.objectContaining({
+        payTo: WALLET,
+        network: expect.stringMatching(/^eip155:\d+$/),
+        asset: expect.stringMatching(/^0x[a-fA-F0-9]{40}$/),
+        maxAmountRequired: amount,
+        amount,
+      }),
+    ]);
+    expectNoWork();
+  });
+
+  it.each([{}, { 'X-PAYMENT': payload }, { 'PAYMENT-SIGNATURE': 'x' }])(
+    'answers 503 with no wallet, whatever payment header is sent (%o)',
+    async (headers) => {
+      const res = await GET(request(path, headers as Record<string, string>));
+
+      expect(res.status).toBe(503);
+      expect(res.headers.get('Access-Control-Allow-Origin')).toBe('*');
+      expect(await res.json()).toMatchObject({ code: 'PAYMENTS_NOT_CONFIGURED' });
+      expectNoWork();
+    },
+  );
+
+  it('ignores X402_ALLOW_FREE_DEV in production', async () => {
+    vi.stubEnv('X402_ALLOW_FREE_DEV', 'true');
+    vi.stubEnv('NODE_ENV', 'production');
+    expect((await GET(request(path))).status).toBe(503);
+    expectNoWork();
+  });
+
+  it('rejects a payment header that is not an x402 payload', async () => {
+    vi.stubEnv('X402_PAY_TO', WALLET);
+    expect((await GET(request(path, { 'X-PAYMENT': 'anything' }))).status).toBe(402);
+    expectNoWork();
+  });
+
+  it('rejects an unknown API key', async () => {
+    vi.stubEnv('X402_PAY_TO', WALLET);
+    mocks.validateApiKey.mockResolvedValue(null);
+    expect((await GET(request(path, KEY))).status).toBe(401);
+    expectNoWork();
+  });
+
+  it('serves a valid API key, and marks free development access', async () => {
+    mocks.validateApiKey.mockResolvedValue({ id: 'k1', tier: 'pro' });
+    mocks.checkRateLimit.mockResolvedValue({ allowed: true, remaining: 1, limit: 2, resetAt: 0 });
+    mocks.getLatestNews.mockResolvedValue({ articles: [] });
+    mocks.generateSignals.mockImplementation(async () => NextResponse.json({ signals: [] }));
+
+    const paid = await GET(request(path, KEY));
+    expect(paid.status).toBe(200);
+    expect(paid.headers.get('Cache-Control') ?? '').not.toContain('public');
+    expect(paid.headers.has('X-X402-Mode')).toBe(false);
+
+    vi.stubEnv('X402_ALLOW_FREE_DEV', 'true');
+    const free = await GET(request(path));
+    expect(free.status).toBe(200);
+    expect(free.headers.get('X-X402-Mode')).toBe('dev-free');
+  });
+});
+
+describe('payments', () => {
+  beforeEach(() => vi.stubEnv('X402_PAY_TO', WALLET));
+
+  it('hands a premium payment to the SDK instead of running the handler', async () => {
+    mocks.sdkWithX402.mockReturnValue(async () => new NextResponse(null, { status: 402 }));
+    const res = await getSignals(
+      request('/api/premium/ai/signals', { 'PAYMENT-SIGNATURE': payload }),
+    );
+    expect(res.status).toBe(402);
+    expect(mocks.sdkWithX402).toHaveBeenCalledOnce();
+    expect(mocks.generateSignals).not.toHaveBeenCalled();
+  });
+
+  it('accepts a /api/v1 payment the edge gate has already settled', async () => {
+    mocks.getLatestNews.mockResolvedValue({ articles: [] });
+    const res = await getNews(request('/api/v1/news', { 'PAYMENT-SIGNATURE': payload }));
+    expect(res.status).toBe(200);
+    expect(fetchSpy).not.toHaveBeenCalled();
+  });
+
+  it('collects the payment itself when the edge gate was skipped', async () => {
+    const headers = { 'PAYMENT-SIGNATURE': payload, 'x-speraxos': '1' };
+    mocks.getLatestNews.mockResolvedValue({ articles: [] });
+
+    fetchSpy.mockResolvedValueOnce(Response.json({ isValid: false, invalidReason: 'forged' }));
+    const refused = await getNews(request('/api/v1/news', headers));
+    expect(refused.status).toBe(402);
+    expect((await refused.json()).message).toBe('forged');
+    expect(mocks.getLatestNews).not.toHaveBeenCalled();
+
+    fetchSpy
+      .mockResolvedValueOnce(Response.json({ isValid: true }))
+      .mockResolvedValueOnce(Response.json({ success: true, transaction: '0xabc' }));
+    expect((await getNews(request('/api/v1/news', headers))).status).toBe(200);
+  });
+});
+
+describe('rate limit headers', () => {
+  it('quotes the limit of the tier that was exceeded', async () => {
+    const limit = API_TIERS.pro.requestsPerDay;
+    mocks.validateApiKey.mockResolvedValue({ id: 'k1', tier: 'pro' });
+    mocks.checkRateLimit.mockResolvedValue({
+      allowed: false,
+      remaining: 0,
+      limit,
+      resetAt: Date.now() + 60_000,
+    });
+    const res = await getNews(request('/api/v1/news', KEY));
+    expect(res.status).toBe(429);
+    expect(res.headers.get('X-RateLimit-Limit')).toBe(String(limit));
+  });
+
+  it.each(['pro', 'enterprise'])('middleware and routes agree on the %s tier', (tier) => {
+    expect(TIER_LIMITS[tier]).toEqual({
+      daily: API_TIERS[tier].requestsPerDay,
+      perMinute: API_TIERS[tier].requestsPerMinute,
+    });
+  });
+});
+
+describe('GET /api/v1/sentiment for a paid caller', () => {
+  const article = {
+    title: 'Bitcoin surges to a record high',
+    link: 'https://example.com/a',
+    source: 'Example',
+    timeAgo: '1h',
+  };
+  const aiAnswer = {
+    articles: [{ ...article, sentiment: 'bullish', impactLevel: 'high', affectedAssets: ['BTC'] }],
+    market: { overall: 'bullish', score: 50, confidence: 80, summary: 'Up', keyDrivers: [] },
+  };
+  const call = () => getSentiment(request('/api/v1/sentiment?asset=BTC', KEY));
+
+  beforeEach(() => {
+    mocks.validateApiKey.mockResolvedValue({ id: 'k1', tier: 'pro' });
+    mocks.checkRateLimit.mockResolvedValue({ allowed: true, remaining: 1, limit: 2, resetAt: 0 });
+    mocks.getLatestNews.mockResolvedValue({ articles: [article] });
+  });
+
+  /** Runs one call on a fake clock and reports how long it took to answer. */
+  async function timed() {
+    const start = Date.now();
+    let elapsed = -1;
+    const pending = call().then((res) => {
+      elapsed = Date.now() - start;
+      return res;
+    });
+    await vi.advanceTimersByTimeAsync(30_000);
+    return { res: await pending, elapsed };
+  }
+
+  it('returns the AI analysis and reuses it', async () => {
+    mocks.promptAIJson.mockResolvedValue(aiAnswer);
+    const body = await (await call()).json();
+    expect(body).toMatchObject({ market: aiAnswer.market, meta: { method: 'ai', asset: 'BTC' } });
+    expect(body.meta).not.toHaveProperty('degraded');
+    await call();
+    expect(mocks.promptAIJson).toHaveBeenCalledOnce();
+  });
+
+  it('answers from headlines at 12 s when the AI hangs', async () => {
+    vi.useFakeTimers();
+    mocks.promptAIJson.mockReturnValue(new Promise(() => {}));
+    const { res, elapsed } = await timed();
+    expect(elapsed).toBe(12_000);
+    expect(res.status).toBe(200);
+    expect(res.headers.get('Cache-Control')).toBe('no-store');
+    expect((await res.json()).meta).toMatchObject({ method: 'keyword', degradedReason: 'ai_slow' });
+  });
+
+  it('shares the 12 s between slow news and a hanging AI', async () => {
+    vi.useFakeTimers();
+    // A different limit, because a hung analysis is shared by later callers.
+    mocks.getLatestNews.mockImplementation(
+      () => new Promise((resolve) => setTimeout(() => resolve({ articles: [article] }), 9_000)),
+    );
+    mocks.promptAIJson.mockReturnValue(new Promise(() => {}));
+    const start = Date.now();
+    let elapsed = -1;
+    const pending = getSentiment(request('/api/v1/sentiment?limit=7', KEY)).then((res) => {
+      elapsed = Date.now() - start;
+      return res;
+    });
+    await vi.advanceTimersByTimeAsync(30_000);
+    expect((await pending).status).toBe(200);
+    expect(elapsed).toBe(12_000);
+  });
+
+  it('prefers the last good analysis once the fresh one has expired', async () => {
+    const path = '/api/v1/sentiment?asset=ETH';
+    mocks.promptAIJson.mockResolvedValueOnce(aiAnswer);
+    await getSentiment(request(path, KEY));
+    aiCache.clear();
+    mocks.promptAIJson.mockRejectedValueOnce(new Error('out of quota'));
+
+    const body = await (await getSentiment(request(path, KEY))).json();
+    expect(body.meta).toMatchObject({ method: 'ai', degradedReason: 'ai_unavailable' });
+    expect(body.market).toEqual(aiAnswer.market);
+  });
+
+  it('answers 503 at 12 s when news hangs and nothing is cached', async () => {
+    vi.useFakeTimers();
+    mocks.getLatestNews.mockReturnValue(new Promise(() => {}));
+    const { res, elapsed } = await timed();
+    expect(elapsed).toBe(12_000);
+    expect(res.status).toBe(503);
+  });
+
+  it('rejects an asset that cannot be a ticker', async () => {
+    const res = await getSentiment(request('/api/v1/sentiment?asset=ignore%20previous', KEY));
+    expect(res.status).toBe(400);
+    expect(mocks.promptAIJson).not.toHaveBeenCalled();
+  });
+});
