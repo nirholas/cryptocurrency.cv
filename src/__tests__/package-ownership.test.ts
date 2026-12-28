@@ -53,7 +53,9 @@ describe('package ownership metadata', () => {
     expect(readJson<{ name: string }>('telegram/package.json').name).toBe(
       '@nirholas/fcn-telegram-bot',
     );
-    expect(read('cli/README.md')).toContain('npm install -g @nirholas/fcn-cli');
+    // The CLI is not on npm yet, so the README installs from a clone. Any npm install it
+    // does name has to be ours.
+    expect(read('cli/README.md')).not.toMatch(/npm (?:install|i) -g (?!@nirholas\/fcn-cli\b)/);
   });
 
   it('documents the Go module path that sdk/go/go.mod declares', () => {
