@@ -223,3 +223,163 @@ export function repairNote(p: SummaryProblems): string {
   if (p.tooLong) lines.push(`- It was ${p.words} words. Keep the total near ${p.target} words, without dropping facts.`);
   return lines.join('\n');
 }
+
+// ---------------------------------------------------------------------------
+// Page metadata
+//
+// Kept here rather than in `article-html.ts`: the Workers build swaps that
+// module for `article-html.workers.ts`, and the two must export the same names.
+// Nothing below needs a DOM, so one implementation serves both builds.
+// ---------------------------------------------------------------------------
+
+/** What a page says about itself in JSON-LD, OpenGraph and meta tags. */
+export interface PageMetadata {
+  title?: string;
+  description?: string;
+  /** JSON-LD `articleBody` (or a forum post's `text`), when the publisher includes it. */
+  body?: string;
+  siteName?: string;
+  author?: string;
+  publishedAt?: string;
+  imageUrl?: string;
+}
+
+const NAMED_ENTITIES: Readonly<Record<string, string>> = {
+  amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", nbsp: ' ', hellip: '…',
+  ndash: '–', mdash: '—', lsquo: '‘', rsquo: '’', ldquo: '“', rdquo: '”',
+};
+
+/** Decode HTML entities in one pass, so "&amp;lt;" becomes "&lt;", not "<". */
+export function decodeEntities(text: string): string {
+  return text.replace(/&(?:#(\d{1,7})|#x([0-9a-f]{1,6})|([a-z]{2,6}));/gi, (entity, dec, hex, name) => {
+    if (name) return NAMED_ENTITIES[name.toLowerCase()] ?? entity;
+    const code = dec ? Number(dec) : Number.parseInt(hex, 16);
+    return code > 0 && code <= 0x10ffff ? String.fromCodePoint(code) : entity;
+  });
+}
+
+/** Plain text of an HTML fragment, whitespace collapsed. */
+export function htmlToText(html: string): string {
+  return decodeEntities(html.replace(/<[^<>]*>/g, ' ')).replace(/\s+/g, ' ').trim();
+}
+
+const MAX_TAGS_SCANNED = 400;
+const MAX_TAG_CHARS = 8_192;
+
+/** Attributes of each `<name ...>` tag, with the offset just past the tag. */
+function* scanTags(html: string, name: string): Generator<{ attributes: Map<string, string>; end: number }> {
+  const opening = new RegExp(`<${name}(?=[\\s/>])`, 'gi');
+  for (let seen = 0; seen < MAX_TAGS_SCANNED; seen++) {
+    const start = opening.exec(html);
+    if (!start) return;
+    // A bounded slice keeps a page full of unterminated tags from costing quadratic time.
+    const rest = html.slice(opening.lastIndex, opening.lastIndex + MAX_TAG_CHARS);
+    const attribute = /[\s/]*([^\s"'<>/=]+)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'<>]+)))?/y;
+    const attributes = new Map<string, string>();
+    let position = 0;
+    for (let match = attribute.exec(rest); match; match = attribute.exec(rest)) {
+      const key = match[1].toLowerCase();
+      if (!attributes.has(key)) attributes.set(key, match[2] ?? match[3] ?? match[4] ?? '');
+      position = attribute.lastIndex;
+    }
+    yield { attributes, end: opening.lastIndex + position };
+  }
+}
+
+function metaTags(html: string): Map<string, string> {
+  const tags = new Map<string, string>();
+  for (const { attributes } of scanTags(html, 'meta')) {
+    const key = (attributes.get('property') ?? attributes.get('name') ?? '').toLowerCase();
+    const content = htmlToText(attributes.get('content') ?? '');
+    if (key && content && !tags.has(key)) tags.set(key, content);
+  }
+  return tags;
+}
+
+type JsonObject = Record<string, unknown>;
+
+function parseJsonLd(text: string): unknown {
+  try {
+    return JSON.parse(text);
+  } catch {
+    try {
+      // Publishers often leave raw line breaks inside strings, which JSON forbids.
+      return JSON.parse(text.replace(/[\u0000-\u001f]+/g, ' '));
+    } catch {
+      return null;
+    }
+  }
+}
+
+function jsonLdObjects(value: unknown, depth = 0): JsonObject[] {
+  if (depth > 4 || !value || typeof value !== 'object') return [];
+  if (Array.isArray(value)) return value.flatMap((item) => jsonLdObjects(item, depth + 1));
+  const object = value as JsonObject;
+  return [object, ...jsonLdObjects(object['@graph'], depth + 1), ...jsonLdObjects(object.mainEntity, depth + 1)];
+}
+
+/** The JSON-LD object describing the article, e.g. a NewsArticle or BlogPosting. */
+function jsonLdArticle(html: string): JsonObject | null {
+  for (const { attributes, end } of scanTags(html, 'script')) {
+    if (!/^application\/ld\+json/i.test(attributes.get('type') ?? '')) continue;
+    const close = html.indexOf('</script', end);
+    const open = html.indexOf('>', end);
+    if (open === -1 || close <= open) continue;
+    const article = jsonLdObjects(parseJsonLd(html.slice(open + 1, close))).find((object) =>
+      [object['@type']].flat().some((type) => typeof type === 'string' && /(?:Article|Posting|Report)$/.test(type)),
+    );
+    if (article) return article;
+  }
+  return null;
+}
+
+/** Text of a JSON-LD value: a string, an object's `name` or `url`, or the first of a list. */
+function jsonLdText(value: unknown, key: 'name' | 'url' = 'name'): string {
+  const first = Array.isArray(value) ? value[0] : value;
+  if (typeof first === 'string') return htmlToText(first);
+  if (first && typeof first === 'object') return htmlToText(asText((first as JsonObject)[key]));
+  return '';
+}
+
+/** Titles of bot checks and error pages, which describe the block and not the article. */
+const INTERSTITIAL_TITLE =
+  /^(?:just a moment|attention required|access (?:to this page has been )?denied|(?:\S+ )?security check(?:point)?\b|are you (?:a robot|human)|(?:please )?verify(?:ing)? (?:that )?you are|human verification|robot check|bot verification|(?:error )?(?:40[0-9]|42[0-9]|50[0-9])\b|forbidden|page not found|not found|service unavailable|too many requests|please enable js)/i;
+
+/**
+ * Read a page's own description of its article. Works on partial HTML, so a page
+ * that needs JavaScript, or a refusal that still carries its share tags, gives a
+ * title and description. Bot checks and error pages give nothing.
+ *
+ * `useTitleTag: false` ignores `<title>`, which on a refused request names the
+ * refusal more often than the article.
+ */
+export function extractPageMetadata(html: string, options: { useTitleTag?: boolean } = {}): PageMetadata {
+  const meta = metaTags(html);
+  const article = jsonLdArticle(html) ?? {};
+  const firstOf = (...candidates: Array<string | undefined>) => candidates.find(Boolean);
+
+  const titleTag =
+    options.useTitleTag === false ? undefined : htmlToText(html.match(/<title[^<>]*>([^<]{1,1000})/i)?.[1] ?? '');
+  const title = firstOf(jsonLdText(article.headline), meta.get('og:title'), meta.get('twitter:title'), titleTag);
+  if (title && INTERSTITIAL_TITLE.test(title)) return {};
+
+  const published = firstOf(jsonLdText(article.datePublished), meta.get('article:published_time'));
+  const publishedMs = published ? Date.parse(published) : Number.NaN;
+  const image = firstOf(jsonLdText(article.image, 'url'), meta.get('og:image'), meta.get('twitter:image'));
+  const author = firstOf(jsonLdText(article.author), meta.get('author'));
+
+  return {
+    title,
+    description: firstOf(
+      meta.get('og:description'),
+      jsonLdText(article.description),
+      meta.get('description'),
+      meta.get('twitter:description'),
+    ),
+    body: firstOf(jsonLdText(article.articleBody), jsonLdText(article.text)),
+    siteName: firstOf(meta.get('og:site_name'), jsonLdText(article.publisher)),
+    author,
+    publishedAt: Number.isNaN(publishedMs) ? undefined : new Date(publishedMs).toISOString(),
+    imageUrl: image && /^https?:\/\//i.test(image) ? image : undefined,
+  };
+}
