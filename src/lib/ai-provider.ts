@@ -21,6 +21,7 @@ import { aiCache, generateCacheKey, staleCache, withCache } from './cache';
 // (or a test that overrides) MODEL after this module loads would otherwise be
 // silently ignored. The constant stays the single place a default lives.
 import { ANTHROPIC_MODEL, GEMINI_MODEL, GROQ_MODEL, OPENAI_MODEL } from './ai-models';
+import { PAID_MAX_PRICE, reservePaidSpend, worstCaseCostUsd } from './paid-ai-budget';
 
 /**
  * Every provider the completion chain knows. The free ones (all but openai and
@@ -160,7 +161,7 @@ export interface AIConfig {
   extraBody?: Record<string, unknown>;
   /** Per-request timeout; a provider that stalls costs the chain at most this long. */
   timeoutMs?: number;
-  /** Billed per token and capped per day: see paidOpenRouterRung. */
+  /** Billed per token, within the budget in paid-ai-budget: see paidOpenRouterRung. */
   metered?: boolean;
 }
 
@@ -337,41 +338,18 @@ function openRouterRung(model: string, apiKey: string): AIConfig {
   };
 }
 
-/** Default daily limit for the paid OpenRouter rung, in USD per server process. */
-const OPENROUTER_PAID_DEFAULT_DAILY_USD = 1;
-
-/** Charged for an answer that reports no cost, so an unreported cost still counts. */
-const UNREPORTED_COST_USD = 0.01;
-
-const paidSpend = { day: '', usd: 0 };
-
-function paidSpendToday(): number {
-  const day = new Date().toISOString().slice(0, 10);
-  if (paidSpend.day !== day) Object.assign(paidSpend, { day, usd: 0 });
-  return paidSpend.usd;
-}
-
-/** Add what OpenRouter says an answer cost to today's total. */
-function notePaidSpend(cost: unknown): void {
-  const usd = typeof cost === 'number' && Number.isFinite(cost) && cost >= 0 ? cost : UNREPORTED_COST_USD;
-  paidSpend.usd = paidSpendToday() + usd;
-}
-
 /**
  * The paid OpenRouter backstop, or null. Off unless OPENROUTER_PAID_MODEL names
- * a model. It bills OPENROUTER_API_KEY only, never a fallback key, and stops for
- * the day (UTC) at OPENROUTER_PAID_DAILY_USD per server process: an uncapped
- * paid default once drained the account's credits one call at a time.
+ * a model. It bills OPENROUTER_API_KEY only, never a fallback key. Every call
+ * reserves its cost first (see paid-ai-budget) and carries a price ceiling: an
+ * uncapped paid default once drained the account's credits one call at a time.
  */
 function paidOpenRouterRung(): AIConfig | null {
   const model = process.env.OPENROUTER_PAID_MODEL?.trim();
   const apiKey = envList('OPENROUTER_API_KEY')[0];
   if (!model || model.endsWith(':free') || !apiKey) return null;
-  const configured = process.env.OPENROUTER_PAID_DAILY_USD?.trim();
-  const limit = configured ? Number(configured) : OPENROUTER_PAID_DEFAULT_DAILY_USD;
-  // Written so that a limit that is not a number means no spending.
-  if (!(paidSpendToday() < limit)) return null;
-  return { ...openRouterRung(model, apiKey), metered: true };
+  const rung = openRouterRung(model, apiKey);
+  return { ...rung, extraBody: { ...rung.extraBody, provider: { max_price: PAID_MAX_PRICE } }, metered: true };
 }
 
 /** Gemini API key under either of its supported names. */
@@ -697,12 +675,11 @@ export function coolDownRung(rung: Rung, reason: CooldownReason): void {
   else outageCooldownUntil.set(quotaKey(rung), Date.now() + OUTAGE_COOLDOWN_MS);
 }
 
-/** Test hook: forget every cooldown, back-off and today's paid spend. */
+/** Test hook: forget every cooldown and back-off. */
 export function resetAIProviderCooldowns(): void {
   authCooldownUntil.clear();
   quotaCooldownUntil.clear();
   outageCooldownUntil.clear();
-  Object.assign(paidSpend, { day: '', usd: 0 });
 }
 
 /**
@@ -975,21 +952,21 @@ async function openAICompatComplete(
   options: AICompleteOptions & { maxTokens: number; temperature: number; title: string },
 ): Promise<string> {
   const { maxTokens, temperature, jsonMode = false, title } = options;
-  const response = await postWithTimeout(
-    config,
-    {
-      headers: requestHeaders(config, title),
-      body: chatBody(config, systemPrompt, userContent, maxTokens, temperature, jsonMode ? { response_format: { type: 'json_object' } } : {}),
-    },
-    options.signal,
-  );
+  const body = chatBody(config, systemPrompt, userContent, maxTokens, temperature, jsonMode ? { response_format: { type: 'json_object' } } : {});
+  const reservation = config.metered ? await reservePaidSpend(worstCaseCostUsd(body, maxTokens)) : null;
+  if (config.metered && !reservation) {
+    throw new AIRateLimitError(config.provider, 402, `${config.provider} (${config.model}) is over the site's paid AI budget`);
+  }
+  // A call that times out or breaks off may still be billed, so it keeps its reservation.
+  const response = await postWithTimeout(config, { headers: requestHeaders(config, title), body }, options.signal);
 
   if (!response.ok) {
+    await reservation?.release();
     throw responseError(config, response.status, await response.text().catch(() => ''));
   }
 
   const data = await readAnswer(config, response, options.signal);
-  if (config.metered) notePaidSpend(data?.usage?.cost);
+  await reservation?.settle(data?.usage?.cost);
   const content: unknown = data?.choices?.[0]?.message?.content;
   if (typeof content !== 'string' || content.trim() === '') {
     // Reasoning models can spend the whole budget thinking and answer nothing;

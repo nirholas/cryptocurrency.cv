@@ -142,15 +142,19 @@ pins follow the three.ws free chain, where each was measured live.
 | 17 | SiliconFlow | `Qwen/Qwen3-8B` | `SILICONFLOW_API_KEY` | Free small model |
 | 18 | NVIDIA NIM | `nvidia/nemotron-3.5-lightning-30b-a3b` | `NVIDIA_API_KEY` | Separate NIM function |
 | 19 | Groq | `openai/gpt-oss-20b` | `GROQ_API_KEY` | Separate per-model bucket |
-| 20 | OpenRouter, paid | `OPENROUTER_PAID_MODEL` | `OPENROUTER_API_KEY` | **Paid**, off by default, stops at `OPENROUTER_PAID_DAILY_USD` a day |
+| 20 | OpenRouter, paid | `OPENROUTER_PAID_MODEL` | `OPENROUTER_API_KEY` | **Paid**, off by default, stops at `OPENROUTER_PAID_DAILY_USD` a day and `OPENROUTER_PAID_MONTHLY_USD` a month |
 | last | OpenAI, Anthropic | `OPENAI_MODEL`, `ANTHROPIC_MODEL` | `OPENAI_API_KEY`, `ANTHROPIC_API_KEY` | **Paid**, optional, tried after every free provider |
 
 How the chain behaves:
 
 - The paid OpenRouter model runs only when `OPENROUTER_PAID_MODEL` is set and no
-  free provider answered. Its limit is $1 a day (UTC) for each server process, so
-  three replicas can spend $3, and a restart starts the count again. Set a limit
-  on the key at openrouter.ai too. It does not stream.
+  free provider answered. The limits, $1 a day and $10 a month (UTC) by default,
+  are for the whole site: all replicas share one total in the database, and a
+  restart keeps it. In production it stays off without a shared database
+  (`DATABASE_FILE` or KV). The most a call can cost is reserved before it is sent
+  and corrected to the reported cost afterwards. Each call also tells OpenRouter
+  to refuse a price above $1 per million input tokens or $3 per million output
+  tokens. Set a limit on the key at openrouter.ai too. It does not stream.
 - A provider that answers 429/402 goes to the back of the chain for 60 seconds,
   so the next requests don't pay its round trip first. It is still tried last.
 - A provider that refuses the key (401/403) is skipped for 10 minutes.
@@ -183,7 +187,8 @@ GEMINI_API_KEY=...
 
 # Optional paid backstops, tried after every free provider.
 # OPENROUTER_PAID_MODEL=google/gemma-4-31b-it
-# OPENROUTER_PAID_DAILY_USD=1             # per server process
+# OPENROUTER_PAID_DAILY_USD=1             # whole site, needs DATABASE_FILE or KV
+# OPENROUTER_PAID_MONTHLY_USD=10
 # OPENAI_API_KEY=sk-...
 # ANTHROPIC_API_KEY=sk-ant-...
 ```

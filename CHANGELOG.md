@@ -9,7 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### AI providers
 - **OpenRouter answers again** - the free models that respond are tried first, a retired one is gone, and Nemotron no longer spends short answers on hidden reasoning, which cut them off or left them empty.
-- **Optional paid fallback** - `OPENROUTER_PAID_MODEL` adds one paid model after every free provider, with a daily limit (`OPENROUTER_PAID_DAILY_USD`, $1 per server process by default). Off unless set.
+- **Optional paid fallback** - `OPENROUTER_PAID_MODEL` adds one paid model after every free provider, with a daily and a monthly limit for the whole site (`OPENROUTER_PAID_DAILY_USD`, $1 by default, and `OPENROUTER_PAID_MONTHLY_USD`, $10). The cost of a call is reserved before it is sent, so bursts, timeouts and restarts cannot exceed the limit. Off unless set.
 
 ### MCP servers, plugin and skills (4.2.0)
 - **Arguments that did nothing are gone, and wrong ones work** - every tool argument now reaches a parameter its endpoint reads. The archive's `bullish` and `bearish` filters return articles, and slow tools wait 25 seconds instead of failing at 10.

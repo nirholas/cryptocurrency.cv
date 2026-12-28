@@ -304,7 +304,7 @@ describe('free provider chain', () => {
   const CHAIN_ENV = [
     'AI_DISABLE_KEYLESS', 'OPENAI_API_KEY', 'ANTHROPIC_API_KEY', 'GROQ_API_KEY', 'GROQ_FALLBACK_KEYS',
     'GEMINI_API_KEY', 'GOOGLE_AI_API_KEY', 'OPENROUTER_API_KEY', 'OPENROUTER_FALLBACK_KEYS', 'OPENROUTER_MODEL',
-    'OPENROUTER_PAID_MODEL', 'OPENROUTER_PAID_DAILY_USD',
+    'OPENROUTER_PAID_MODEL', 'OPENROUTER_PAID_DAILY_USD', 'OPENROUTER_PAID_MONTHLY_USD',
     'NVIDIA_API_KEY', 'NVIDIA_FALLBACK_KEYS', 'CEREBRAS_API_KEY', 'CLOUDFLARE_ACCOUNT_ID', 'CLOUDFLARE_AI_API_TOKEN',
     'HF_TOKEN', 'KILO_API_KEY', 'LLM7_API_KEY',
   ];
@@ -390,7 +390,8 @@ describe('free provider chain', () => {
       mockFetch.mockImplementation((_url: string, init: RequestInit) =>
         Promise.resolve(JSON.parse(String(init.body)).model === PAID ? paidAnswer(cost) : rateLimitResponse()));
 
-    beforeEach(() => {
+    beforeEach(async () => {
+      await (await import('./database')).db.delete('ai:paid-spend');
       process.env.AI_DISABLE_KEYLESS = '1';
       process.env.OPENROUTER_API_KEY = 'sk-or-funded';
       process.env.OPENROUTER_FALLBACK_KEYS = 'sk-or-other';
@@ -416,27 +417,36 @@ describe('free provider chain', () => {
       expect(mockFetch).toHaveBeenCalledTimes(chain.length);
     });
 
-    it('stops for the day at the limit, and starts again the next day', async () => {
-      vi.useFakeTimers({ toFake: ['Date'], now: new Date('2026-12-28T10:00:00Z') });
-      process.env.OPENROUTER_PAID_DAILY_USD = '0.5';
-      onlyPaidAnswers(0.3);
-      await aiComplete('sys', 'a');
-      expect(paidRungs()).toHaveLength(1);
-      await aiComplete('sys', 'b');
-      expect(paidRungs()).toHaveLength(0);
-      await expect(aiComplete('sys', 'c')).rejects.toBeInstanceOf(AIAuthError);
-      vi.setSystemTime(new Date('2026-12-29T00:00:01Z'));
-      expect(paidRungs()).toHaveLength(1);
+    it('sends a price ceiling with every paid call and none with a free one', async () => {
+      onlyPaidAnswers(0.0001);
+      await aiComplete('sys', 'user');
+      for (const [, init] of mockFetch.mock.calls) {
+        const body = JSON.parse(String((init as RequestInit).body));
+        expect(body.provider).toEqual(body.model === PAID ? { max_price: { prompt: 1, completion: 3 } } : undefined);
+      }
     });
 
-    it('counts an answer without a reported cost, and spends nothing on an invalid limit', async () => {
+    it('makes no paid call once the budget is spent', async () => {
       process.env.OPENROUTER_PAID_DAILY_USD = '0.01';
-      onlyPaidAnswers(undefined);
+      onlyPaidAnswers(0.009);
       await aiComplete('sys', 'a');
-      expect(paidRungs()).toHaveLength(0);
+      const paidCalls = () => mockFetch.mock.calls.filter(([, init]) => JSON.parse(String((init as RequestInit).body)).model === PAID).length;
+      expect(paidCalls()).toBe(1);
+      await expect(aiComplete('sys', 'b')).rejects.toBeInstanceOf(AIAuthError);
+      expect(paidCalls()).toBe(1);
+    });
+
+    it('returns the reservation when the provider refuses, and keeps it when the call breaks off', async () => {
+      const { db } = await import('./database');
+      const spent = async () => Number((await db.hget('ai:paid-spend', new Date().toISOString().slice(0, 10))) ?? 0);
+      mockFetch.mockImplementation(() => Promise.resolve(rateLimitResponse()));
+      await expect(aiComplete('sys', 'a')).rejects.toBeInstanceOf(AIAuthError);
+      expect(await spent()).toBe(0);
       resetAIProviderCooldowns();
-      process.env.OPENROUTER_PAID_DAILY_USD = 'two dollars';
-      expect(paidRungs()).toHaveLength(0);
+      mockFetch.mockImplementation((_url: string, init: RequestInit) =>
+        JSON.parse(String(init.body)).model === PAID ? Promise.reject(new Error('socket hang up')) : Promise.resolve(rateLimitResponse()));
+      await expect(aiComplete('sys', 'b')).rejects.toBeInstanceOf(AIAuthError);
+      expect(await spent()).toBeGreaterThan(0);
     });
 
     it('is not used for streaming, where the cost cannot be counted', async () => {
