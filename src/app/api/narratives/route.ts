@@ -8,13 +8,20 @@
  * For licensing inquiries: nirholas@users.noreply.github.com
  */
 
-import { type NextRequest, NextResponse } from 'next/server';
+import { after, type NextRequest, NextResponse } from 'next/server';
 import { getLatestNews, type NewsArticle } from '@/lib/crypto-news';
-import { promptAIJson, isAIConfigured } from '@/lib/ai-provider';
-import { aiCache, generateCacheKey, withCache } from '@/lib/cache';
+import {
+  answerWithin,
+  isAIConfigured,
+  newsWithinBudget,
+  promptAIJson,
+  ROUTE_BUDGET_MS,
+} from '@/lib/ai-provider';
 import { keywordNarratives, type Narrative } from '@/lib/keyword-narratives';
 
-export const runtime = 'edge';
+// Node.js, not edge: each edge route bundles its own copy of the caches and of
+// the provider cooldowns, so none of them would learn from the others.
+export const runtime = 'nodejs';
 export const revalidate = 300;
 
 /** A narrative as the model returns it, before article indexes are re-hydrated. */
@@ -56,12 +63,8 @@ const MAX_TITLE_CHARS = 140;
 /** Longest article summary kept in the prompt. */
 const MAX_DESCRIPTION_CHARS = 220;
 
-/**
- * How long one narrative analysis is reused. The prompt costs ~4k tokens, so
- * re-running it on every request spent the provider's daily budget; the cache
- * also serves the last good analysis for up to an hour while providers are down.
- */
-const ANALYSIS_TTL_SECONDS = 300;
+/** Edge cache time for an AI analysis. */
+const ANALYSIS_CACHE_SECONDS = 300;
 
 /**
  * Edge cache time for a keyword answer, so callers pick up the AI analysis
@@ -140,32 +143,30 @@ function keywordAnalysis(articles: NewsArticle[]): NarrativeAnalysis {
 }
 
 /**
- * The AI analysis when a provider can give one (fresh, or the last good one
- * for up to an hour via the cache's stale-on-error), otherwise the keyword
- * grouping of the same articles.
+ * The AI analysis when one is cached or arrives before `deadline`, otherwise the
+ * keyword grouping of the same articles. A late analysis still fills the cache.
  */
 async function analyze(
   articles: NewsArticle[],
   limit: number,
+  deadline: number,
 ): Promise<{ analysis: NarrativeAnalysis; degradedReason?: string }> {
   if (!isAIConfigured()) {
     return { analysis: keywordAnalysis(articles), degradedReason: 'ai_not_configured' };
   }
-  try {
-    const analysis = await withCache(
-      aiCache,
-      generateCacheKey('narratives-analysis', { limit }),
-      ANALYSIS_TTL_SECONDS,
-      () => analyzeNarratives(articles),
-    );
-    return { analysis };
-  } catch (error) {
-    console.warn('[narratives] AI analysis unavailable, answering from headline keywords:', String(error));
-    return { analysis: keywordAnalysis(articles), degradedReason: 'ai_unavailable' };
-  }
+  const outcome = await answerWithin(
+    `narratives-analysis:${limit}`,
+    deadline,
+    () => analyzeNarratives(articles),
+    (work) => after(() => work),
+  );
+  return outcome.value
+    ? { analysis: outcome.value }
+    : { analysis: keywordAnalysis(articles), degradedReason: outcome.reason };
 }
 
 export async function GET(request: NextRequest) {
+  const deadline = Date.now() + ROUTE_BUDGET_MS;
   const searchParams = request.nextUrl.searchParams;
   const limit = parseLimit(searchParams.get('limit'));
   const emerging = searchParams.get('emerging') === 'true';
@@ -173,7 +174,10 @@ export async function GET(request: NextRequest) {
   try {
     let data;
     try {
-      data = await getLatestNews(limit);
+      data = await newsWithinBudget(
+        () => getLatestNews(limit),
+        () => getLatestNews(limit, undefined, { homepageOnly: true }),
+      );
     } catch (fetchErr) {
       console.error('Failed to fetch latest news for narratives:', fetchErr);
       return NextResponse.json(
@@ -189,8 +193,8 @@ export async function GET(request: NextRequest) {
       });
     }
 
-    const { analysis, degradedReason } = await analyze(data.articles, limit);
-    const maxAge = degradedReason ? DEGRADED_CACHE_SECONDS : ANALYSIS_TTL_SECONDS;
+    const { analysis, degradedReason } = await analyze(data.articles, limit, deadline);
+    const maxAge = degradedReason ? DEGRADED_CACHE_SECONDS : ANALYSIS_CACHE_SECONDS;
 
     const narratives = (emerging ? analysis.narratives.filter((n) => n.emerging) : [...analysis.narratives]).sort(
       (a, b) => b.strength - a.strength,

@@ -4,7 +4,7 @@
  * @see https://github.com/nirholas/cryptocurrency.cv
  */
 
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { NextRequest } from 'next/server';
 
 const { mockIsAIConfigured, mockPromptAIJson, mockGetLatestNews } = vi.hoisted(() => ({
@@ -13,15 +13,16 @@ const { mockIsAIConfigured, mockPromptAIJson, mockGetLatestNews } = vi.hoisted((
   mockGetLatestNews: vi.fn(),
 }));
 
-vi.mock('@/lib/ai-provider', () => ({
+// `after` only works inside a real request
+vi.mock('next/server', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('next/server')>()),
+  after: (work: () => Promise<void>) => void work(),
+}));
+
+vi.mock('@/lib/ai-provider', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/lib/ai-provider')>()),
   isAIConfigured: mockIsAIConfigured,
   promptAIJson: mockPromptAIJson,
-  AIAuthError: class AIAuthError extends Error {
-    constructor(msg: string) {
-      super(msg);
-      this.name = 'AIAuthError';
-    }
-  },
 }));
 
 vi.mock('@/lib/crypto-news', () => ({
@@ -29,6 +30,7 @@ vi.mock('@/lib/crypto-news', () => ({
 }));
 
 import { GET } from './route';
+import { AIAllProvidersUnavailableError } from '@/lib/ai-provider';
 import { aiCache, staleCache } from '@/lib/cache';
 
 function article(n: number) {
@@ -64,6 +66,8 @@ const narrativeResult = {
   ],
 };
 
+const outOfQuota = () => new AIAllProvidersUnavailableError(['groq: quota']);
+
 function makeRequest(url = 'http://localhost/api/narratives') {
   return new NextRequest(url);
 }
@@ -74,6 +78,10 @@ describe('GET /api/narratives', () => {
     aiCache.clear();
     staleCache.clear();
     mockIsAIConfigured.mockReturnValue(true);
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
   });
 
   it('reuses one analysis across requests instead of re-prompting', async () => {
@@ -106,7 +114,7 @@ describe('GET /api/narratives', () => {
     await GET(makeRequest());
 
     aiCache.clear();
-    mockPromptAIJson.mockRejectedValueOnce(new Error('every configured provider is out of quota'));
+    mockPromptAIJson.mockRejectedValueOnce(outOfQuota());
     const response = await GET(makeRequest());
 
     expect(response.status).toBe(200);
@@ -117,7 +125,7 @@ describe('GET /api/narratives', () => {
     mockGetLatestNews.mockResolvedValue(
       newsOf([article(0), article(1)].map((a, i) => ({ ...a, title: `Spot ETF inflows rally ${i}` }))),
     );
-    mockPromptAIJson.mockRejectedValueOnce(new Error('every configured provider is out of quota'));
+    mockPromptAIJson.mockRejectedValueOnce(outOfQuota());
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
 
     const response = await GET(makeRequest());
@@ -128,6 +136,38 @@ describe('GET /api/narratives', () => {
     expect(body.narratives[0]).toMatchObject({ id: 'etf', strength: 100 });
     expect(response.headers.get('Cache-Control')).toContain('s-maxage=60');
     warn.mockRestore();
+  });
+
+  it('answers from headline keywords when the AI is slow, then serves its late answer', async () => {
+    vi.useFakeTimers();
+    mockGetLatestNews.mockResolvedValue(newsOf([article(0)]));
+    let finish = (_: unknown) => {};
+    mockPromptAIJson.mockReturnValueOnce(new Promise((resolve) => (finish = resolve)));
+
+    const pending = GET(makeRequest());
+    await vi.advanceTimersByTimeAsync(7_500);
+    const slow = await (await pending).json();
+    expect(slow).toMatchObject({ method: 'keyword', degraded: true, degradedReason: 'ai_slow' });
+
+    finish(narrativeResult);
+    await vi.advanceTimersByTimeAsync(0);
+    const late = await (await GET(makeRequest())).json();
+    expect(late).toMatchObject({ method: 'ai' });
+    expect(late.degraded).toBeUndefined();
+    expect(mockPromptAIJson).toHaveBeenCalledTimes(1);
+  });
+
+  it('uses the curated feeds when the full news read is slow', async () => {
+    vi.useFakeTimers();
+    mockIsAIConfigured.mockReturnValue(false);
+    mockGetLatestNews.mockImplementation((_limit, _source, options) =>
+      options?.homepageOnly ? Promise.resolve(newsOf([article(3)])) : new Promise(() => {}),
+    );
+
+    const pending = GET(makeRequest());
+    await vi.advanceTimersByTimeAsync(2_500);
+
+    expect((await (await pending).json()).articlesAnalyzed).toBe(1);
   });
 
   it('answers from headline keywords without prompting when no provider is configured', async () => {
