@@ -1,13 +1,12 @@
 # Real-time streams
 
-Server-Sent Events (SSE) push news, prices and alerts over one open HTTP connection. Browsers support SSE natively with `EventSource`.
+Server-Sent Events (SSE) push news and prices over one open HTTP connection. Browsers support SSE natively with `EventSource`.
 
 | Route | Sends | Parameters |
 |-------|-------|------------|
 | `GET /api/sse` | New articles and breaking news | `categories` (comma-separated), `sources` (one source key), `breaking=false` to skip breaking news |
 | `GET /api/news/stream` | New articles | `categories`, `limit` |
 | `GET /api/prices/stream` | Prices, about every 5 seconds | `symbols` (comma-separated coin ids) |
-| `GET /api/alerts/stream` | Events from [alert rules](user-alerts.md) | `user_id` |
 
 No key is needed. `/api/sse` does not count against the hourly limit; opening one of the other streams counts as one request.
 

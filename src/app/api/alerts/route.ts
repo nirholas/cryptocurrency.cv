@@ -11,7 +11,12 @@
 /**
  * Alerts API
  * 
- * Supports both legacy user-based alerts and enhanced rule-based alerts.
+ * Without parameters: current price moves and breaking news.
+ *
+ * Visitors can also store user alerts (delivered to their webhook, Telegram chat or
+ * Discord channel) and alert rules. There are no accounts, so the random id of an alert
+ * or rule is what gives access to it: ids of other people's alerts are never listed, and
+ * the credentials stored for delivery are never returned. /api/cron/alerts does the checking.
  */
 
 import { type NextRequest, NextResponse } from 'next/server';
@@ -22,17 +27,15 @@ import {
   toggleAlert,
   getUserAlerts,
   getAlertHistory,
-  checkPriceAlerts,
-  checkKeywordAlerts,
   getAlertStats,
   // Enhanced alert rule functions
   getAllAlertRules,
   createAlertRule,
-  evaluateAllAlerts,
   getEnhancedAlertStats,
   getAlertEvents,
 } from '@/lib/alerts';
-import { updateAlertDelivery } from '@/lib/alerts';
+import { updateAlertDelivery, withoutDeliverySecrets } from '@/lib/alerts';
+import { isCronRequest } from '@/lib/cron-auth';
 import {
   alertNotificationSchema,
   alertNotificationUpdateSchema,
@@ -41,18 +44,16 @@ import {
   resolveNotificationSettings,
 } from '@/lib/alerts/schema';
 import type { AlertCondition, AlertChannel } from '@/lib/alert-rules';
-import { getBreakingNews, getLatestNews } from '@/lib/crypto-news';
+import { getBreakingNews } from '@/lib/crypto-news';
 import { isStale } from '@/lib/coingecko';
 import { getTopCoins } from '@/lib/market-data';
-import { aiComplete, isAIConfigured } from '@/lib/ai-provider';
-import { parseGroqJson } from '@/lib/groq';
 import { intParam } from '@/lib/query-params';
 
 // Use Node.js runtime since alerts.ts uses database.ts which requires fs/path modules
 export const runtime = 'nodejs';
 
 // ---------------------------------------------------------------------------
-// System alerts, shown when nobody has configured a rule
+// Market alerts
 // ---------------------------------------------------------------------------
 
 interface MarketAlert {
@@ -65,6 +66,10 @@ interface MarketAlert {
   triggeredAt: string;
   data: Record<string, unknown>;
 }
+
+const PRICE_CONDITIONS = ['above', 'below', 'percent_up', 'percent_down'];
+/** Long enough that a userId cannot be guessed. */
+const MIN_USER_ID_LENGTH = 16;
 
 const MARKET_ALERTS_TTL_MS = 2 * 60_000;
 /** Kept this long when one source failed, so its alerts appear soon after it recovers. */
@@ -177,70 +182,24 @@ export async function GET(request: NextRequest) {
   const action = searchParams.get('action');
   const userId = searchParams.get('userId');
 
-  // Check alerts (cron job endpoint)
-  if (action === 'check') {
-    const [priceNotifications, keywordNotifications] = await Promise.all([
-      checkPriceAlerts(),
-      checkKeywordAlerts(),
-    ]);
+  if (action === 'check' || action === 'evaluate') {
+    return NextResponse.json(
+      { error: 'Alerts are checked automatically every minute. No request is needed.' },
+      { status: 410 },
+    );
+  }
 
-    const allNotifications = [...priceNotifications, ...keywordNotifications];
-
-    // Enrich with AI context when Groq is available and there are notifications
-    let enrichedNotifications: typeof allNotifications = allNotifications;
-    if (isAIConfigured() && allNotifications.length > 0) {
-      try {
-        const { articles } = await getLatestNews(10);
-        const recentHeadlines = articles.map(a => a.title).join('\n');
-
-        const alertList = allNotifications
-          .map((n, i) => `${i}: [${n.type}] ${n.title} — ${n.message}`)
-          .join('\n');
-
-        const raw = await aiComplete(
-          'You are a crypto market analyst providing brief, actionable context for triggered alerts.',
-          `These crypto alerts just fired:\n${alertList}\n\nRecent crypto headlines for context:\n${recentHeadlines}\n\nFor each alert, write 2-3 sentences explaining why this alert matters RIGHT NOW given the current news. Be specific and actionable.\n\nReturn ONLY a JSON array (same order as alerts):\n[{ "index": 0, "ai_context": "..." }, ...]`,
-          { maxTokens: 1500, temperature: 0.3, jsonMode: true },
-          true
-        );
-
-        const parsed = parseGroqJson<
-          Array<{ index: number; ai_context: string }> |
-          { alerts?: Array<{ index: number; ai_context: string }> }
-        >(raw);
-        const contexts: Array<{ index: number; ai_context: string }> =
-          Array.isArray(parsed) ? parsed : parsed.alerts || [];
-
-        enrichedNotifications = allNotifications.map((n, i) => {
-          const ctx = contexts.find(c => c.index === i);
-          return ctx ? { ...n, ai_context: ctx.ai_context } : n;
-        });
-      } catch (err) {
-        console.warn('[Alerts] AI context enrichment failed (non-fatal):', err);
-      }
-    }
-
-    return NextResponse.json({
-      checked: true,
-      notifications: {
-        price: priceNotifications.length,
-        keyword: keywordNotifications.length,
+  // Everyone's alerts: for the operator of this server only
+  if (action && ['stats', 'rules', 'list', 'events'].includes(action) && !isCronRequest(request)) {
+    return NextResponse.json(
+      {
+        error:
+          'Alerts of other users are not listed. Use GET /api/alerts/{id} for a rule, ?action=events there for its events, or ?userId= for your own alerts.',
       },
-      results: enrichedNotifications,
-    });
+      { status: 403 },
+    );
   }
 
-  // Evaluate enhanced alert rules
-  if (action === 'evaluate') {
-    const events = await evaluateAllAlerts();
-    return NextResponse.json({
-      evaluated: true,
-      eventsTriggered: events.length,
-      events,
-    });
-  }
-
-  // Get stats (admin)
   if (action === 'stats') {
     const [legacyStats, enhancedStats] = await Promise.all([
       getAlertStats(),
@@ -252,7 +211,6 @@ export async function GET(request: NextRequest) {
     });
   }
 
-  // List all enhanced alert rules
   if (action === 'rules' || action === 'list') {
     const alerts = await getAllAlertRules();
     return NextResponse.json({
@@ -279,18 +237,11 @@ export async function GET(request: NextRequest) {
     ]);
 
     return NextResponse.json({
-      alerts,
+      alerts: {
+        priceAlerts: alerts.priceAlerts.map(withoutDeliverySecrets),
+        keywordAlerts: alerts.keywordAlerts.map(withoutDeliverySecrets),
+      },
       history,
-    });
-  }
-
-  // Default: configured alert rules, or live market alerts when there are none
-  const rules = await getAllAlertRules();
-  if (rules.length > 0) {
-    return NextResponse.json({
-      alerts: rules,
-      total: rules.length,
-      source: 'custom',
     });
   }
 
@@ -309,7 +260,7 @@ export async function POST(request: NextRequest) {
     const { type, userId, name, condition, channels, cooldown, ...options } = body;
 
     // Enhanced alert rule creation
-    if (type === 'rule' || condition) {
+    if (type === 'rule' || (condition && typeof condition === 'object')) {
       if (!name || typeof name !== 'string') {
         return NextResponse.json(
           { error: 'name is required for alert rules' },
@@ -341,7 +292,7 @@ export async function POST(request: NextRequest) {
       }
 
       try {
-        const alert = createAlertRule(name, condition as AlertCondition, alertChannels, {
+        const alert = await createAlertRule(name, condition as AlertCondition, alertChannels, {
           cooldown: typeof cooldown === 'number' ? cooldown : undefined,
         });
         return NextResponse.json({ alert }, { status: 201 });
@@ -357,6 +308,15 @@ export async function POST(request: NextRequest) {
     if (!userId) {
       return NextResponse.json(
         { error: 'userId is required for legacy alerts, or use type: "rule" with condition' },
+        { status: 400 }
+      );
+    }
+
+    if (typeof userId !== 'string' || userId.length < MIN_USER_ID_LENGTH) {
+      return NextResponse.json(
+        {
+          error: `userId must be at least ${MIN_USER_ID_LENGTH} characters. It works like a password: anyone who knows it can read these alerts, so use a long random value.`,
+        },
         { status: 400 }
       );
     }
@@ -387,18 +347,30 @@ export async function POST(request: NextRequest) {
     );
 
     if (type === 'price') {
-      if (!options.coinId || !options.condition || options.threshold === undefined) {
+      if (!options.coinId || !condition || options.threshold === undefined) {
         return NextResponse.json(
           { error: 'coinId, condition, and threshold are required for price alerts' },
           { status: 400 }
         );
       }
+      if (
+        typeof options.coinId !== 'string' ||
+        !PRICE_CONDITIONS.includes(condition) ||
+        !Number.isFinite(options.threshold)
+      ) {
+        return NextResponse.json(
+          {
+            error: `coinId must be a CoinGecko id, condition one of ${PRICE_CONDITIONS.join(', ')}, and threshold a number`,
+          },
+          { status: 400 }
+        );
+      }
 
-      const alert = await createPriceAlert(userId, { ...options, notifyVia, delivery });
+      const alert = await createPriceAlert(userId, { ...options, condition, notifyVia, delivery });
       return NextResponse.json(
         {
           success: true,
-          alert,
+          alert: withoutDeliverySecrets(alert),
           // Returned once, at creation. Store it: we never echo it again.
           ...(generatedWebhookSecret ? { webhookSecret: generatedWebhookSecret } : {}),
         },
@@ -407,9 +379,14 @@ export async function POST(request: NextRequest) {
     }
 
     if (type === 'keyword') {
-      if (!options.keywords || options.keywords.length === 0) {
+      const { keywords } = options;
+      if (
+        !Array.isArray(keywords) ||
+        keywords.length === 0 ||
+        !keywords.every((word) => typeof word === 'string' && word.trim())
+      ) {
         return NextResponse.json(
-          { error: 'keywords array is required for keyword alerts' },
+          { error: 'keywords must be a list of words for keyword alerts' },
           { status: 400 }
         );
       }
@@ -418,7 +395,7 @@ export async function POST(request: NextRequest) {
       return NextResponse.json(
         {
           success: true,
-          alert,
+          alert: withoutDeliverySecrets(alert),
           ...(generatedWebhookSecret ? { webhookSecret: generatedWebhookSecret } : {}),
         },
         { status: 201 }
@@ -507,7 +484,7 @@ export async function PATCH(request: NextRequest) {
 
       return NextResponse.json({
         success: true,
-        alert: updated,
+        alert: withoutDeliverySecrets(updated),
         ...(generatedWebhookSecret ? { webhookSecret: generatedWebhookSecret } : {}),
         message: 'Notification settings updated',
       });

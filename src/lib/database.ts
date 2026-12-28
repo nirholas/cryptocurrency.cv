@@ -16,12 +16,14 @@
  * - Upstash Redis (serverless)
  * - In-memory (development/testing)
  * - File-based (local persistence)
+ * - SQLite file (DATABASE_FILE): durable, and shared by the replicas on one server
  *
  * @module database
  * @description Unified data persistence layer with automatic backend detection,
  * connection pooling, retry logic, and comprehensive error handling.
  */
 
+import type { DatabaseSync } from 'node:sqlite';
 import type { VercelKV } from '@vercel/kv';
 import { dbLogger } from '@/lib/logger';
 
@@ -393,6 +395,172 @@ class FileBackend extends MemoryBackend {
 }
 
 // =============================================================================
+// SQLITE BACKEND (one server, any number of processes)
+// =============================================================================
+
+const SWEEP_EVERY_WRITES = 1000;
+
+/**
+ * Keys and values in one SQLite file. Processes that open the same file share the
+ * data, and it survives restarts and deploys. Every read-modify-write runs in a
+ * transaction, so two replicas cannot undo each other's change.
+ */
+export class SqliteBackend extends MemoryBackend {
+  private readonly database: DatabaseSync;
+  private readonly openedAt = Date.now();
+  private writes = 0;
+
+  constructor(filePath: string) {
+    super();
+    // Not an import: this module is also bundled for runtimes without node:sqlite
+    const { DatabaseSync } = process.getBuiltinModule('node:sqlite');
+    const { mkdirSync, chmodSync } = process.getBuiltinModule('node:fs');
+    const { dirname } = process.getBuiltinModule('node:path');
+
+    mkdirSync(dirname(filePath), { recursive: true, mode: 0o700 });
+    this.database = new DatabaseSync(filePath);
+    this.database.exec(`
+      PRAGMA busy_timeout = 5000;
+      PRAGMA journal_mode = WAL;
+      PRAGMA synchronous = NORMAL;
+      CREATE TABLE IF NOT EXISTS entries (
+        key TEXT PRIMARY KEY,
+        value TEXT NOT NULL,
+        expires_at INTEGER
+      ) WITHOUT ROWID;
+    `);
+    // It holds e-mail addresses and delivery credentials
+    chmodSync(filePath, 0o600);
+    this.sweep();
+  }
+
+  private sweep(): void {
+    this.database.prepare('DELETE FROM entries WHERE expires_at <= ?').run(Date.now());
+  }
+
+  private read(key: string): { value: string; expires_at: number | null } | undefined {
+    return this.database
+      .prepare(
+        'SELECT value, expires_at FROM entries WHERE key = ? AND (expires_at IS NULL OR expires_at > ?)',
+      )
+      .get(key, Date.now()) as { value: string; expires_at: number | null } | undefined;
+  }
+
+  private write(key: string, value: string, expiresAt: number | null): void {
+    this.database
+      .prepare('INSERT OR REPLACE INTO entries (key, value, expires_at) VALUES (?, ?, ?)')
+      .run(key, value, expiresAt);
+    this.writes += 1;
+    if (this.writes % SWEEP_EVERY_WRITES === 0) this.sweep();
+  }
+
+  /** Replace a JSON value with what `change` makes of it, atomically. Keeps the expiry. */
+  private update<T, R>(key: string, empty: T, change: (current: T) => { next: T; result: R }): R {
+    this.database.exec('BEGIN IMMEDIATE');
+    try {
+      const row = this.read(key);
+      const { next, result } = change(row ? (JSON.parse(row.value) as T) : empty);
+      this.write(key, JSON.stringify(next), row?.expires_at ?? null);
+      this.database.exec('COMMIT');
+      return result;
+    } catch (error) {
+      this.database.exec('ROLLBACK');
+      throw error;
+    }
+  }
+
+  async get(key: string): Promise<string | null> {
+    return this.read(key)?.value ?? null;
+  }
+
+  async set(key: string, value: string, ttlSeconds?: number): Promise<void> {
+    this.write(key, value, ttlSeconds ? Date.now() + ttlSeconds * 1000 : null);
+  }
+
+  async delete(key: string): Promise<boolean> {
+    return this.database.prepare('DELETE FROM entries WHERE key = ?').run(key).changes > 0;
+  }
+
+  async keys(pattern: string): Promise<string[]> {
+    const glob = pattern.replace(/[[?]/g, '[$&]');
+    const rows = this.database
+      .prepare('SELECT key FROM entries WHERE key GLOB ? AND (expires_at IS NULL OR expires_at > ?)')
+      .all(glob, Date.now());
+    return rows.map((row) => String(row.key));
+  }
+
+  async incr(key: string): Promise<number> {
+    return this.update(key, 0, (current) => ({ next: current + 1, result: current + 1 }));
+  }
+
+  async expire(key: string, ttlSeconds: number): Promise<boolean> {
+    return (
+      this.database
+        .prepare('UPDATE entries SET expires_at = ? WHERE key = ?')
+        .run(Date.now() + ttlSeconds * 1000, key).changes > 0
+    );
+  }
+
+  async lpush(key: string, ...values: string[]): Promise<number> {
+    return this.update(key, [] as string[], (list) => {
+      const next = [...values.toReversed(), ...list];
+      return { next, result: next.length };
+    });
+  }
+
+  async ltrim(key: string, start: number, stop: number): Promise<void> {
+    this.update(key, [] as string[], (list) => ({
+      next: list.slice(start, stop === -1 ? undefined : stop + 1),
+      result: undefined,
+    }));
+  }
+
+  async zadd(key: string, score: number, member: string): Promise<number> {
+    return this.update(key, [] as Array<{ score: number; member: string }>, (set) => {
+      const others = set.filter((entry) => entry.member !== member);
+      return {
+        next: [...others, { score, member }].sort((a, b) => a.score - b.score),
+        result: others.length === set.length ? 1 : 0,
+      };
+    });
+  }
+
+  async hset(key: string, field: string, value: string): Promise<number> {
+    return this.update(key, {} as Record<string, string>, (hash) => ({
+      next: { ...hash, [field]: value },
+      result: Object.hasOwn(hash, field) ? 0 : 1,
+    }));
+  }
+
+  async hincrby(key: string, field: string, increment: number): Promise<number> {
+    return this.update(key, {} as Record<string, string>, (hash) => {
+      const total = parseInt(hash[field] || '0', 10) + increment;
+      return { next: { ...hash, [field]: String(total) }, result: total };
+    });
+  }
+
+  getStats(): DatabaseStats {
+    const { total } = this.database.prepare('SELECT count(*) AS total FROM entries').get() as {
+      total: number;
+    };
+    return {
+      ...super.getStats(),
+      backend: 'sqlite',
+      totalKeys: total,
+      uptime: Date.now() - this.openedAt,
+    };
+  }
+
+  async clear(): Promise<void> {
+    this.database.exec('DELETE FROM entries');
+  }
+
+  close(): void {
+    this.database.close();
+  }
+}
+
+// =============================================================================
 // VERCEL KV BACKEND (Production)
 // =============================================================================
 
@@ -549,6 +717,17 @@ class DatabaseClient {
         return new VercelKVBackend();
       } catch {
         dbLogger.warn('Vercel KV initialization failed, using memory backend');
+      }
+    }
+
+    if (process.env.DATABASE_FILE) {
+      try {
+        return new SqliteBackend(process.env.DATABASE_FILE);
+      } catch (error) {
+        dbLogger.error(
+          { err: error instanceof Error ? error : new Error(String(error)) },
+          'DATABASE_FILE cannot be opened: alerts and subscriptions are kept in memory and lost on restart',
+        );
       }
     }
 

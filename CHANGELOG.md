@@ -13,6 +13,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **The Claude Code plugin ships the five API skills** (briefing, coin research, sentiment, historical trends, rug-pull check), rewritten against the real endpoints. Before, it had one general skill.
 - **Documents for agents match the API** - `llms.txt`, `llms-full.txt`, `agent.json`, SKILLS.md, AGENTS.md, the skills and the integration guides named endpoints, methods and parameters that do not exist. They are corrected, and a test now checks each against the route code. `npm run agents:sync` rewrites the generated parts.
 
+### Alerts, watchlists and stored data
+- **Alerts no longer show other people's data** - `/api/alerts` listed the rules and notifications of every user, and `?userId=` returned webhook secrets, bot tokens and Discord URLs. Rules are now reachable by their random id only, credentials are never returned, and the stream sends one user's alerts. A `userId` needs 16 characters.
+- **Alerts fire** - nothing ever checked them. `/api/cron/alerts` does so once a minute.
+- **`/api/alerts` always lists market alerts** - one saved rule used to replace them for every visitor and for the `get_alerts` tool.
+- **Price alerts can be created, and invalid rules are refused** - both answered with an error or an empty success.
+- **Alerts, newsletter and push subscriptions survive restarts** - without KV they were kept in the memory of one replica. `DATABASE_FILE` stores them in a SQLite file.
+- **Every caller has their own watchlist** - callers without a key shared one, and so did keys with the same first characters. Lists saved under a key before this version start empty.
+
 ### Fear & Greed, whales and digest
 - **`/api/fear-greed` and `/api/v1/fear-greed` report real changes** - the free route computed the trend from only the days asked for, and the paid one always reported a 7-day change of 0. Both read 31 days now. A change or average that cannot be known is `null`. The breakdown says that it is this site's estimate.
 - **`/api/whales` takes `coin`** (BTC or ETH) and answers `400` for a coin it cannot read. It ignored the parameter before.

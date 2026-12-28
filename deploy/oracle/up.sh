@@ -174,6 +174,8 @@ fi
 # Saved articles live outside the containers, so a deploy never touches them.
 # 1001 is the user the app runs as in the image.
 install -d -o 1001 -g 1001 "${ROOT}/archive" || die "could not create ${ROOT}/archive"
+# Alerts, newsletter and push subscriptions: one SQLite file that all replicas open
+install -d -o 1001 -g 1001 -m 700 "${ROOT}/db" || die "could not create ${ROOT}/db"
 
 remove_color() {
   docker ps -aq --filter "label=ccv.color=$1" | xargs -r docker rm -f >/dev/null 2>&1
@@ -188,6 +190,7 @@ start_replica() { # number
     --add-host "${DOMAIN}:host-gateway" \
     --env-file "${ROOT}/app.env" \
     -v "${ROOT}/archive:/data/archive" -e ARTICLE_STORE_DIR=/data/archive \
+    -v "${ROOT}/db:/data/db" -e DATABASE_FILE=/data/db/site.db \
     -e NODE_OPTIONS="--max-old-space-size=${HEAP_MB}" -e WARM_LOOPBACK=1 "${cache[@]}" \
     --health-cmd 'wget -q -T 8 -O /dev/null http://127.0.0.1:3000/api/version' \
     --health-interval 20s --health-timeout 10s --health-retries 4 --health-start-period 60s \
@@ -542,10 +545,12 @@ timer ccv-cron@warm 'cryptocurrency.cv warm' '*-*-* *:*:00'
 # Busy feeds list an article for less than an hour, so this runs more often than vercel.json
 timer ccv-cron@archive 'cryptocurrency.cv archive' '*-*-* *:05/10:00'
 timer ccv-cron@expire-subscriptions 'cryptocurrency.cv expire-subscriptions' '*-*-* 03:15:00'
+# Sends users' price, keyword and rule alerts
+timer ccv-cron@alerts 'cryptocurrency.cv alerts' '*-*-* *:*:20'
 timer ccv-watch 'cryptocurrency.cv watchdog' '*-*-* *:*:30'
 systemctl daemon-reload
-systemctl enable --now ccv-cron@warm.timer ccv-cron@archive.timer ccv-cron@expire-subscriptions.timer ccv-watch.timer >/dev/null 2>&1
-log "timers: $(systemctl list-timers 'ccv-*' --no-legend | wc -l) of 4 active"
+systemctl enable --now ccv-cron@warm.timer ccv-cron@alerts.timer ccv-cron@archive.timer ccv-cron@expire-subscriptions.timer ccv-watch.timer >/dev/null 2>&1
+log "timers: $(systemctl list-timers 'ccv-*' --no-legend | wc -l) of 5 active"
 
 # --- keep the newest images, never the current or previous one --------------------------------
 kept=0

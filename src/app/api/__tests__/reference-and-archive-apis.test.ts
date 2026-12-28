@@ -524,11 +524,11 @@ describe('GET /api/alerts', () => {
     expect((await call(GET, '/api/alerts')).body.total).toBe(3);
   });
 
-  it('returns custom rules when there are any, and an honest list for action=rules', async () => {
-    expect((await alerts('/api/alerts?action=rules')).body).toEqual({ alerts: [], total: 0 });
+  it('keeps showing market alerts when visitors have saved rules', async () => {
     mocks.getAllAlertRules.mockResolvedValue([{ id: 'rule-1', name: 'BTC above 100k' }]);
     const { body } = await alerts();
-    expect(body.alerts).toEqual([{ id: 'rule-1', name: 'BTC above 100k' }]);
-    expect(mocks.getTopCoins).not.toHaveBeenCalled();
+    expect(body.source).toBe('market_auto');
+    expect(JSON.stringify(body)).not.toContain('rule-1');
   });
+
 });

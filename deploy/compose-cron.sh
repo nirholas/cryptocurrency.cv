@@ -4,8 +4,8 @@
 # SPDX-License-Identifier: SEE LICENSE IN LICENSE
 # https://github.com/nirholas/cryptocurrency.cv
 #
-# The cron jobs of vercel.json for Docker Compose: keeps the caches warm and the
-# archive growing. Runs in the `cron` service of docker-compose.yml.
+# The cron jobs of vercel.json for Docker Compose: keeps the caches warm, sends
+# users' alerts and keeps the archive growing. Runs in the `cron` service of docker-compose.yml.
 
 if [ -z "${CRON_SECRET:-}" ]; then
   echo "CRON_SECRET is not set in .env, so no cron jobs run"
@@ -23,6 +23,7 @@ while :; do
   if [ "${now}" != "${last}" ]; then
     last="${now}"
     call warm
+    call alerts
     case "${now}" in
       *0) call archive ;;
       0315) call expire-subscriptions ;;

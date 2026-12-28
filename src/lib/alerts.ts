@@ -24,6 +24,7 @@
 import { getTopCoins, getFearGreedIndex } from '@/lib/market-data';
 import { getLatestNews, getBreakingNews } from '@/lib/crypto-news';
 import { db } from '@/lib/database';
+import { getWhaleTransfers, MIN_WHALE_USD, toWhaleAlert } from '@/lib/whale-transfers';
 import { generateShortId } from '@/lib/utils/id';
 import {
   deliverAlertToChannels,
@@ -79,6 +80,17 @@ export interface KeywordAlert {
   active: boolean;
   lastTriggeredAt?: string;
   createdAt: string;
+}
+
+/**
+ * A stored alert as it may be shown: without the credentials it delivers with. A
+ * Discord webhook URL lets anyone post to the channel, so it counts as one.
+ */
+export function withoutDeliverySecrets<T extends { delivery?: AlertDeliveryConfig }>(alert: T): T {
+  if (!alert.delivery) return alert;
+  const { webhookSecret: _secret, telegramBotToken: _token, discordWebhookUrl: _url, ...delivery } =
+    alert.delivery;
+  return { ...alert, delivery };
 }
 
 /** Price alert conditions map onto the delivery payload's trigger vocabulary. */
@@ -750,11 +762,11 @@ export async function evaluateCondition(
         );
         if (!coin) return null;
 
-        // For 24h, use the built-in value; for 1h, we'd need historical data
-        // Using 24h change as approximation for now
+        // Not every price source has the 1h change; without it the rule cannot be judged
         const changeValue = condition.timeframe === '24h'
           ? coin.price_change_percentage_24h
-          : coin.price_change_percentage_24h / 24; // Rough approximation
+          : coin.price_change_percentage_1h_in_currency;
+        if (typeof changeValue !== 'number') return null;
 
         const triggered = condition.threshold > 0
           ? changeValue >= condition.threshold
@@ -874,60 +886,20 @@ export async function evaluateCondition(
       }
 
       case 'whale_movement': {
-        // Fetch real whale transaction data
-        const coin = 'bitcoin'; // Default to bitcoin
-        const minThreshold = condition.minUSD || 1000000; // Default $1M
-        
-        try {
-          // Fetch from our whale alerts API
-          const baseUrl = process.env.NEXT_PUBLIC_APP_URL || 'https://cryptocurrency.cv';
-          const response = await fetch(
-            `${baseUrl}/api/premium/alerts/whales?coins=${coin}&minThreshold=${minThreshold}`,
-            { 
-              cache: 'no-store',
-              headers: { 'Content-Type': 'application/json' }
-            }
-          );
-          
-          if (response.ok) {
-            const data = await response.json();
-            const transactions = data.transactions || [];
-            
-            // Filter transactions above threshold
-            const significantTxs = transactions.filter(
-              (tx: { valueUsd: number }) => tx.valueUsd >= minThreshold
-            );
-            
-            if (significantTxs.length > 0) {
-              const largestTx = significantTxs.reduce(
-                (max: { valueUsd: number }, tx: { valueUsd: number }) => 
-                  tx.valueUsd > max.valueUsd ? tx : max,
-                significantTxs[0]
-              );
-              
-              return {
-                triggered: true,
-                currentValue: largestTx.valueUsd,
-                context: {
-                  coin,
-                  transactionCount: significantTxs.length,
-                  largestTransaction: {
-                    amount: largestTx.amount,
-                    valueUsd: largestTx.valueUsd,
-                    signal: largestTx.signal,
-                    significance: largestTx.significance,
-                  },
-                  netFlow: data.stats?.[0]?.netFlow24h || 0,
-                  flowSignal: data.stats?.[0]?.flowSignal || 'neutral',
-                },
-              };
-            }
-          }
-        } catch (error) {
-          console.error('Error fetching whale data:', error);
-        }
-        
-        return { triggered: false, currentValue: 0 };
+        const minUsd = condition.minUSD || 1_000_000;
+        const { transfers } = await getWhaleTransfers({ minUsd: Math.max(minUsd, MIN_WHALE_USD) });
+        if (transfers.length === 0) return { triggered: false, currentValue: 0 };
+
+        const largest = transfers.reduce((max, t) => (t.amountUsd > max.amountUsd ? t : max));
+        const { symbol, amount, amountUsd, transactionType, hash } = toWhaleAlert(largest);
+        return {
+          triggered: true,
+          currentValue: amountUsd,
+          context: {
+            transactionCount: transfers.length,
+            largestTransaction: { symbol, amount, amountUsd, transactionType, hash },
+          },
+        };
       }
 
       case 'fear_greed_change': {

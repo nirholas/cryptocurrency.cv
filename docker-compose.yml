@@ -45,6 +45,7 @@ services:
       - REDIS_URL=redis://redis:6379
       - NODE_OPTIONS=--max-old-space-size=1536
       - ARTICLE_STORE_DIR=/data/archive
+      - DATABASE_FILE=/data/db/site.db
     # CRON_SECRET and any optional key of .env.example. Both replicas need the same
     # CRON_SECRET, or each one rejects the cookies the other signed.
     env_file:
@@ -64,6 +65,7 @@ services:
     # Articles saved by the archive job; back this volume up
     volumes:
       - news_archive:/data/archive
+      - site_db:/data/db
     tmpfs:
       - /tmp
       - /app/.next/cache
@@ -147,6 +149,8 @@ services:
       - WS_HEALTH_PORT=8081
       - REDIS_URL=redis://redis:6379
       - NEWS_API=http://app:3000
+      # Needed for alert events; without it the server sends none
+      - CRON_SECRET=${CRON_SECRET:-}
     healthcheck:
       test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://localhost:8081/health"]
       interval: 15s
@@ -167,6 +171,7 @@ services:
 volumes:
   redis_data:
   news_archive:
+  site_db:
 
 networks:
   default:

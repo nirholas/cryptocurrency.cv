@@ -58,6 +58,7 @@ const getWatchlistIndexKey = () => `watchlist:index`;
 // =============================================================================
 
 const inMemoryWatchlists = new Map<string, Watchlist>();
+const MAX_IN_MEMORY_WATCHLISTS = 10_000;
 
 // =============================================================================
 // Watchlist Operations
@@ -279,23 +280,12 @@ async function saveWatchlist(userId: string, watchlist: Watchlist): Promise<void
     }
   } catch (error) {
     console.warn('KV not available, using in-memory storage:', error);
+    // Re-inserted, so the list that went longest without a change is the first to go
+    inMemoryWatchlists.delete(userId);
     inMemoryWatchlists.set(userId, watchlist);
+    if (inMemoryWatchlists.size > MAX_IN_MEMORY_WATCHLISTS) {
+      const [oldest] = inMemoryWatchlists.keys();
+      inMemoryWatchlists.delete(oldest);
+    }
   }
-}
-
-/**
- * Get default user ID from session/cookie
- * In production, this would come from authentication.
- * 
- * Falls back to 'default-user' for:
- * - Anonymous users without cookies
- * - Development/testing environments
- * - Users without API keys
- * 
- * The API route layer handles API key-based user identification before
- * this fallback is reached (see /api/watchlist/route.ts).
- */
-export function getDefaultUserId(): string {
-  // Default user for anonymous access - data will be shared across all anonymous users
-  return 'default-user';
 }

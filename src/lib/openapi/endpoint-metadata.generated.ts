@@ -8,7 +8,7 @@
  * AUTO-GENERATED — Do not edit manually.
  * Run: node scripts/generate-endpoint-metadata.js
  *
- * Generated: 2026-12-28T06:44:33.870Z
+ * Generated: 2026-12-28T07:29:50.297Z
  * Total endpoints: 398
  *
  * Comprehensive endpoint metadata for OpenAPI spec generation,
@@ -262,7 +262,7 @@ export const ENDPOINT_METADATA_FULL: Record<string, EndpointMetaExtended> = {
       id: { type: "string", description: "Unique identifier" },
       limit: { type: "number", description: "Maximum number of results to return", default: "100" },
     },
-    outputSchemas: {"GET":{"type":"object","properties":{"checked":{"type":"boolean"},"notifications":{"type":"object"},"results":{},"evaluated":{"type":"boolean"},"eventsTriggered":{"type":"number"},"events":{},"legacy":{},"enhanced":{},"alerts":{},"total":{"type":"number"},"history":{},"source":{"type":"string"}},"additionalProperties":true},"POST":{"type":"object","properties":{"alert":{},"success":{"type":"boolean"}},"additionalProperties":true},"DELETE":{"type":"object","properties":{"success":{},"message":{}}},"PATCH":{"type":"object","properties":{"success":{},"alert":{},"message":{}},"additionalProperties":true}},
+    outputSchemas: {"GET":{"type":"object","properties":{"legacy":{},"enhanced":{},"alerts":{},"total":{"type":"number"},"events":{},"history":{},"source":{"type":"string"},"alert":{},"success":{},"message":{}},"additionalProperties":true},"POST":{"type":"object","properties":{"alert":{},"success":{"type":"boolean"}},"additionalProperties":true},"DELETE":{"type":"object","properties":{"success":{},"message":{}}},"PATCH":{"type":"object","properties":{"success":{},"alert":{},"message":{}},"additionalProperties":true}},
   },
 
   "/api/alerts/stream": {
@@ -270,7 +270,6 @@ export const ENDPOINT_METADATA_FULL: Record<string, EndpointMetaExtended> = {
     streaming: true,
     parameters: {
       user_id: { type: "string", description: "Filter by user id" },
-      session_id: { type: "string", description: "Filter by session id" },
     },
   },
 

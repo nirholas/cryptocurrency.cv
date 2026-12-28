@@ -627,10 +627,10 @@ Academic / research articles about crypto.
 ## Community & Distribution
 
 ### GET /api/alerts
-Alert management for keyword/asset news triggers.
+Current large price moves and breaking news. `POST` creates a price or keyword alert (`userId` of 16+ random characters) or an alert rule; alerts are checked once a minute.
 
 ### GET /api/alerts/[id]
-Single alert details.
+One alert rule. The id is what gives access to it. `action=events` lists its events.
 
 ### GET /api/digest
 Daily/weekly news digest.
@@ -640,7 +640,7 @@ Params: `period`, `format`
 Subscribes an address to the newsletter. JSON body: `email` (required), `newsletters`.
 
 ### GET /api/watchlist
-Watchlist news feed.
+Saved coins of the caller: of the API key in `X-API-Key`, or of the browser's cookie. Params: `prices`, `check`
 
 ### GET /api/origins
 Article origin tracking.
@@ -1084,7 +1084,7 @@ AI-generated summary of the latest news, optionally for one source, in a chosen 
 - `style` string, default brief: Summary style: brief, detailed or bullet
 
 ### get_alerts
-Active price and news alerts with thresholds and recent triggers. Paid endpoint when payments are switched on: anonymous callers then receive an x402 payment-required response with the price and payment instructions.
+What needs attention now: the largest 24-hour price moves and breaking news, each with a severity. Paid endpoint when payments are switched on: anonymous callers then receive an x402 payment-required response with the price and payment instructions.
 No arguments.
 
 ### get_rss_feed

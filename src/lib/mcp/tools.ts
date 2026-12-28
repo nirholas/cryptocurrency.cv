@@ -616,7 +616,7 @@ export const MCP_TOOLS: readonly ToolDefinition[] = [
   },
   {
     name: 'get_alerts',
-    description: 'Active price and news alerts with thresholds and recent triggers.' + X402,
+    description: 'What needs attention now: the largest 24-hour price moves and breaking news, each with a severity.' + X402,
     path: '/api/alerts',
     params: {},
     x402: true,

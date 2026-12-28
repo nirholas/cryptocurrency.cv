@@ -17,10 +17,11 @@
  * POST /api/watchlist - Add coin to watchlist
  * DELETE /api/watchlist - Remove coin from watchlist
  * PUT /api/watchlist - Update watchlist item
- * POST /api/watchlist/bulk - Bulk add coins
- * DELETE /api/watchlist/clear - Clear entire watchlist
+ * POST /api/watchlist with `bulk: [...]` - Bulk add coins
+ * DELETE /api/watchlist?clear=true - Clear entire watchlist
  */
 
+import { createHash, randomUUID } from 'node:crypto';
 import { type NextRequest, NextResponse } from 'next/server';
 import { cookies } from 'next/headers';
 import {
@@ -33,7 +34,6 @@ import {
   clearWatchlist,
   bulkAddToWatchlist,
   getWatchlistWithPrices,
-  getDefaultUserId,
 } from '@/lib/watchlist/service';
 import { readJsonBody } from '@/lib/json-body';
 
@@ -41,25 +41,36 @@ import { readJsonBody } from '@/lib/json-body';
 // Helper to get user ID
 // =============================================================================
 
-async function getUserId(request?: NextRequest): Promise<string> {
-  try {
-    // First, try API key from headers (for authenticated API access)
-    if (request) {
-      const apiKey = request.headers.get('X-API-Key') || request.headers.get('x-api-key');
-      if (apiKey?.startsWith('cda_')) {
-        // Use a hash of the API key prefix as user ID for privacy
-        const keyPrefix = apiKey.substring(0, 20);
-        return `api:${Buffer.from(keyPrefix).toString('base64').substring(0, 16)}`;
-      }
-    }
-    
-    // Next, try cookie-based user ID
-    const cookieStore = await cookies();
-    const userIdCookie = cookieStore.get('watchlist-user-id');
-    return userIdCookie?.value || getDefaultUserId();
-  } catch {
-    return getDefaultUserId();
+const UUID = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
+const COOKIE = 'watchlist-user-id';
+const COOKIE_MAX_AGE_SECONDS = 365 * 86_400;
+
+/**
+ * Whose watchlist this is: the API key's, or that of the browser holding our cookie.
+ * A caller with neither gets a new id, and `remember` stores it in the cookie. The key
+ * is hashed whole, since keys of one tier start with the same characters.
+ */
+async function getUserId(request: NextRequest, { remember }: { remember: boolean }): Promise<string> {
+  const apiKey = request.headers.get('X-API-Key');
+  if (apiKey?.startsWith('cda_')) {
+    return `key:${createHash('sha256').update(apiKey).digest('hex')}`;
   }
+
+  const cookieStore = await cookies();
+  const known = cookieStore.get(COOKIE)?.value;
+  if (known && UUID.test(known)) return known;
+
+  const userId = randomUUID();
+  if (remember) {
+    cookieStore.set(COOKIE, userId, {
+      httpOnly: true,
+      sameSite: 'lax',
+      secure: process.env.NODE_ENV === 'production',
+      path: '/api/watchlist',
+      maxAge: COOKIE_MAX_AGE_SECONDS,
+    });
+  }
+  return userId;
 }
 
 // =============================================================================
@@ -69,7 +80,7 @@ async function getUserId(request?: NextRequest): Promise<string> {
 export async function GET(request: NextRequest) {
   try {
     const { searchParams } = new URL(request.url);
-    const userId = await getUserId(request);
+    const userId = await getUserId(request, { remember: false });
     
     // Check if specific coin is in watchlist
     const checkCoinId = searchParams.get('check');
@@ -143,7 +154,7 @@ export async function GET(request: NextRequest) {
 
 export async function POST(request: NextRequest) {
   try {
-    const userId = await getUserId(request);
+    const userId = await getUserId(request, { remember: true });
     const jsonBody = await readJsonBody(request);
     if (!jsonBody.ok) return jsonBody.response;
     const body = jsonBody.body;
@@ -213,7 +224,7 @@ export async function POST(request: NextRequest) {
 
 export async function DELETE(request: NextRequest) {
   try {
-    const userId = await getUserId(request);
+    const userId = await getUserId(request, { remember: false });
     const { searchParams } = new URL(request.url);
     
     // Clear entire watchlist
@@ -261,7 +272,7 @@ export async function DELETE(request: NextRequest) {
 
 export async function PUT(request: NextRequest) {
   try {
-    const userId = await getUserId(request);
+    const userId = await getUserId(request, { remember: true });
     const jsonBody2 = await readJsonBody(request);
     if (!jsonBody2.ok) return jsonBody2.response;
     const body = jsonBody2.body;

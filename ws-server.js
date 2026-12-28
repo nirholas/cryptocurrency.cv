@@ -385,7 +385,7 @@ const POLL_INTERVAL = 30000; // 30 seconds for news
 const PRICE_INTERVAL = 10000; // 10 seconds for prices
 const WHALE_INTERVAL = 60000; // 1 minute for whales
 const SENTIMENT_INTERVAL = 300000; // 5 minutes for Fear & Greed
-const ALERT_EVAL_INTERVAL = 30000; // 30 seconds for alert evaluation
+const ALERT_EVAL_INTERVAL = 30000; // 30 seconds for new alert events
 const NEWS_API = process.env.NEWS_API || 'https://cryptocurrency.cv';
 
 // =============================================================================
@@ -1172,7 +1172,7 @@ wss.on('connection', async (ws, req) => {
     },
     channels: new Set(), // Topic channels
     topics: new Set(), // Fine-grained topic subscriptions (prices:BTC, news:breaking, etc.)
-    alertSubscriptions: new Set(), // Alert rule IDs or '*' for all
+    alertSubscriptions: new Set(), // Alert rule IDs
     streamPrices: false, // Subscribe to price updates
     streamWhales: false, // Subscribe to whale alerts
     streamSentiment: false, // Subscribe to sentiment updates
@@ -1756,11 +1756,14 @@ function handleSubscribeAlerts(clientId, payload) {
   const client = clients.get(clientId);
   if (!client) return;
 
-  // Subscribe to specific rule IDs or '*' for all alerts
-  const ruleIds = payload?.ruleIds || ['*'];
+  // By rule id only: knowing the id is what proves the rule is yours, so there is no
+  // subscription to everyone's alerts
+  const ruleIds = Array.isArray(payload?.ruleIds) ? payload.ruleIds : [];
 
   for (const ruleId of ruleIds) {
-    client.alertSubscriptions.add(ruleId);
+    if (typeof ruleId === 'string' && ruleId.startsWith('alert_')) {
+      client.alertSubscriptions.add(ruleId);
+    }
   }
 
   client.ws.send(
@@ -2110,8 +2113,7 @@ function localBroadcastAlert(alertEvent) {
   });
 
   clients.forEach((client, clientId) => {
-    const isSubscribed =
-      client.alertSubscriptions.has('*') || client.alertSubscriptions.has(alertEvent.ruleId);
+    const isSubscribed = client.alertSubscriptions.has(alertEvent.ruleId);
 
     if (isSubscribed) {
       if (safeSend(client, clientId, msg)) {
@@ -2492,18 +2494,29 @@ function distributeToChannels(articles) {
   }
 }
 
-// Evaluate alerts and broadcast triggered ones
-async function evaluateAndBroadcastAlerts() {
-  try {
-    const response = await fetch(`${NEWS_API}/api/alerts?action=evaluate`);
-    const data = await response.json();
+// Broadcast the rule events that /api/cron/alerts stored since the last look. The list
+// holds every user's events, so the API only gives it to a caller with CRON_SECRET.
+let lastAlertEventAt = new Date().toISOString();
 
-    if (data.events && data.events.length > 0) {
-      console.log(`[${new Date().toISOString()}] Triggered ${data.events.length} alerts`);
-      broadcastAlerts(data.events);
+async function broadcastNewAlertEvents() {
+  if (!process.env.CRON_SECRET) return;
+  try {
+    const response = await fetch(`${NEWS_API}/api/alerts?action=events&limit=200`, {
+      headers: { Authorization: `Bearer ${process.env.CRON_SECRET}` },
+    });
+    if (!response.ok) throw new Error(`HTTP ${response.status}`);
+    const { events } = await response.json();
+    const fresh = events
+      .filter((event) => event.triggeredAt > lastAlertEventAt)
+      .sort((a, b) => a.triggeredAt.localeCompare(b.triggeredAt));
+
+    if (fresh.length > 0) {
+      lastAlertEventAt = fresh.at(-1).triggeredAt;
+      console.log(`[${new Date().toISOString()}] ${fresh.length} new alert events`);
+      broadcastAlerts(fresh);
     }
   } catch (error) {
-    console.error('Alert evaluation error:', error.message);
+    console.error('Alert events error:', error.message);
   }
 }
 
@@ -2595,7 +2608,9 @@ server.listen(PORT, () => {
   }, 1000);
 
   setInterval(() => {
-    if (isLeader) evaluateAndBroadcastAlerts();
+    // An instance that takes over later must not send what the leader already sent
+    if (isLeader) broadcastNewAlertEvents();
+    else lastAlertEventAt = new Date().toISOString();
   }, ALERT_EVAL_INTERVAL);
 
   // Cleanup stale connections every minute

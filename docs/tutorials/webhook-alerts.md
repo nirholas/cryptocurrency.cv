@@ -17,9 +17,10 @@ Every webhook we send is signed with HMAC-SHA256, so you can prove the request c
 
 Every delivery gets a **5 second timeout** and **3 retries** with exponential back-off.
 
-!!! warning "Before you start"
-    - **Choose a long, random `userId`** and keep it secret. There is no login: anyone who knows a `userId` can read and delete its alerts, including the webhook secret and bot token. `python3 -c "import secrets; print(secrets.token_urlsafe(24))"` makes a good one.
-    - **Trigger the check yourself.** Alerts are compared with the news when someone calls `GET /api/alerts?action=check`. Call it from your own scheduler, for example every 10 minutes: `*/10 * * * * curl -s "https://cryptocurrency.cv/api/alerts?action=check" > /dev/null`. Without a key you have 20 requests an hour.
+Alerts are checked against the news once a minute.
+
+!!! warning "Choose a long, random `userId`"
+    There are no accounts, so the `userId` works like a password: anyone who knows it can read and delete its alerts. It needs at least 16 characters. `python3 -c "import secrets; print(secrets.token_urlsafe(24))"` makes a good one. The webhook secret, bot token and Discord URL you store are never shown again.
 
 ---
 

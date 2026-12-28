@@ -6,6 +6,10 @@
       "schedule": "* * * * *"
     },
     {
+      "path": "/api/cron/alerts",
+      "schedule": "* * * * *"
+    },
+    {
       "path": "/api/cron/archive",
       "schedule": "0 * * * *"
     },

@@ -21,12 +21,13 @@ Before deploying, ensure you have:
 
 ## Vercel
 
-Use the button in [Deploy your own copy](DEPLOY-BUTTONS.md). `vercel.json` schedules three cron jobs, which need the **Pro** plan because Hobby only allows daily ones:
+Use the button in [Deploy your own copy](DEPLOY-BUTTONS.md). `vercel.json` schedules four cron jobs, which need the **Pro** plan because Hobby only allows daily ones:
 
 | Path | Schedule | Purpose |
 |------|----------|---------|
 | `/api/cron/warm` | Every minute | Keeps the caches warm |
 | `/api/cron/archive` | Every hour | Saves new articles. On Vercel this needs KV; elsewhere set `ARTICLE_STORE_DIR` |
+| `/api/cron/alerts` | Every minute | Checks price alerts, keyword alerts and alert rules, and delivers those that fire |
 | `/api/cron/expire-subscriptions` | Daily at 03:15 UTC | Ends expired subscriptions |
 
 ### Environment variables
@@ -35,6 +36,7 @@ Use the button in [Deploy your own copy](DEPLOY-BUTTONS.md). `vercel.json` sched
 |----------|----------|-------------|
 | `KV_REST_API_URL` | Optional | Upstash Redis URL for distributed caching |
 | `KV_REST_API_TOKEN` | Optional | Upstash Redis token |
+| `DATABASE_FILE` | Optional | SQLite file for alerts, newsletter and push subscriptions when there is no KV. Without either they are lost on restart |
 | `UPSTASH_REDIS_REST_URL` | Optional | Alternative Redis URL (Upstash direct) |
 | `UPSTASH_REDIS_REST_TOKEN` | Optional | Alternative Redis token |
 | `DATABASE_URL` | Optional | Neon Postgres connection string (for Drizzle ORM) |

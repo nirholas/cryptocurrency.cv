@@ -328,14 +328,13 @@ curl -s -X POST "https://cryptocurrency.cv/api/watchlist" \
   -H "X-API-Key: $CRYPTO_NEWS_API_KEY" -H "Content-Type: application/json" \
   -d '{"coinId": "solana", "symbol": "SOL", "name": "Solana"}'
 
-# Create an alert rule, then list the rules
+# Create an alert rule. Store the id it prints: it is the only way back to the rule
 curl -s -X POST "https://cryptocurrency.cv/api/alerts" \
   -H "Content-Type: application/json" \
-  -d '{"type": "rule", "name": "BTC above 100k", "condition": {"type": "price_above", "coin": "bitcoin", "threshold": 100000}, "channels": ["websocket"]}'
-curl -s "https://cryptocurrency.cv/api/alerts?action=rules" | jq '.alerts'
+  -d '{"type": "rule", "name": "BTC above 100k", "condition": {"type": "price_above", "coin": "bitcoin", "threshold": 100000}, "channels": ["websocket"]}' | jq -r '.alert.id'
 ```
 
-Read [Alert rules](./tutorials/user-alerts.md) before you rely on alerts: rules are public and are checked only on request. Also: [Portfolio and watchlist](./tutorials/portfolio-watchlist.md), [Webhook alerts](./tutorials/webhook-alerts.md).
+Rules are checked once a minute: see [Alert rules](./tutorials/user-alerts.md). Also: [Portfolio and watchlist](./tutorials/portfolio-watchlist.md), [Webhook alerts](./tutorials/webhook-alerts.md).
 
 ---
 

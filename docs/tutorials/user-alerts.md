@@ -5,19 +5,16 @@ Create rules such as "Bitcoin above 100,000 dollars" and read the events they pr
 | Route | Method | Does |
 |-------|--------|------|
 | `/api/alerts` | `POST` | Creates a rule (`type: "rule"`) |
-| `/api/alerts?action=rules` | `GET` | Lists rules |
-| `/api/alerts?action=evaluate` | `GET` | Checks every rule now |
-| `/api/alerts?action=events` | `GET` | Lists past events |
 | `/api/alerts/[id]` | `GET`, `PUT`, `PATCH`, `DELETE` | Reads, changes, switches on or off, or deletes one rule |
+| `/api/alerts/[id]?action=events` | `GET` | Lists the rule's events |
 | `/api/alerts/[id]?action=test` | `POST` | Sends a test event |
-| `/api/alerts/stream` | `GET` | Streams events |
 
 Without a key, these allow 20 requests an hour per IP (10 from a browser). See [Limits and keys](index.md#limits-and-keys).
 
-!!! warning "Rules are not private, and they need someone to check them"
-    Rules have no owner: anyone can list, change or delete them. Do not put private information in a name.
+Rules are checked once a minute.
 
-    Rules are checked when a stream is open or when someone calls `action=evaluate`. If you need alerts around the clock, call it from your own scheduler, for example every 10 minutes.
+!!! warning "Keep the rule's id"
+    There are no accounts. The `id` in the answer is the only way back to a rule, and anyone who has it can change or delete the rule. Store it, and keep it to yourself.
 
 To send alerts to your own server, use [webhook alerts](webhook-alerts.md).
 
@@ -59,12 +56,7 @@ To send alerts to your own server, use [webhook alerts](webhook-alerts.md).
         timeout=30,
     )
     response.raise_for_status()
-
-    rules = requests.get(
-        "https://cryptocurrency.cv/api/alerts", params={"action": "rules"}, timeout=30
-    ).json()["alerts"]
-    for rule in rules:
-        print(rule["id"], rule["name"], rule["condition"])
+    print(response.json()["alert"]["id"])  # store this
     ```
 
 === "JavaScript"
@@ -82,10 +74,8 @@ To send alerts to your own server, use [webhook alerts](webhook-alerts.md).
     });
     if (!response.ok) throw new Error(`HTTP ${response.status}`);
 
-    const { alerts } = await (
-      await fetch("https://cryptocurrency.cv/api/alerts?action=rules")
-    ).json();
-    for (const { id, name } of alerts) console.log(id, name);
+    const { alert } = await response.json();
+    console.log(alert.id); // store this
     ```
 
 === "cURL"
@@ -93,12 +83,10 @@ To send alerts to your own server, use [webhook alerts](webhook-alerts.md).
     ```bash
     curl -s -X POST "https://cryptocurrency.cv/api/alerts" \
       -H "Content-Type: application/json" \
-      -d '{"type": "rule", "name": "ETF news", "condition": {"type": "breaking_news", "keywords": ["etf"]}, "channels": ["websocket"]}'
-
-    curl -s "https://cryptocurrency.cv/api/alerts?action=rules" | jq '.alerts[] | {id, name, enabled}'
+      -d '{"type": "rule", "name": "ETF news", "condition": {"type": "breaking_news", "keywords": ["etf"]}, "channels": ["websocket"]}' | jq -r '.alert.id'
     ```
 
-Take the rule's `id` from the list. A rule that is missing from the list had an invalid condition. `websocket` is the channel that `/api/alerts/stream` reads. `cooldown` is the minimum number of seconds between two events of one rule (default 300).
+An invalid condition is answered with `400` and the reason. The hosted API does not push rule events; read them as shown below. `cooldown` is the minimum number of seconds between two events of one rule (default 300).
 
 ---
 
@@ -110,9 +98,7 @@ Take the rule's `id` from the list. A rule that is missing from the list had an 
     import requests
 
     BASE = "https://cryptocurrency.cv/api/alerts"
-
-    rules = requests.get(BASE, params={"action": "rules"}, timeout=30).json()["alerts"]
-    rule_id = next(rule["id"] for rule in rules if rule["name"] == "BTC above 100k")
+    rule_id = "alert_your_rule_id"
 
     # Change the threshold
     requests.put(
@@ -148,32 +134,21 @@ Take the rule's `id` from the list. A rule that is missing from the list had an 
 
 ## Read the events
 
-Check the rules now and print what fired:
-
 ```python
 import requests
 
-BASE = "https://cryptocurrency.cv/api/alerts"
+rule_id = "alert_your_rule_id"
 
-result = requests.get(BASE, params={"action": "evaluate"}, timeout=60)
-result.raise_for_status()
-data = result.json()
+response = requests.get(
+    f"https://cryptocurrency.cv/api/alerts/{rule_id}",
+    params={"action": "events", "limit": 20},
+    timeout=30,
+)
+response.raise_for_status()
 
-print(f"{data['eventsTriggered']} rules fired")
-for event in data["events"]:
-    print(event)
+for event in response.json()["events"]:
+    print(event["triggeredAt"], event["severity"], event["data"]["currentValue"])
 ```
-
-Or keep a stream open in the browser:
-
-```javascript
-const stream = new EventSource("https://cryptocurrency.cv/api/alerts/stream");
-stream.addEventListener("alert", (event) => {
-  console.log("Alert:", JSON.parse(event.data));
-});
-```
-
-`GET /api/alerts?action=events&limit=20` lists past events of all rules, and `GET /api/alerts/[id]?action=events` those of one.
 
 ---
 

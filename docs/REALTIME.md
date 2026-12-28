@@ -575,16 +575,18 @@ curl -X POST https://cryptocurrency.cv/api/alerts \
 
 | Method | Endpoint | Description |
 |--------|----------|-------------|
-| GET | `/api/alerts` | List all alert rules |
+| GET | `/api/alerts` | Current price moves and breaking news |
 | POST | `/api/alerts` | Create alert rule |
-| GET | `/api/alerts?action=evaluate` | Trigger alert evaluation |
-| GET | `/api/alerts?action=stats` | Get alert statistics |
-| GET | `/api/alerts?action=events` | Get recent alert events |
 | GET | `/api/alerts/[id]` | Get single alert |
 | PUT | `/api/alerts/[id]` | Update alert |
 | PATCH | `/api/alerts/[id]` | Enable/disable alert |
 | DELETE | `/api/alerts/[id]` | Delete alert |
+| GET | `/api/alerts/[id]?action=events` | List the rule's events |
 | POST | `/api/alerts/[id]?action=test` | Test trigger alert |
+| GET | `/api/alerts/stream?user_id=…` | Server-Sent Events: your own price and keyword alerts as they fire |
+| GET | `/api/cron/alerts` | Checks every alert; needs `CRON_SECRET`, runs once a minute |
+
+There are no accounts: the random `id` of a rule is what gives access to it. `/api/alerts?action=rules`, `events` and `stats` cover everyone's rules and need `Authorization: Bearer <CRON_SECRET>`.
 
 ### Subscribe to Alerts via WebSocket
 
@@ -592,13 +594,7 @@ curl -X POST https://cryptocurrency.cv/api/alerts \
 const ws = new WebSocket('wss://your-ws-server.railway.app');
 
 ws.onopen = () => {
-  // Subscribe to all alerts
-  ws.send(JSON.stringify({
-    type: 'subscribe_alerts',
-    payload: { ruleIds: ['*'] }
-  }));
-
-  // Or subscribe to specific alerts
+  // Subscribe to your rules by id (the server needs the site's CRON_SECRET to read events)
   ws.send(JSON.stringify({
     type: 'subscribe_alerts',
     payload: { ruleIds: ['alert_123', 'alert_456'] }

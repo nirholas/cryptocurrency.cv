@@ -10,17 +10,12 @@
 
 /**
  * GET /api/alerts/stream
- * SSE endpoint for real-time alert notifications.
- *
- * Query params:
- *   user_id    — filter alerts for a specific user (optional)
- *   session_id — alternative session-based filter (optional)
- *
- * Checks price and keyword alerts every ~15 seconds and streams triggered alerts.
+ * Streams the alerts of one user (`user_id`, required) as they fire. /api/cron/alerts
+ * checks the alerts once a minute; this reads that user's history every 15 seconds.
  */
 
 import { type NextRequest } from 'next/server';
-import { checkPriceAlerts, checkKeywordAlerts } from '@/lib/alerts';
+import { getAlertHistory } from '@/lib/alerts';
 
 // force-dynamic required: SSE streaming response
 export const dynamic = 'force-dynamic';
@@ -29,7 +24,14 @@ const POLL_INTERVAL = 15000; // 15 seconds
 
 export async function GET(request: NextRequest): Promise<Response> {
   const searchParams = request.nextUrl.searchParams;
-  const userId = searchParams.get('user_id') || searchParams.get('session_id') || '';
+  const userId = searchParams.get('user_id') || '';
+  if (!userId) {
+    return Response.json(
+      { error: 'user_id is required: the userId your alerts were created with.' },
+      { status: 400 },
+    );
+  }
+  let since = new Date().toISOString();
 
   const encoder = new TextEncoder();
   let isConnected = true;
@@ -52,7 +54,6 @@ export async function GET(request: NextRequest): Promise<Response> {
     async start(controller) {
       const connectEvent = `event: connected\ndata: ${JSON.stringify({
         message: 'Connected to alerts stream',
-        userId: userId || null,
         timestamp: new Date().toISOString(),
       })}\n\n`;
       if (!safeEnqueue(controller, encoder.encode(connectEvent))) return;
@@ -61,25 +62,9 @@ export async function GET(request: NextRequest): Promise<Response> {
         if (!isConnected) return;
 
         try {
-          const [priceAlerts, keywordAlerts] = await Promise.all([
-            checkPriceAlerts(),
-            checkKeywordAlerts(),
-          ]);
-
-          // Optionally filter by userId
-          let filteredPrice = priceAlerts;
-          let filteredKeyword = keywordAlerts;
-
-          if (userId) {
-            filteredPrice = priceAlerts.filter(
-              (a) => (a.data as Record<string, unknown>)?.userId === userId,
-            );
-            filteredKeyword = keywordAlerts.filter(
-              (a) => (a.data as Record<string, unknown>)?.userId === userId,
-            );
-          }
-
-          const allAlerts = [...filteredPrice, ...filteredKeyword];
+          const history = await getAlertHistory(userId, 100);
+          const allAlerts = history.filter((alert) => alert.timestamp > since).reverse();
+          since = allAlerts.at(-1)?.timestamp ?? since;
 
           if (allAlerts.length > 0) {
             const alertEvent = `event: alert\ndata: ${JSON.stringify({
