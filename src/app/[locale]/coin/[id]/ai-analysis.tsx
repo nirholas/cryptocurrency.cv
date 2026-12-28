@@ -62,7 +62,9 @@ export async function AiCoinAnalysis(input: AnalysisInput) {
 Respond as JSON only: {"summary": string (2-3 sentences on current state), "drivers": string[] (2-4 short bullet phrases explaining recent price action), "outlook": "bullish"|"neutral"|"bearish" (short-term technical read from the momentum data only), "risk": string (one sentence noting a key risk or caveat)}`;
   const userPrompt = `Market data:\n${facts}\n\nRecent headlines:\n${headlines || '(none available)'}`;
 
-  // Cache per coin+data so repeated views don't re-spend tokens. aiComplete
+  // Cache per coin and rough market state, so page views cannot run up AI calls:
+  // keyed to the dollar, a Bitcoin briefing was written again every minute that
+  // anyone (or any crawler) had the page open. aiComplete
   // chains providers (Groq -> OpenRouter -> ...) and skips any that are
   // rate-limited or out of quota, so a full free tier fails over instead of
   // dropping the section.
@@ -70,10 +72,10 @@ Respond as JSON only: {"summary": string (2-3 sentences on current state), "driv
   try {
     const cacheKey = generateCacheKey('coin-analysis', {
       c: input.symbol.toLowerCase(),
-      p: Math.round(input.price ?? 0),
-      d: Math.round(input.change24h ?? 0),
+      p: Number((input.price ?? 0).toPrecision(2)),
+      d: Math.round((input.change24h ?? 0) / 2),
     });
-    analysis = await withCache(aiCache, cacheKey, 600, async () => {
+    analysis = await withCache(aiCache, cacheKey, 1800, async () => {
       const raw = await aiComplete(
         systemPrompt,
         userPrompt,
