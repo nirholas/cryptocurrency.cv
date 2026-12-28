@@ -21,9 +21,11 @@
 import { type NextRequest, NextResponse } from 'next/server';
 import {
   getFundingDashboard,
+  getFundingRates,
   getFundingHistory,
   generateFundingAlerts,
   type FundingDashboard,
+  type FundingRateData,
 } from '@/lib/funding-rates';
 import { intParam, numParam } from '@/lib/query-params';
 import { readJsonBody } from '@/lib/json-body';
@@ -46,21 +48,24 @@ const fundingSubscriptions = new Map<string, {
  * Returns comprehensive funding rate dashboard
  * 
  * Query params:
- * - exchange: Filter by exchange (binance, bybit, okx, hyperliquid)
- * - symbol: Filter by symbol (e.g., BTCUSDT)
- * - minSpread: Minimum arbitrage spread (percentage)
+ * - exchange: Filter by exchange (binance, bybit, okx, bitget, hyperliquid, dydx)
+ * - symbol: Filter by symbol, as an asset or a pair (e.g., BTC, BTCUSDT)
+ * - minSpread: Minimum arbitrage spread (percentage per 8 hours)
+ * - limit: Maximum rows in rates, crossExchange and arbitrageOpportunities
+ *   (default: 100 rates, and 20 of each of the others, which stop at 40)
  * - alerts: Include alert generation (true/false)
  */
 export async function GET(request: NextRequest) {
   try {
     const { searchParams } = new URL(request.url);
-    const exchange = searchParams.get('exchange');
+    const exchange = searchParams.get('exchange')?.toLowerCase() || null;
     const symbol = searchParams.get('symbol');
     const minSpread = numParam(searchParams, 'minSpread', { fallback: 0, min: 0, max: 1000 });
     const includeAlerts = searchParams.get('alerts') === 'true';
     const historySymbol = searchParams.get('history');
     const historyExchange = searchParams.get('historyExchange') || 'binance';
     const limit = intParam(searchParams, 'limit', { fallback: 100, min: 1, max: 1000 });
+    const pairLimit = intParam(searchParams, 'limit', { fallback: 20, min: 1, max: 40 });
 
     // If requesting history for a specific symbol
     if (historySymbol) {
@@ -81,35 +86,17 @@ export async function GET(request: NextRequest) {
       });
     }
 
-    // Get full dashboard
-    const dashboard = await getFundingDashboard();
-    let result: FundingDashboard & { alerts?: ReturnType<typeof generateFundingAlerts> } = { ...dashboard };
+    const filter = { symbol, exchange };
+    const dashboard = await getFundingDashboard(filter);
+    let result: FundingDashboard & {
+      rates?: FundingRateData[];
+      alerts?: ReturnType<typeof generateFundingAlerts>;
+    } = { ...dashboard };
 
-    // Apply filters
-    if (exchange) {
-      result = {
-        ...result,
-        topPositive: result.topPositive.filter(r => r.exchange === exchange),
-        topNegative: result.topNegative.filter(r => r.exchange === exchange),
-        crossExchange: result.crossExchange.filter(c => 
-          c.exchanges.some(e => e.exchange === exchange)
-        ),
-        arbitrageOpportunities: result.arbitrageOpportunities.filter(a => 
-          a.longExchange === exchange || a.shortExchange === exchange
-        ),
-      };
-    }
-
-    if (symbol) {
-      const upperSymbol = symbol.toUpperCase();
-      result = {
-        ...result,
-        topPositive: result.topPositive.filter(r => r.symbol === upperSymbol),
-        topNegative: result.topNegative.filter(r => r.symbol === upperSymbol),
-        crossExchange: result.crossExchange.filter(c => c.symbol === upperSymbol),
-        arbitrageOpportunities: result.arbitrageOpportunities.filter(a => a.symbol === upperSymbol),
-      };
-    }
+    // Every venue's current rate, including the unremarkable ones that never
+    // reach the top lists. Left out of the unfiltered view: over 2,000 rows.
+    const rates = symbol || exchange ? await getFundingRates(filter) : null;
+    if (rates) result = { rates: rates.slice(0, limit), ...result };
 
     if (minSpread > 0) {
       result = {
@@ -118,6 +105,9 @@ export async function GET(request: NextRequest) {
         arbitrageOpportunities: result.arbitrageOpportunities.filter(a => Math.abs(a.spread) >= minSpread),
       };
     }
+
+    result.crossExchange = result.crossExchange.slice(0, pairLimit);
+    result.arbitrageOpportunities = result.arbitrageOpportunities.slice(0, pairLimit);
 
     // Generate alerts if requested
     if (includeAlerts) {
@@ -129,7 +119,7 @@ export async function GET(request: NextRequest) {
       data: result,
       meta: {
         exchanges: Object.keys(result.marketSummary.exchangeBreakdown),
-        totalRates: result.topPositive.length + result.topNegative.length,
+        totalRates: rates?.length ?? result.topPositive.length + result.topNegative.length,
         arbitrageCount: result.arbitrageOpportunities.length,
         filters: {
           exchange: exchange || 'all',

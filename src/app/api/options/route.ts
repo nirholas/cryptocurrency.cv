@@ -28,7 +28,9 @@ import {
   getMaxPain,
   getGammaExposure,
   getOptionsDashboard,
+  getOptionsSummary,
 } from '@/lib/options-flow';
+import { normalizeBaseSymbol } from '@/lib/orderbook-aggregator';
 import { intParam } from '@/lib/query-params';
 
 export const runtime = 'edge';
@@ -37,21 +39,26 @@ export const revalidate = 10;
 /**
  * GET /api/options
  * 
- * Returns full options dashboard or specific data based on query params
+ * Returns a compact options summary, or more specific data based on query params
  * 
  * Query params:
- * - underlying: BTC, ETH (default: BTC)
- * - view: flow, surface, maxpain, gamma, dashboard (default: dashboard)
+ * - coin or underlying: BTC, ETH (default: BTC)
+ * - view: summary, full, flow, surface, maxpain, gamma (default: summary).
+ *   full is every trade, strike and the whole IV matrix, over 60 KB;
+ *   dashboard is its older name.
  * - expiry: Specific expiry date for max pain (format: YYYY-MM-DD)
- * - limit: Number of trades for flow (default: 100)
+ * - limit: Rows per list in summary and flow (default: 25, max: 100). Totals
+ *   always cover the last 100 trades.
  */
 export async function GET(request: NextRequest) {
   try {
     const { searchParams } = new URL(request.url);
-    const underlying = searchParams.get('underlying')?.toUpperCase() || 'BTC';
-    const view = searchParams.get('view') || 'dashboard';
+    const underlying = normalizeBaseSymbol(
+      searchParams.get('underlying') || searchParams.get('coin') || 'BTC'
+    );
+    const view = searchParams.get('view') || 'summary';
     const expiry = searchParams.get('expiry') || undefined;
-    const limit = intParam(searchParams, 'limit', { fallback: 100, min: 1, max: 1000 });
+    const limit = intParam(searchParams, 'limit', { fallback: 25, min: 1, max: 100 });
 
     let data: unknown;
     const meta: Record<string, unknown> = {
@@ -60,10 +67,12 @@ export async function GET(request: NextRequest) {
     };
 
     switch (view) {
-      case 'flow':
-        data = await getOptionsFlow(underlying, limit);
-        meta.tradesReturned = (data as { trades: unknown[] }).trades.length;
+      case 'flow': {
+        const flow = await getOptionsFlow(underlying, 100);
+        data = { ...flow, trades: flow.trades.slice(0, limit) };
+        meta.tradesReturned = Math.min(flow.trades.length, limit);
         break;
+      }
         
       case 'surface':
         data = await getVolatilitySurface(underlying);
@@ -80,10 +89,17 @@ export async function GET(request: NextRequest) {
         data = await getGammaExposure(underlying);
         break;
         
+      case 'full':
       case 'dashboard':
-      default:
         data = await getOptionsDashboard(underlying);
         meta.alertCount = (data as { alerts: unknown[] }).alerts.length;
+        break;
+
+      case 'summary':
+      default:
+        data = await getOptionsSummary(underlying, limit);
+        meta.view = 'summary';
+        meta.limit = limit;
         break;
     }
 

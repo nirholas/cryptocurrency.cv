@@ -24,7 +24,7 @@
  * - Support for spot and perpetual markets
  * 
  * Free APIs Used:
- * - Binance: api.binance.com (public)
+ * - Binance: data-api.binance.vision for spot, fapi.binance.com for futures (public)
  * - Bybit: api.bybit.com (public)
  * - OKX: okx.com/api/v5 (public)
  * - Kraken: api.kraken.com (public)
@@ -35,6 +35,28 @@
  */
 
 import { resilientFetchResponse } from '@/lib/resilient-fetch';
+
+// =============================================================================
+// SYMBOL NORMALIZATION
+// =============================================================================
+
+/** Stablecoins whose own ticker ends in a quote currency, so it is not stripped. */
+const USD_SUFFIXED_ASSETS = new Set(['TUSD', 'BUSD', 'FDUSD', 'PYUSD', 'RLUSD', 'GUSD']);
+
+/**
+ * Reduce any common spelling of a market to its base asset: `BTC`, `btc`,
+ * `BTCUSDT`, `BTC-USD`, `BTC/USDT`, `BTC-PERP` and `BTC-USDT-SWAP` all give
+ * `BTC`. A ticker that is itself a quote currency (`USDT`) is returned as is.
+ */
+export function normalizeBaseSymbol(input: string): string {
+  const symbol = input.trim().toUpperCase();
+  const [base, ...rest] = symbol.split(/[-_/:\s]+/);
+  if (base && rest.length > 0) return base;
+  if (USD_SUFFIXED_ASSETS.has(symbol)) return symbol;
+  const spot = symbol.replace(/(?<=.)PERP$/, '');
+  if (USD_SUFFIXED_ASSETS.has(spot)) return spot;
+  return spot.replace(/(?<=.)(?:USDT|USDC|USD)$/, '');
+}
 
 // =============================================================================
 // TYPES
@@ -77,6 +99,32 @@ export interface AggregatedOrderBook {
   totalAskDepthUsd: number;
   imbalance: number;        // -1 to 1 (negative = more sells, positive = more buys)
   exchangeBreakdown: ExchangeDepth[];
+  /**
+   * True when the best bid on one exchange is at or above the best ask on
+   * another. `spread` is then zero or negative and is not a tradable quote:
+   * use `bestValidSpread`. USD and USDT books differ by the USDT/USD rate, so
+   * a small cross is normal.
+   */
+  crossedBook: boolean;
+  /** Tightest spread available on a single exchange, or null without a two-sided book. */
+  bestValidSpread: SingleExchangeSpread | null;
+  /** Books left out of the aggregate because their price disagrees with the rest. */
+  excludedExchanges: ExcludedExchange[];
+}
+
+export interface SingleExchangeSpread {
+  exchange: string;
+  bid: number;
+  ask: number;
+  spread: number;
+  spreadPercent: number;
+}
+
+export interface ExcludedExchange {
+  exchange: string;
+  midPrice: number;
+  /** Signed distance from the median mid-price, in percent. */
+  deviationPercent: number;
 }
 
 export interface AggregatedLevel {
@@ -101,7 +149,11 @@ export interface ExchangeDepth {
   askDepthUsd: number;
   bidPercent: number;
   askPercent: number;
+  bestBid: number;
+  bestAsk: number;
   spread: number;
+  spreadPercent: number;
+  quoteCurrency: string;
   latency: number;
 }
 
@@ -138,7 +190,8 @@ export interface LiquidityAnalysis {
 
 const EXCHANGE_ENDPOINTS = {
   binance: {
-    spot: 'https://api.binance.com/api/v3/depth',
+    // Binance's public market-data host; api.binance.com refuses US servers (451)
+    spot: 'https://data-api.binance.vision/api/v3/depth',
     futures: 'https://fapi.binance.com/fapi/v1/depth',
   },
   bybit: {
@@ -224,6 +277,11 @@ const SYMBOL_MAPPINGS: Record<string, Record<string, string>> = {
 
 // Default depth limit
 const DEFAULT_DEPTH = 100;
+
+// A book whose mid-price is further than this from the median is stale or wrong
+const MAX_MID_DEVIATION_PERCENT = 2;
+
+const USD_QUOTED_EXCHANGES = new Set(['kraken', 'coinbase']);
 
 // Cache for order books
 const orderBookCache = new Map<string, { data: ExchangeOrderBook; timestamp: number }>();
@@ -527,13 +585,15 @@ function buildOrderBook(
 // =============================================================================
 
 /**
- * Fetch order books from all exchanges for a symbol
+ * Fetch order books from all exchanges for a symbol, in any spelling
+ * `normalizeBaseSymbol` accepts.
  */
 export async function fetchAllOrderBooks(
-  symbol: string,
+  requestedSymbol: string,
   market: 'spot' | 'futures' = 'spot',
   exchanges?: string[]
 ): Promise<ExchangeOrderBook[]> {
+  const symbol = normalizeBaseSymbol(requestedSymbol);
   const enabledExchanges = exchanges || ['binance', 'bybit', 'okx', 'kraken', 'kucoin', 'coinbase'];
   
   const fetchPromises: Promise<ExchangeOrderBook | null>[] = [];
@@ -582,14 +642,62 @@ export async function fetchAllOrderBooks(
 }
 
 /**
+ * Split off books that cannot be merged with the others: ones missing a side,
+ * and, when at least three remain, ones whose mid-price is more than 2% from
+ * the median. Two disagreeing books cannot show which of them is wrong, so
+ * both are kept and the aggregate reports itself as crossed.
+ */
+function splitOutlierBooks(orderBooks: ExchangeOrderBook[]): {
+  books: ExchangeOrderBook[];
+  excluded: ExcludedExchange[];
+} {
+  const twoSided = orderBooks.filter(ob => ob.bids.length > 0 && ob.asks.length > 0);
+  if (twoSided.length < 3) return { books: twoSided, excluded: [] };
+
+  const mids = twoSided.map(ob => ob.midPrice).sort((a, b) => a - b);
+  const half = Math.floor(mids.length / 2);
+  const median = mids.length % 2 === 1 ? mids[half] : (mids[half - 1] + mids[half]) / 2;
+
+  const books: ExchangeOrderBook[] = [];
+  const excluded: ExcludedExchange[] = [];
+  for (const ob of twoSided) {
+    const deviationPercent = ((ob.midPrice - median) / median) * 100;
+    if (Math.abs(deviationPercent) > MAX_MID_DEVIATION_PERCENT) {
+      excluded.push({ exchange: ob.exchange, midPrice: ob.midPrice, deviationPercent });
+    } else {
+      books.push(ob);
+    }
+  }
+  return { books, excluded };
+}
+
+function findBestValidSpread(orderBooks: ExchangeOrderBook[]): SingleExchangeSpread | null {
+  let best: SingleExchangeSpread | null = null;
+  for (const ob of orderBooks) {
+    if (ob.spread <= 0 || (best && ob.spreadPercent >= best.spreadPercent)) continue;
+    best = {
+      exchange: ob.exchange,
+      bid: ob.bids[0].price,
+      ask: ob.asks[0].price,
+      spread: ob.spread,
+      spreadPercent: ob.spreadPercent,
+    };
+  }
+  return best;
+}
+
+/**
  * Aggregate order books from multiple exchanges
  */
 export async function getAggregatedOrderBook(
-  symbol: string,
+  requestedSymbol: string,
   market: 'spot' | 'futures' = 'spot',
   exchanges?: string[]
 ): Promise<AggregatedOrderBook> {
-  const orderBooks = await fetchAllOrderBooks(symbol, market, exchanges);
+  const symbol = normalizeBaseSymbol(requestedSymbol);
+  const { books: orderBooks, excluded: excludedExchanges } = splitOutlierBooks(
+    await fetchAllOrderBooks(symbol, market, exchanges)
+  );
 
   if (orderBooks.length === 0) {
     return {
@@ -607,6 +715,9 @@ export async function getAggregatedOrderBook(
       totalAskDepthUsd: 0,
       imbalance: 0,
       exchangeBreakdown: [],
+      crossedBook: false,
+      bestValidSpread: null,
+      excludedExchanges,
     };
   }
 
@@ -706,7 +817,11 @@ export async function getAggregatedOrderBook(
     askDepthUsd: ob.askDepthUsd,
     bidPercent: totalBidDepth > 0 ? (ob.bidDepthUsd / totalBidDepth) * 100 : 0,
     askPercent: totalAskDepth > 0 ? (ob.askDepthUsd / totalAskDepth) * 100 : 0,
+    bestBid: ob.bids[0].price,
+    bestAsk: ob.asks[0].price,
     spread: ob.spread,
+    spreadPercent: ob.spreadPercent,
+    quoteCurrency: USD_QUOTED_EXCHANGES.has(ob.exchange) ? 'USD' : 'USDT',
     latency: (ob as ExchangeOrderBook & { fetchLatencyMs?: number }).fetchLatencyMs ?? 0,
   }));
 
@@ -725,6 +840,9 @@ export async function getAggregatedOrderBook(
     totalAskDepthUsd: totalAskDepth,
     imbalance,
     exchangeBreakdown,
+    crossedBook: bestBid.price >= bestAsk.price,
+    bestValidSpread: findBestValidSpread(orderBooks),
+    excludedExchanges,
   };
 }
 
@@ -921,7 +1039,7 @@ export async function getOrderBookDashboard(
   
   if (aggregatedBook.exchangeBreakdown.length >= 2) {
     // Find lowest ask and highest bid across exchanges
-    const orderBooks = await fetchAllOrderBooks(symbol, market);
+    const { books: orderBooks } = splitOutlierBooks(await fetchAllOrderBooks(symbol, market));
     
     let lowestAsk = { price: Infinity, exchange: '' };
     let highestBid = { price: 0, exchange: '' };

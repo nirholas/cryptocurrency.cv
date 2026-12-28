@@ -26,6 +26,7 @@ import {
   analyzeLiquidity,
   getOrderBookDashboard,
   fetchAllOrderBooks,
+  normalizeBaseSymbol,
 } from '@/lib/orderbook-aggregator';
 import { intParam } from '@/lib/query-params';
 
@@ -39,7 +40,8 @@ export async function GET(request: NextRequest): Promise<NextResponse> {
   try {
     const { searchParams } = new URL(request.url);
     
-    const symbol = (searchParams.get('symbol') || 'BTC').toUpperCase();
+    // BTC, BTCUSDT, BTC-USD and BTC/USDT all name the same aggregated book
+    const symbol = normalizeBaseSymbol(searchParams.get('symbol') || 'BTC');
     const market = (searchParams.get('market') || 'spot') as 'spot' | 'futures';
     const view = searchParams.get('view') || 'aggregated';
     const exchangesParam = searchParams.get('exchanges');
@@ -168,6 +170,9 @@ export async function GET(request: NextRequest): Promise<NextResponse> {
             midPrice: dashboard.aggregatedBook.midPrice,
             spread: dashboard.aggregatedBook.spread,
             spreadPercent: Math.round(dashboard.aggregatedBook.spreadPercent * 10000) / 10000,
+            crossedBook: dashboard.aggregatedBook.crossedBook,
+            bestValidSpread: dashboard.aggregatedBook.bestValidSpread,
+            excludedExchanges: dashboard.aggregatedBook.excludedExchanges,
             totalBidDepthUsd: Math.round(dashboard.aggregatedBook.totalBidDepthUsd),
             totalAskDepthUsd: Math.round(dashboard.aggregatedBook.totalAskDepthUsd),
             imbalance: Math.round(dashboard.aggregatedBook.imbalance * 100) / 100,
@@ -222,6 +227,9 @@ export async function GET(request: NextRequest): Promise<NextResponse> {
           bestAsk: aggregated.bestAsk,
           spread: aggregated.spread,
           spreadPercent: Math.round(aggregated.spreadPercent * 10000) / 10000,
+          crossedBook: aggregated.crossedBook,
+          bestValidSpread: aggregated.bestValidSpread,
+          excludedExchanges: aggregated.excludedExchanges,
           midPrice: aggregated.midPrice,
           imbalance: Math.round(aggregated.imbalance * 100) / 100,
           totalBidDepthUsd: Math.round(aggregated.totalBidDepthUsd),

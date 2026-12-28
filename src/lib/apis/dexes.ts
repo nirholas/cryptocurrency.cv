@@ -92,11 +92,36 @@ async function dexOverview<P extends object>(chain?: string): Promise<LlamaOverv
 }
 
 // ---------------------------------------------------------------------------
+// Off-chain venues
+// ---------------------------------------------------------------------------
+
+/** Centralized venues that DefiLlama lists beside DEXes, whatever chains it gives them. */
+const CENTRALIZED_NAMES = /\bkalshi\b/i;
+
+/**
+ * True when volume settles on a blockchain. DefiLlama's DEX overview also
+ * carries centralized venues such as Kalshi, a CFTC-regulated exchange, under
+ * the chain `Off Chain`. A venue with at least one real chain stays, so
+ * Polymarket's Polygon market is kept and its off-chain US one is not.
+ */
+export function isOnChainDex(p: Pick<DexProtocol, 'name' | 'chains' | 'category'>): boolean {
+  if (p.category?.toUpperCase() === 'CEX' || CENTRALIZED_NAMES.test(p.name)) return false;
+  return (p.chains ?? []).some((chain) => !/^off[\s-]?chain$/i.test(chain.trim()));
+}
+
+/** Upstream total without the excluded venues' share; `null` totals fall back to the sum of the rows. */
+function totalWithout(upstream: number | null | undefined, excluded: number, kept: number): number {
+  const total = (upstream || 0) - excluded;
+  return total > 0 ? total : kept;
+}
+
+// ---------------------------------------------------------------------------
 // DEX Volume Data
 // ---------------------------------------------------------------------------
 
 /**
- * Get all DEX protocols with volume data.
+ * Get all on-chain DEX protocols with volume data. Totals leave out the
+ * off-chain venues too, so `dominance` is a share of on-chain volume.
  */
 export async function getDexVolumes(): Promise<DexVolumesSummary> {
   const data = await dexOverview<DexProtocol>();
@@ -111,7 +136,10 @@ export async function getDexVolumes(): Promise<DexVolumesSummary> {
     };
   }
 
-  const protocols = data.protocols
+  const onChain = data.protocols.filter(isOnChainDex);
+  const offChain = data.protocols.filter((p) => !isOnChainDex(p));
+
+  const protocols = onChain
     .map((p) => ({
       defiLlamaId: p.defiLlamaId || p.name,
       name: p.name,
@@ -132,10 +160,18 @@ export async function getDexVolumes(): Promise<DexVolumesSummary> {
     }))
     .sort((a, b) => b.total24h - a.total24h);
 
+  const sum = (rows: ReadonlyArray<DexProtocol>, key: 'total24h' | 'total48hto24h' | 'total7d') =>
+    rows.reduce((total, p) => total + (p[key] || 0), 0);
+  const total = (key: 'total24h' | 'total48hto24h' | 'total7d') =>
+    totalWithout(data[key], sum(offChain, key), sum(onChain, key));
+
+  const totalVolume24h = total('total24h');
+  const previous24h = total('total48hto24h');
+
   return {
-    totalVolume24h: data.total24h || protocols.reduce((s, p) => s + p.total24h, 0),
-    totalVolume7d: data.total7d || protocols.reduce((s, p) => s + p.total7d, 0),
-    totalChange24h: data.change_1d || 0,
+    totalVolume24h,
+    totalVolume7d: total('total7d'),
+    totalChange24h: previous24h > 0 ? (totalVolume24h / previous24h - 1) * 100 : data.change_1d || 0,
     protocols,
     timestamp: new Date().toISOString(),
   };
@@ -145,8 +181,10 @@ export async function getDexVolumes(): Promise<DexVolumesSummary> {
  * Get DEX volume for a specific chain.
  *
  * @param chain - Chain name (e.g. "ethereum", "bsc", "arbitrum")
+ * @returns null for an unknown chain, and for DefiLlama's "Off Chain" bucket
  */
 export async function getDexVolumeByChain(chain: string): Promise<DexChainVolume | null> {
+  if (/^off[\s-]?chain$/i.test(chain.trim())) return null;
   const data = await dexOverview<{ name: string }>(chain);
 
   if (!data) return null;

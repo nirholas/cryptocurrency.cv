@@ -20,9 +20,11 @@
 import { type NextRequest, NextResponse } from 'next/server';
 import {
   scanArbitrageOpportunities,
+  summarizeOpportunities,
   getMonitorState,
   type ArbitrageScanResult,
 } from '@/lib/arbitrage-scanner';
+import { normalizeBaseSymbol } from '@/lib/orderbook-aggregator';
 import { safeFetch, UnsafeUrlError } from '@/lib/safe-fetch';
 import { intParam, numParam } from '@/lib/query-params';
 import { readJsonBody } from '@/lib/json-body';
@@ -37,17 +39,22 @@ export const revalidate = 5;
  * Scan for arbitrage opportunities across exchanges
  * 
  * Query params:
- * - symbol: Filter by symbol (e.g., BTCUSDT)
- * - minProfit: Minimum profit percentage (default: 0.1)
+ * - symbol: Filter by symbol, as an asset or a pair (e.g., BTC, BTCUSDT)
+ * - minProfit: Minimum net profit percentage after fees (default: 0; the scanner itself only reports 0.1 and up)
+ * - minSpread: Minimum gross spread percentage (default: 0)
  * - exchange: Filter by exchange
- * - limit: Maximum results (default: 50)
+ * - limit: Maximum results, widest spread first (default: 50)
+ * - prices: "all" returns quotes for every scanned pair; by default only the
+ *   requested symbol, or the pairs in the returned opportunities
  * - includeTriangular: Include triangular arbitrage (default: true)
  */
 export async function GET(request: NextRequest) {
   try {
     const { searchParams } = new URL(request.url);
-    const symbol = searchParams.get('symbol')?.toUpperCase();
-    const minProfit = numParam(searchParams, 'minProfit', { fallback: 0.1, min: 0, max: 100 });
+    const symbolParam = searchParams.get('symbol');
+    const symbol = symbolParam ? normalizeBaseSymbol(symbolParam) : null;
+    const minProfit = numParam(searchParams, 'minProfit', { fallback: 0, min: 0, max: 100 });
+    const minSpread = numParam(searchParams, 'minSpread', { fallback: 0, min: 0, max: 1000 });
     const exchange = searchParams.get('exchange')?.toLowerCase();
     const limit = intParam(searchParams, 'limit', { fallback: 50, min: 1, max: 500 });
     const includeTriangular = searchParams.get('includeTriangular') !== 'false';
@@ -70,10 +77,10 @@ export async function GET(request: NextRequest) {
 
     if (symbol) {
       filteredResult.opportunities = filteredResult.opportunities.filter(
-        o => o.symbol === symbol
+        o => normalizeBaseSymbol(o.symbol) === symbol
       );
       filteredResult.triangular = filteredResult.triangular.filter(
-        t => t.path.some(p => symbol.includes(p))
+        t => t.path.includes(symbol)
       );
     }
 
@@ -95,9 +102,30 @@ export async function GET(request: NextRequest) {
       );
     }
 
-    // Apply limit
-    filteredResult.opportunities = filteredResult.opportunities.slice(0, limit);
-    
+    if (minSpread > 0) {
+      filteredResult.opportunities = filteredResult.opportunities.filter(
+        o => o.spreadPercent >= minSpread
+      );
+    }
+
+    const matched = filteredResult.opportunities.length;
+    filteredResult.opportunities = [...filteredResult.opportunities]
+      .sort((a, b) => b.spreadPercent - a.spreadPercent)
+      .slice(0, limit);
+    filteredResult.summary = {
+      ...scanResult.summary,
+      ...summarizeOpportunities(filteredResult.opportunities),
+    };
+
+    if (searchParams.get('prices') !== 'all') {
+      const returnedPairs = new Set(filteredResult.opportunities.map(o => o.symbol));
+      filteredResult.priceData = Object.fromEntries(
+        Object.entries(scanResult.priceData).filter(([pair]) =>
+          symbol ? normalizeBaseSymbol(pair) === symbol : returnedPairs.has(pair)
+        )
+      );
+    }
+
     if (!includeTriangular) {
       filteredResult.triangular = [];
     } else {
@@ -111,9 +139,12 @@ export async function GET(request: NextRequest) {
         filters: {
           symbol: symbol || 'all',
           minProfit,
+          minSpread,
           exchange: exchange || 'all',
           limit,
         },
+        // Opportunities that passed the filters, before the limit was applied
+        matched,
         performance: {
           scanDuration: filteredResult.summary.scanDuration,
           scannedPairs: filteredResult.summary.scannedPairs,

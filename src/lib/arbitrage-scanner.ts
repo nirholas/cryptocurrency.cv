@@ -103,6 +103,9 @@ export interface ArbitrageScanResult {
   summary: {
     totalOpportunities: number;
     avgSpread: number;
+    /** Highest `spreadPercent` among the opportunities, 0 when there are none. */
+    bestSpread: number;
+    /** The opportunity with that spread. */
     bestOpportunity: ArbitrageOpportunity | null;
     exchangeStats: Record<string, { opportunities: number; avgSpread: number }>;
     scannedPairs: number;
@@ -150,6 +153,12 @@ const EXCHANGE_FEES: Record<string, { maker: number; taker: number; withdrawal: 
 
 const MIN_PROFIT_THRESHOLD = 0.001; // 0.1% minimum profit
 
+// Binance's public market-data host; api.binance.com refuses US servers (451)
+const BINANCE_MARKET_DATA = 'https://data-api.binance.vision/api/v3';
+
+// Wider than this is usually two tokens sharing a ticker, or closed withdrawals
+const SUSPICIOUS_SPREAD_PERCENT = 10;
+
 // =============================================================================
 // Exchange Price Fetchers
 // =============================================================================
@@ -160,7 +169,7 @@ async function fetchBinancePrices(): Promise<ExchangePrice[]> {
   if (cached) return cached;
 
   try {
-    const response = await resilientFetchResponse(`${EXTERNAL_APIS.BINANCE}/ticker/bookTicker`, { service: 'binance', timeoutMs: 8000, retries: 1 });
+    const response = await resilientFetchResponse(`${BINANCE_MARKET_DATA}/ticker/bookTicker`, { service: 'binance', timeoutMs: 8000, retries: 1 });
     if (!response.ok) {
       console.warn(`Binance price API returned ${response.status} (likely geo-restricted from this region)`);
       return cache.get<ExchangePrice[]>('arb:binance:stale') ?? [];
@@ -176,7 +185,8 @@ async function fetchBinancePrices(): Promise<ExchangePrice[]> {
 
     const now = Date.now();
     const prices: ExchangePrice[] = data
-      .filter(t => t.symbol.endsWith('USDT') && !t.symbol.includes('_'))
+      // Halted pairs stay in the feed with zero quotes
+      .filter(t => t.symbol.endsWith('USDT') && !t.symbol.includes('_') && parseFloat(t.bidPrice) > 0 && parseFloat(t.askPrice) > 0)
       .map(t => ({
         exchange: 'binance',
         symbol: t.symbol,
@@ -378,7 +388,9 @@ async function fetchKucoinPrices(): Promise<ExchangePrice[]> {
       .map((t: {
         symbol: string;
         buy: string;
+        bestBidSize: string;
         sell: string;
+        bestAskSize: string;
         last: string;
         vol: string;
       }) => ({
@@ -387,9 +399,9 @@ async function fetchKucoinPrices(): Promise<ExchangePrice[]> {
         baseAsset: t.symbol.split('-')[0],
         quoteAsset: 'USDT',
         bidPrice: parseFloat(t.buy),
-        bidSize: 0,
+        bidSize: parseFloat(t.bestBidSize) || 0,
         askPrice: parseFloat(t.sell),
-        askSize: 0,
+        askSize: parseFloat(t.bestAskSize) || 0,
         lastPrice: parseFloat(t.last),
         volume24h: parseFloat(t.vol),
         timestamp: now,
@@ -449,7 +461,8 @@ function detectArbitrageOpportunities(
         const grossProfit = (spread / buyPrice) * maxTradeSize;
         const estimatedFees = (buyFee + sellFee) * maxTradeSize;
         const netProfit = grossProfit - estimatedFees;
-        const netProfitPercent = (netProfit / maxTradeSize) * 100;
+        // Not netProfit / maxTradeSize: that is NaN when a venue reports no size
+        const netProfitPercent = netSpreadPercent;
 
         // Risk assessment
         const latencyRisk = calculateLatencyRisk(buyExchange.exchange, sellExchange.exchange);
@@ -460,6 +473,9 @@ function detectArbitrageOpportunities(
         if (netProfitPercent > 0.5) notes.push('High profit potential');
         if (latencyRisk === 'high') notes.push('High latency risk - fast execution required');
         if (liquidityScore < 50) notes.push('Limited liquidity - reduce position size');
+        if (spreadPercent > SUSPICIOUS_SPREAD_PERCENT) {
+          notes.push('Unusually wide spread - check that both venues list the same token and allow withdrawals');
+        }
         if (maxTradeSize < 1000) notes.push('Small opportunity - may not be worth gas/fees');
 
         opportunities.push({
@@ -662,6 +678,41 @@ function detectTriangularArbitrage(
 // Main Scanner Function
 // =============================================================================
 
+/**
+ * Summary figures for exactly the opportunities given, so that a caller who
+ * filters a scan can report numbers that match the rows it returns.
+ */
+export function summarizeOpportunities(
+  opportunities: ArbitrageOpportunity[]
+): Pick<ArbitrageScanResult['summary'], 'totalOpportunities' | 'avgSpread' | 'bestSpread' | 'bestOpportunity' | 'exchangeStats'> {
+  const averageSpread = (items: ArbitrageOpportunity[]) =>
+    items.length > 0 ? items.reduce((sum, o) => sum + o.spreadPercent, 0) / items.length : 0;
+
+  const exchangeStats: Record<string, { opportunities: number; avgSpread: number }> = {};
+  for (const exchange of ['binance', 'bybit', 'okx', 'kraken', 'kucoin']) {
+    const exchangeOpps = opportunities.filter(
+      o => o.buyExchange === exchange || o.sellExchange === exchange
+    );
+    exchangeStats[exchange] = {
+      opportunities: exchangeOpps.length,
+      avgSpread: averageSpread(exchangeOpps),
+    };
+  }
+
+  const bestOpportunity = opportunities.reduce<ArbitrageOpportunity | null>(
+    (best, o) => (best && best.spreadPercent >= o.spreadPercent ? best : o),
+    null
+  );
+
+  return {
+    totalOpportunities: opportunities.length,
+    avgSpread: averageSpread(opportunities),
+    bestSpread: bestOpportunity?.spreadPercent ?? 0,
+    bestOpportunity,
+    exchangeStats,
+  };
+}
+
 export async function scanArbitrageOpportunities(): Promise<ArbitrageScanResult> {
   const cacheKey = 'arbitrage:scan:full';
   const cached = cache.get<ArbitrageScanResult>(cacheKey);
@@ -692,37 +743,13 @@ export async function scanArbitrageOpportunities(): Promise<ArbitrageScanResult>
   const opportunities = detectArbitrageOpportunities(pricesBySymbol);
   const triangular = detectTriangularArbitrage(allPrices);
 
-  // Calculate summary statistics
-  const exchangeStats: Record<string, { opportunities: number; avgSpread: number }> = {};
-  const exchanges = ['binance', 'bybit', 'okx', 'kraken', 'kucoin'];
-  
-  for (const exchange of exchanges) {
-    const exchangeOpps = opportunities.filter(
-      o => o.buyExchange === exchange || o.sellExchange === exchange
-    );
-    const avgSpread = exchangeOpps.length > 0
-      ? exchangeOpps.reduce((sum, o) => sum + o.spreadPercent, 0) / exchangeOpps.length
-      : 0;
-    
-    exchangeStats[exchange] = {
-      opportunities: exchangeOpps.length,
-      avgSpread,
-    };
-  }
-
-  const avgSpread = opportunities.length > 0
-    ? opportunities.reduce((sum, o) => sum + o.spreadPercent, 0) / opportunities.length
-    : 0;
-
   const result: ArbitrageScanResult = {
-    opportunities: opportunities.slice(0, 100),
+    // Uncapped: callers filter by symbol, and a cap here would hide matches
+    opportunities,
     triangular: triangular.slice(0, 20),
     priceData: Object.fromEntries(pricesBySymbol),
     summary: {
-      totalOpportunities: opportunities.length,
-      avgSpread,
-      bestOpportunity: opportunities[0] || null,
-      exchangeStats,
+      ...summarizeOpportunities(opportunities),
       scannedPairs: pricesBySymbol.size,
       scanDuration: Date.now() - startTime,
     },

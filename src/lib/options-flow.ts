@@ -132,6 +132,11 @@ export interface GammaExposure {
   totalDealerGamma: number;
   marketMakerPositioning: 'long_gamma' | 'short_gamma' | 'neutral';
   expectedVolatility: 'low' | 'medium' | 'high';
+  /**
+   * False when the feed carried no Greeks, as Deribit's bulk endpoint does not.
+   * The gamma figures are then zero for want of data, not because exposure is flat.
+   */
+  greeksAvailable: boolean;
 }
 
 // =============================================================================
@@ -479,9 +484,6 @@ export async function getVolatilitySurface(underlying: string = 'BTC'): Promise<
   
   for (const expiry of expiries) {
     const row: number[] = [];
-    const atmStrike = strikes.reduce((prev, curr) => 
-      Math.abs(curr - spotPrice) < Math.abs(prev - spotPrice) ? curr : prev
-    );
     
     for (const strike of strikes) {
       // Use call IV for above spot, put IV for below
@@ -492,16 +494,19 @@ export async function getVolatilitySurface(underlying: string = 'BTC'): Promise<
     }
     ivMatrix.push(row);
     
-    // Calculate ATM IV
-    const atmKey = `${expiry}-${atmStrike}-call`;
-    atmIV[expiry] = ivMap.get(atmKey) || 0;
+    // Each expiry lists its own strikes, so look for the nearest one it has
+    const nearestIV = (target: number, type: 'call' | 'put'): number => {
+      let nearest: number | null = null;
+      for (const strike of strikes) {
+        if (!ivMap.has(`${expiry}-${strike}-${type}`)) continue;
+        if (nearest === null || Math.abs(strike - target) < Math.abs(nearest - target)) nearest = strike;
+      }
+      return nearest === null ? 0 : ivMap.get(`${expiry}-${nearest}-${type}`) ?? 0;
+    };
+    atmIV[expiry] = nearestIV(spotPrice, 'call');
     
-    // Calculate skew (25 delta put IV - 25 delta call IV approximation)
-    const lowStrike = strikes.find(s => s <= spotPrice * 0.9) || strikes[0];
-    const highStrike = strikes.find(s => s >= spotPrice * 1.1) || strikes[strikes.length - 1];
-    const putIV = ivMap.get(`${expiry}-${lowStrike}-put`) || 0;
-    const callIV = ivMap.get(`${expiry}-${highStrike}-call`) || 0;
-    skew[expiry] = putIV - callIV;
+    // Skew: IV of a put 10% below spot minus IV of a call 10% above it
+    skew[expiry] = nearestIV(spotPrice * 0.9, 'put') - nearestIV(spotPrice * 1.1, 'call');
   }
   
   // Build term structure
@@ -685,6 +690,7 @@ export async function getGammaExposure(underlying: string = 'BTC'): Promise<Gamm
     totalDealerGamma: netGamma,
     marketMakerPositioning: positioning,
     expectedVolatility,
+    greeksAvailable: tickers.some(t => t.gamma !== 0),
   };
 
   cache.set(cacheKey, result, CACHE_TTL.gamma);
@@ -775,5 +781,122 @@ export async function getOptionsDashboard(underlying: string = 'BTC'): Promise<O
     gamma,
     alerts,
     lastUpdated: new Date().toISOString(),
+  };
+}
+
+// =============================================================================
+// Compact Summary
+// =============================================================================
+
+export interface OptionsTradeRow {
+  instrument: string;
+  side: 'buy' | 'sell';
+  size: number;
+  priceUsd: number;
+  premiumUsd: number;
+  notionalUsd: number;
+  iv: number;
+  time: string;
+}
+
+export interface OptionsContractRow {
+  instrument: string;
+  volume24h: number;
+  openInterest: number;
+  markPriceUsd: number;
+  iv: number;
+}
+
+export interface OptionsSummary {
+  underlying: string;
+  spotPrice: number;
+  flow: {
+    /** Totals over the last 100 trades, whatever `limit` is. */
+    summary: OptionsFlow['summary'];
+    byExpiry: OptionsFlow['byExpiry'];
+    /** Largest premiums first. */
+    trades: OptionsTradeRow[];
+  };
+  /** Highest 24h volume first, then open interest. */
+  topContracts: OptionsContractRow[];
+  /** Block trades and trades over 5x the average size, largest notional first. */
+  unusualActivity: OptionsTradeRow[];
+  surface: Pick<VolatilitySurface, 'atmIV' | 'skew' | 'termStructure'>;
+  maxPain: Omit<MaxPainAnalysis, 'callOI' | 'putOI'>;
+  gamma: Omit<GammaExposure, 'gammaByStrike'>;
+  alerts: Omit<OptionsAlert, 'data'>[];
+  lastUpdated: string;
+}
+
+const round = (value: number, digits = 2): number => {
+  const factor = 10 ** digits;
+  return Math.round((value || 0) * factor) / factor;
+};
+
+function toTradeRow(t: OptionTrade): OptionsTradeRow {
+  return {
+    instrument: t.contract.symbol,
+    side: t.side,
+    size: t.size,
+    priceUsd: round(t.price),
+    premiumUsd: round(t.premium),
+    notionalUsd: round(t.notionalValue, 0),
+    iv: round(t.impliedVolatility, 1),
+    time: new Date(t.timestamp).toISOString(),
+  };
+}
+
+/**
+ * The dashboard without its bulk: every aggregate, and at most `limit` rows in
+ * each list. The full dashboard is over 60 KB, which MCP clients cut off
+ * partway through.
+ */
+export async function getOptionsSummary(
+  underlying: string = 'BTC',
+  limit: number = 25
+): Promise<OptionsSummary> {
+  const [dashboard, tickers] = await Promise.all([
+    getOptionsDashboard(underlying),
+    fetchDeribitTickers(underlying),
+  ]);
+  const { flow, surface, alerts, lastUpdated } = dashboard;
+  const { callOI: _callOI, putOI: _putOI, ...maxPain } = dashboard.maxPain;
+  const { gammaByStrike: _gammaByStrike, ...gamma } = dashboard.gamma;
+
+  return {
+    underlying,
+    spotPrice: surface.spotPrice,
+    flow: {
+      summary: flow.summary,
+      byExpiry: flow.byExpiry,
+      trades: [...flow.trades]
+        .sort((a, b) => b.premium - a.premium)
+        .slice(0, limit)
+        .map(toTradeRow),
+    },
+    topContracts: [...tickers]
+      .sort((a, b) => b.volume24h - a.volume24h || b.openInterest - a.openInterest)
+      .slice(0, limit)
+      .map(t => ({
+        instrument: t.contract.symbol,
+        volume24h: t.volume24h,
+        openInterest: t.openInterest,
+        markPriceUsd: round(t.markPrice),
+        iv: round(t.markIV, 1),
+      })),
+    unusualActivity: flow.trades
+      .filter(t => t.isUnusual)
+      .sort((a, b) => b.notionalValue - a.notionalValue)
+      .slice(0, limit)
+      .map(toTradeRow),
+    surface: {
+      atmIV: surface.atmIV,
+      skew: surface.skew,
+      termStructure: surface.termStructure,
+    },
+    maxPain,
+    gamma,
+    alerts: alerts.map(({ data: _data, ...alert }) => alert),
+    lastUpdated,
   };
 }
