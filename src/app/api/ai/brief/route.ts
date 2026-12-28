@@ -12,13 +12,11 @@ import { after, type NextRequest, NextResponse } from 'next/server';
 import { generateDailyBrief, type BriefFormat, type DailyBrief } from '@/lib/ai-brief';
 import {
   answerWithin,
-  articleText,
-  assetsIn,
   firstSentence,
   headlineThemes,
-  headlineTone,
   mean,
   newsWithinBudget,
+  readingOf,
   ROUTE_BUDGET_MS,
   settleWithin,
   toneLabel,
@@ -34,7 +32,7 @@ export const runtime = 'nodejs';
  * Time kept back from the AI for the headline brief. Its news and prices are
  * usually cached by then, because the AI brief asks for the same ones first.
  */
-const FALLBACK_RESERVE_MS = 2_000;
+const FALLBACK_RESERVE_MS = 1_500;
 const MARKET_WAIT_MS = 1_500;
 
 type Metrics = DailyBrief['marketOverview']['keyMetrics'];
@@ -74,7 +72,7 @@ async function headlineBrief(date: string, format: BriefFormat): Promise<Headlin
   ]);
 
   const articles = news.articles.filter((a) => !isSyntheticArticle(a));
-  const toned = articles.map((article) => ({ article, tone: headlineTone(articleText(article)) }));
+  const toned = articles.map((article) => ({ article, tone: readingOf(article).tone }));
   const themes = headlineThemes(articles);
   const btc = prices?.bitcoin;
   const marketCap = global?.total_market_cap?.usd;
@@ -106,7 +104,7 @@ async function headlineBrief(date: string, format: BriefFormat): Promise<Headlin
       headline: article.title,
       summary: firstSentence(article) ?? article.title,
       impact: Math.abs(tone) >= 0.6 ? 'high' : Math.abs(tone) > 0.1 ? 'medium' : 'low',
-      relatedTickers: assetsIn(articleText(article)),
+      relatedTickers: readingOf(article).assets,
     })),
     sectorsInFocus: themes.slice(0, 4).map((theme) => ({
       sector: theme.name,

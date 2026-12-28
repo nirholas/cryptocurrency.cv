@@ -33,13 +33,12 @@ import {
 import {
   answerWithin,
   articleText,
-  assetsIn,
   headlineThemes,
-  headlineTone,
   HEURISTIC_CONFIDENCE_CAP,
   mean,
   newsWithinBudget,
   rankAssets,
+  readingOf,
   ROUTE_BUDGET_MS,
   settleWithin,
   toneLabel,
@@ -94,7 +93,7 @@ function topicPattern(topic: string): RegExp {
 const DISCLAIMER =
   'Counted from recent headlines without AI analysis. For informational purposes only. Not financial advice. Always do your own research.';
 
-const toneOf = (article: NewsArticle) => headlineTone(articleText(article));
+const toneOf = (article: NewsArticle) => readingOf(article).tone;
 const round = (value: number) => Math.round(value * 100) / 100;
 const percent = (part: number, whole: number) => (whole > 0 ? Math.round((part / whole) * 100) : 0);
 
@@ -199,7 +198,7 @@ function headlineContrarian(articles: NewsArticle[], marketSentiment: 'fearful' 
     .map(({ ticker, mentions }) => ({
       ticker,
       mentions,
-      tone: mean(articles.filter((a) => assetsIn(articleText(a)).includes(ticker)).map(toneOf)),
+      tone: mean(articles.filter((a) => readingOf(a).assets.includes(ticker)).map(toneOf)),
     }))
     .filter((a) => a.mentions >= 2 && Math.abs(a.tone) > 0.1 && Math.sign(a.tone) === -marketTone)
     .slice(0, 5)

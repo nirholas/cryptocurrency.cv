@@ -47,11 +47,14 @@ const DEGRADED_CACHE_SECONDS = 60;
  */
 const AI_WAIT_MS = 4_000;
 
+/** After a late or failed analysis, how long requests are answered without waiting for the next try. */
+const NO_WAIT_SECONDS = 5 * 60;
+
 /** Total time for a request; a slow news read leaves the AI less than AI_WAIT_MS. */
-const ROUTE_BUDGET_MS = 7_500;
+const ROUTE_BUDGET_MS = 5_500;
 
 /** How long to wait for the full news aggregate before also asking the curated feed. */
-const FULL_NEWS_WAIT_MS = 2_500;
+const FULL_NEWS_WAIT_MS = 1_500;
 
 /**
  * Articles sent to the AI. A larger prompt took the free models past the time
@@ -172,12 +175,15 @@ async function analyze(
     return { analysis: keywordSentiment(articles, asset), degradedReason: 'ai_not_configured' };
   }
   const cacheKey = generateCacheKey('sentiment-analysis', { limit });
+  const missedKey = `missed:${cacheKey}`;
   try {
     const pending = withCache(aiCache, cacheKey, ANALYSIS_TTL_SECONDS, () =>
       analyzeWithAI(articles),
     );
-    const analysis = await settleWithin(pending, waitMs);
+    const skipWait = staleCache.get<boolean>(missedKey) !== null;
+    const analysis = await settleWithin(pending, skipWait ? 0 : waitMs);
     if (analysis) return { analysis };
+    staleCache.set(missedKey, true, NO_WAIT_SECONDS);
 
     after(() =>
       pending.then(
@@ -190,6 +196,7 @@ async function analyze(
       degradedReason: 'ai_slow',
     };
   } catch (error) {
+    staleCache.set(missedKey, true, NO_WAIT_SECONDS);
     console.warn('[sentiment] AI analysis unavailable, answering from headline keywords:', String(error));
     return { analysis: keywordSentiment(articles, asset), degradedReason: 'ai_unavailable' };
   }

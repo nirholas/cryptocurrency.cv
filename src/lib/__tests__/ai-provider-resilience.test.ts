@@ -192,6 +192,32 @@ describe('provider cooldown', () => {
     expect(AI_REQUEST_TIMEOUT_MS).toBe(6_000);
   });
 
+  it.each([
+    ['a long output', { maxTokens: 4_096 }],
+    ['a caller that asks for it', { maxTokens: 500, timeoutMs: 30_000 }],
+  ])('gives %s thirty seconds', async (_name, options) => {
+    for (const call of [
+      () => aiComplete('sys', 'user', options),
+      () => callGroq([{ role: 'user', content: 'hi' }], options),
+    ]) {
+      vi.useFakeTimers();
+      const limits = vi.spyOn(AbortSignal, 'timeout');
+      resetAIProviderCooldowns();
+      let aborted = false;
+      fetchMock.mockReset().mockImplementationOnce((_url, init) => new Promise((resolve) => {
+        init!.signal!.addEventListener('abort', () => { aborted = true; });
+        setTimeout(() => resolve(chat('long text')), 29_000);
+      }));
+      const answer = call();
+      await vi.advanceTimersByTimeAsync(29_000);
+      const text = await answer;
+      expect(typeof text === 'string' ? text : text.content).toBe('long text');
+      expect(aborted).toBe(false);
+      for (const [ms] of limits.mock.calls) expect(ms).toBe(30_000);
+      limits.mockRestore();
+    }
+  });
+
   it('skips a provider that did not answer for a minute, so that it costs one request its timeout, not all', async () => {
     vi.useFakeTimers();
     fetchMock.mockImplementation(async () => new Response('', { status: 503 }));
@@ -326,14 +352,45 @@ describe('GET /api/ask', () => {
     expect(fetchMock).toHaveBeenCalledTimes(calls);
   });
 
-  it('answers within 7.5 s when every provider hangs', async () => {
+  it('answers within 5.5 s when every provider hangs', async () => {
     vi.useFakeTimers();
     fetchMock.mockImplementation(() => new Promise(() => {}));
     const pending = ask(get(URL_BTC));
-    await vi.advanceTimersByTimeAsync(7_500);
+    await vi.advanceTimersByTimeAsync(5_500);
     const body = await (await pending).json();
     expect(body).toMatchObject({ mode: 'extractive_fallback', degradedReason: 'ai_slow' });
     expect(mockAfter).toHaveBeenCalled();
+  });
+
+  it('after a failed answer, answers at once and asks the AI again in the background', async () => {
+    const question = '/api/ask?q=is+bitcoin+recovering';
+    fetchMock.mockImplementation(async () => new Response('', { status: 503 }));
+    await ask(get(question));
+    vi.useFakeTimers();
+    vi.advanceTimersByTime(120_000); // the providers are due for another try
+    let answerNow: () => void = () => {};
+    fetchMock.mockImplementation(() => new Promise((resolve) => { answerNow = () => resolve(chat('recovered')); }));
+    const settled = vi.fn();
+    const second = ask(get(question)).then((response) => { settled(); return response; });
+    await vi.advanceTimersByTimeAsync(10);
+    expect(settled).toHaveBeenCalled();
+    expect(await (await second).json()).toMatchObject({ mode: 'extractive_fallback', degradedReason: 'ai_unavailable' });
+    answerNow();
+    await vi.advanceTimersByTimeAsync(10);
+    expect(await (await ask(get(question))).json()).toMatchObject({ mode: 'ai', answer: 'recovered' });
+  });
+
+  it('does not wait again for an answer that is already late', async () => {
+    vi.useFakeTimers();
+    fetchMock.mockImplementation(() => new Promise(() => {}));
+    const first = ask(get(URL_BTC));
+    await vi.advanceTimersByTimeAsync(5_500);
+    await first;
+    const settled = vi.fn();
+    const second = ask(get(URL_BTC)).then((response) => { settled(); return response; });
+    await vi.advanceTimersByTimeAsync(10);
+    expect(settled).toHaveBeenCalled();
+    expect(await (await second).json()).toMatchObject({ mode: 'extractive_fallback', degradedReason: 'ai_slow' });
   });
 
   it('streams the quoted articles when every provider refuses', async () => {
@@ -441,12 +498,12 @@ describe('with a provider answering nonsense or not at all', () => {
     ['brief', brief, '/api/ai/brief'],
     ['summarize', summarize, '/api/summarize'],
     ['sentiment', sentiment, '/api/sentiment'],
-  ] as const)('/%s answers within 7.5 s when every provider hangs', async (_name, handler, path) => {
+  ] as const)('/%s answers within 5.5 s when every provider hangs', async (_name, handler, path) => {
     vi.useFakeTimers();
     fetchMock.mockImplementation(() => new Promise(() => {}));
     const settled = vi.fn();
     const pending = handler(get(path)).then((response) => { settled(); return response; });
-    await vi.advanceTimersByTimeAsync(7_500);
+    await vi.advanceTimersByTimeAsync(5_500);
     expect(settled).toHaveBeenCalled();
     expect(await (await pending).json()).toMatchObject({ _fallback: 'heuristic' });
   });
@@ -456,7 +513,7 @@ describe('with a provider answering nonsense or not at all', () => {
     ['narratives', narratives, '/api/ai/narratives'],
     ['signals', signals, '/api/signals'],
     ['sentiment', sentiment, '/api/sentiment'],
-  ] as const)('/%s stays within 7.5 s when the full news read hangs too', async (_name, handler, path) => {
+  ] as const)('/%s stays within 5.5 s when the full news read hangs too', async (_name, handler, path) => {
     vi.useFakeTimers();
     fetchMock.mockImplementation(() => new Promise(() => {}));
     mockGetLatestNews.mockImplementation((_limit, _source, options) =>
@@ -464,7 +521,7 @@ describe('with a provider answering nonsense or not at all', () => {
     );
     const settled = vi.fn();
     const pending = handler(get(path)).then((response) => { settled(); return response; });
-    await vi.advanceTimersByTimeAsync(7_500);
+    await vi.advanceTimersByTimeAsync(5_500);
     expect(settled).toHaveBeenCalled();
     expect((await pending).status).toBe(200);
   });

@@ -174,13 +174,21 @@ const inFlightRequests = new Map<string, Promise<unknown>>();
  * When `serveStaleOnError` is true (default), a failed fetch will return the
  * last-known-good value from `staleCache` instead of throwing — so callers
  * never see an error as long as at least one successful fetch has occurred.
+ *
+ * `refreshInBackgroundSeconds` is for slow fetches: for that long after expiry
+ * the old value is returned at once while one new fetch runs, so no caller has
+ * to wait for it.
  */
 export async function withCache<T>(
   cache: MemoryCache,
   key: string,
   ttlSeconds: number,
   fetchFn: () => Promise<T>,
-  options?: { serveStaleOnError?: boolean; shouldCache?: (data: T) => boolean },
+  options?: {
+    serveStaleOnError?: boolean;
+    shouldCache?: (data: T) => boolean;
+    refreshInBackgroundSeconds?: number;
+  },
 ): Promise<T> {
   const serveStale = options?.serveStaleOnError ?? true;
   const shouldCache = options?.shouldCache ?? (() => true);
@@ -191,9 +199,14 @@ export async function withCache<T>(
     return cached;
   }
 
+  const refreshSeconds = options?.refreshInBackgroundSeconds ?? 0;
+  const expiredKey = `expired:${key}`;
+  const expired = refreshSeconds > 0 ? staleCache.get<T>(expiredKey) : null;
+
   // Deduplicate: if another caller is already fetching this key, reuse its promise
   const existing = inFlightRequests.get(key);
   if (existing) {
+    if (expired !== null) return expired;
     return existing as Promise<T>;
   }
 
@@ -215,6 +228,7 @@ export async function withCache<T>(
       cache.set(key, data, ttlSeconds);
       // Also persist into stale cache with a much longer TTL (1 hour)
       staleCache.set(key, data, 3600);
+      if (refreshSeconds > 0) staleCache.set(expiredKey, data, ttlSeconds + refreshSeconds);
       return data;
     })
     .catch((err) => {
@@ -232,6 +246,10 @@ export async function withCache<T>(
     });
 
   inFlightRequests.set(key, fetchPromise);
+  if (expired !== null) {
+    fetchPromise.catch((err) => console.warn(`[cache] background refresh of ${key.slice(0, 80)} failed:`, String(err)));
+    return expired;
+  }
   return fetchPromise;
 }
 

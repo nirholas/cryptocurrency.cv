@@ -171,6 +171,8 @@ export interface AICompleteOptions {
   title?: string;
   /** Signal to abort the request */
   signal?: AbortSignal;
+  /** Longest one provider may take; see requestTimeoutMs for the default. */
+  timeoutMs?: number;
   /**
    * Providers to leave out of the chain for this call, e.g. a caller that
    * already tried Groq directly and is falling back to everything else.
@@ -255,6 +257,21 @@ const SILICONFLOW_MODEL = 'Qwen/Qwen3-8B';
  * The vision chain sets its own, longer limit.
  */
 export const AI_REQUEST_TIMEOUT_MS = Number(process.env.AI_PROVIDER_TIMEOUT_MS) || 6_000;
+
+/**
+ * Limit for jobs that write a lot and that nobody waits on for an instant
+ * answer (translations, article summaries, blog posts, chart analysis). At 100
+ * tokens a second, 3,000 tokens take 30 s; six would cut every one of them off.
+ */
+export const AI_LONG_REQUEST_TIMEOUT_MS = Math.max(30_000, AI_REQUEST_TIMEOUT_MS);
+
+/** Output budgets above this get the long limit without asking for it. */
+const LONG_ANSWER_TOKENS = 2_500;
+
+/** How long one provider may take to write up to `maxTokens`. */
+export function requestTimeoutMs(maxTokens: number, base = AI_REQUEST_TIMEOUT_MS): number {
+  return maxTokens > LONG_ANSWER_TOKENS ? Math.max(base, AI_LONG_REQUEST_TIMEOUT_MS) : base;
+}
 
 /**
  * Values of one or more env vars, each a single value or a comma-separated
@@ -817,12 +834,13 @@ export async function aiVisionComplete(
  * Internal: execute a completion against a specific provider config.
  */
 async function aiCompleteWithConfig(
-  config: AIConfig,
+  rung: AIConfig,
   systemPrompt: string,
   userPrompt: string,
   options: AICompleteOptions = {}
 ): Promise<string> {
   const { maxTokens = 1000, temperature = 0.3, jsonMode = false, title = 'Crypto News AI' } = options;
+  const config = { ...rung, timeoutMs: options.timeoutMs ?? rung.timeoutMs ?? requestTimeoutMs(maxTokens) };
 
   if (config.provider === 'anthropic') {
     const response = await postWithTimeout(
@@ -876,7 +894,7 @@ async function aiCompleteWithConfig(
         ...(jsonMode && { responseMimeType: 'application/json' }),
       },
       systemInstruction: systemPrompt,
-    }, { timeout: config.timeoutMs ?? AI_REQUEST_TIMEOUT_MS });
+    }, { timeout: config.timeoutMs });
     try {
       const result = await model.generateContent(userPrompt);
       return result.response.text();
@@ -1152,7 +1170,7 @@ export function isAIConfigured(): boolean {
 // time, answers from the headlines with the helpers in the next section.
 
 /** Total time a public AI route may spend before it answers without the AI. */
-export const ROUTE_BUDGET_MS = 7_500;
+export const ROUTE_BUDGET_MS = 5_500;
 
 /** How long an AI answer is served as fresh. */
 const ANSWER_TTL_SECONDS = 5 * 60;
@@ -1162,6 +1180,10 @@ const ANSWER_STALE_SECONDS = 30 * 60;
 
 /** Why an answer was made without the AI. */
 export type DegradedReason = 'ai_slow' | 'ai_unavailable' | 'ai_error';
+
+function missReason(error: unknown): DegradedReason {
+  return isAIUnavailableError(error) ? 'ai_unavailable' : 'ai_error';
+}
 
 export type BudgetedAnswer<T> = { value: T; reason?: undefined } | { value: null; reason: DegradedReason };
 
@@ -1180,6 +1202,9 @@ export async function settleWithin<T>(promise: Promise<T>, ms: number): Promise<
   }
 }
 
+/** How long after a late or failed answer nobody waits for the next try. */
+const NO_WAIT_SECONDS = 5 * 60;
+
 /**
  * An AI answer, cached and time-limited.
  *
@@ -1188,6 +1213,9 @@ export async function settleWithin<T>(promise: Promise<T>, ms: number): Promise<
  * - Otherwise `produce` runs, shared by concurrent callers, and has until
  *   `deadline` (epoch ms). Past it the caller gets `ai_slow` and answers some
  *   other way; the work carries on and fills the cache for the next request.
+ * - After a late or failed answer, callers in the next 5 minutes get the other
+ *   answer at once while the AI is asked again in the background, so a visitor
+ *   does not wait each time a provider that hangs is due for another try.
  *
  * `key` is used verbatim, so include everything the answer depends on.
  * `keepAlive` receives work that outlives the response; routes pass `after`.
@@ -1200,6 +1228,8 @@ export async function answerWithin<T>(
 ): Promise<BudgetedAnswer<T>> {
   const cacheKey = `answer:${key}`;
   const staleKey = `answer-stale:${key}`;
+  const missedKey = `answer-missed:${key}`;
+  const noteMiss = (reason: DegradedReason) => staleCache.set(missedKey, reason, NO_WAIT_SECONDS);
   const fresh = aiCache.get<T>(cacheKey);
   if (fresh !== null) return { value: fresh };
 
@@ -1228,13 +1258,22 @@ export async function answerWithin<T>(
     return { value: stale };
   }
 
+  const missed = staleCache.get<DegradedReason>(missedKey);
+  if (missed !== null) {
+    pending.catch((error) => noteMiss(missReason(error)));
+    finishLater();
+    return { value: null, reason: missed };
+  }
+
   try {
     const value = await settleWithin(pending, deadline - Date.now());
     if (value !== null) return { value };
+    noteMiss('ai_slow');
     finishLater();
     return { value: null, reason: 'ai_slow' };
   } catch (error) {
-    const reason = isAIUnavailableError(error) ? 'ai_unavailable' : 'ai_error';
+    const reason = missReason(error);
+    noteMiss(reason);
     // A refusal is routine; anything else (unparseable output, a bug) is not.
     if (reason === 'ai_error') console.error(`[ai] answer for ${key.slice(0, 80)} failed:`, error);
     else console.warn(`[ai] no provider could answer ${key.slice(0, 80)}`);
@@ -1243,7 +1282,7 @@ export async function answerWithin<T>(
 }
 
 /** How long to wait for the full news aggregate before also asking the curated feed. */
-const FULL_NEWS_WAIT_MS = 2_500;
+const FULL_NEWS_WAIT_MS = 1_500;
 
 /**
  * News for an AI route. The full aggregate reads hundreds of feeds and can
@@ -1312,6 +1351,26 @@ export function articleText(article: Pick<HeadlineArticle, 'title' | 'descriptio
     .replace(/<[^>]*>/g, ' ')
     .replace(/(?:^|\s)The post .* appeared first on .*$/s, '');
   return `${article.title}. ${description}`.replace(/\s+/g, ' ').trim();
+}
+
+interface ArticleReading {
+  text: string;
+  tone: number;
+  assets: string[];
+}
+
+/** Readings by article: a request looks at the same articles once per theme, story and count. */
+const articleReadings = new WeakMap<object, ArticleReading>();
+
+/** The text, tone and named assets of an article. */
+export function readingOf(article: Pick<HeadlineArticle, 'title' | 'description'>): ArticleReading {
+  let reading = articleReadings.get(article);
+  if (!reading) {
+    const text = articleText(article);
+    reading = { text, tone: headlineTone(text), assets: assetsIn(text) };
+    articleReadings.set(article, reading);
+  }
+  return reading;
 }
 
 const ASSET_NAMES: ReadonlyArray<readonly [ticker: string, names: string]> = [
@@ -1400,7 +1459,7 @@ export interface HeadlineTheme<A extends HeadlineArticle = HeadlineArticle> {
 export function rankAssets(articles: HeadlineArticle[]): Array<{ ticker: string; mentions: number }> {
   const counts = new Map<string, number>();
   for (const article of articles) {
-    for (const ticker of assetsIn(articleText(article))) counts.set(ticker, (counts.get(ticker) ?? 0) + 1);
+    for (const ticker of readingOf(article).assets) counts.set(ticker, (counts.get(ticker) ?? 0) + 1);
   }
   return [...counts].map(([ticker, mentions]) => ({ ticker, mentions })).sort((a, b) => b.mentions - a.mentions);
 }
@@ -1411,9 +1470,20 @@ export function rankAssets(articles: HeadlineArticle[]): Array<{ ticker: string;
  * does not make every subject look like it is growing.
  */
 export function coverageVelocity(subset: HeadlineArticle[], sample: HeadlineArticle[]): number {
-  if (sample.length < 4) return 0;
-  const newestFirst = [...sample].sort((a, b) => Date.parse(b.pubDate) - Date.parse(a.pubDate));
-  const newer = new Set(newestFirst.slice(0, Math.floor(sample.length / 2)));
+  return velocityAgainst(subset, newerHalf(sample));
+}
+
+/** The newer half of `sample`, or null when it is too small to compare halves. */
+function newerHalf(sample: HeadlineArticle[]): Set<HeadlineArticle> | null {
+  if (sample.length < 4) return null;
+  const newestFirst = sample
+    .map((article) => ({ article, time: Date.parse(article.pubDate) }))
+    .sort((a, b) => b.time - a.time);
+  return new Set(newestFirst.slice(0, Math.floor(sample.length / 2)).map((entry) => entry.article));
+}
+
+function velocityAgainst(subset: HeadlineArticle[], newer: Set<HeadlineArticle> | null): number {
+  if (!newer) return 0;
   const recent = subset.filter((a) => newer.has(a)).length;
   const older = subset.length - recent;
   return Math.max(-1, Math.min(1, (recent - older) / Math.max(older, 1)));
@@ -1421,13 +1491,14 @@ export function coverageVelocity(subset: HeadlineArticle[], sample: HeadlineArti
 
 /** Market themes covered by at least `minArticles` of `articles`, most covered first. */
 export function headlineThemes<A extends HeadlineArticle>(articles: A[], minArticles = 2): HeadlineTheme<A>[] {
+  const newer = newerHalf(articles);
   return THEMES.map(({ pattern, ...theme }) => {
-    const matched = articles.filter((a) => pattern.test(articleText(a)));
+    const matched = articles.filter((a) => pattern.test(readingOf(a).text));
     return {
       ...theme,
       articles: matched,
-      tone: mean(matched.map((a) => headlineTone(articleText(a)))),
-      velocity: coverageVelocity(matched, articles),
+      tone: mean(matched.map((a) => readingOf(a).tone)),
+      velocity: velocityAgainst(matched, newer),
       assets: rankAssets(matched).map((a) => a.ticker),
     };
   })

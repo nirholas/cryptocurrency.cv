@@ -4629,6 +4629,10 @@ async function fetchMultipleSources(
       // before anything arrived. Caching it would serve zero articles for the
       // next 90 s; prefer the last known-good set and retry on the next call.
       shouldCache: (articles) => articles.length > 0,
+      // Reading every feed takes 10 to 20 s, which one visitor in every 90 s paid.
+      // Shorter than the 5 min cache of /api/rss and /api/atom, so that their
+      // refresh reads new articles instead of storing this list again.
+      refreshInBackgroundSeconds: 180,
     },
   );
 }
@@ -4786,6 +4790,23 @@ export function isEditorialArticle(article: GatedArticle, category?: string): bo
   return category !== undefined && TOPICAL_CATEGORIES.has(category) && CATEGORY_TERMS[category].test(text);
 }
 
+/**
+ * Verdicts by article. The aggregate holds a few thousand articles and hands out
+ * the same objects until it is rebuilt; testing them all again took 100 to 200 ms
+ * of CPU on every news request.
+ */
+const editorialVerdicts = new WeakMap<NewsArticle, boolean>();
+
+/** Real news (not feed metadata) that passes the editorial gate for any category. */
+function isEditorialNews(article: NewsArticle): boolean {
+  let verdict = editorialVerdicts.get(article);
+  if (verdict === undefined) {
+    verdict = isActualNews(article) && isEditorialArticle(article);
+    editorialVerdicts.set(article, verdict);
+  }
+  return verdict;
+}
+
 function categoryTerms(category: string): RegExp | undefined {
   return Object.hasOwn(CATEGORY_TERMS, category) ? CATEGORY_TERMS[category] : undefined;
 }
@@ -4940,12 +4961,14 @@ export async function getLatestNews(
 
   // Asking for a source by name returns what that source publishes.
   const includeSynthetic = options?.includeSynthetic || Boolean(source);
-  const accept = (a: NewsArticle) =>
-    // Drop feed metadata items that aren't real news
-    (isActualNews(a) || (includeSynthetic && isSyntheticArticle(a))) &&
-    (Boolean(source) ||
-      isEditorialArticle(a, options?.category) ||
-      (includeSynthetic && isSyntheticArticle(a)));
+  const accept = (a: NewsArticle) => {
+    if (includeSynthetic && isSyntheticArticle(a)) return true;
+    if (source) return isActualNews(a);
+    return (
+      isEditorialNews(a) ||
+      (options?.category !== undefined && isActualNews(a) && isEditorialArticle(a, options.category))
+    );
+  };
 
   let articles: NewsArticle[];
   if (options?.category && !source) {

@@ -14,13 +14,13 @@ import {
   aiComplete,
   aiCompleteStream,
   answerWithin,
-  articleText,
   assetsIn,
   clip,
   firstSentence,
   newsWithinBudget,
   PROMPT_ARTICLES,
   promptLines,
+  readingOf,
   ROUTE_BUDGET_MS,
   settleWithin,
 } from '@/lib/ai-provider';
@@ -73,8 +73,7 @@ function retrieve(question: string, pool: NewsArticle[], count: number): Retriev
   const ranked = pool
     .filter((a) => !isSyntheticArticle(a))
     .map((article, position) => {
-      const text = articleText(article);
-      const assets = assetsIn(text);
+      const { text, assets } = readingOf(article);
       const score =
         3 * wantedAssets.filter((t) => assets.includes(t)).length +
         wordPatterns.reduce((sum, p) => sum + (p.test(article.title) ? 2 : p.test(text) ? 1 : 0), 0);

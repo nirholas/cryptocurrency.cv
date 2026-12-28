@@ -18,6 +18,7 @@
 import { type InternationalArticle, type InternationalNewsResponse } from './international-sources';
 import { newsCache } from './cache';
 import { GROQ_FAST_MODEL } from './ai-models';
+import { AI_LONG_REQUEST_TIMEOUT_MS } from './ai-provider';
 import { callGroq, isGroqConfigured } from './groq';
 
 // ═══════════════════════════════════════════════════════════════
@@ -165,7 +166,7 @@ ${JSON.stringify(
             },
             { role: 'user', content: prompt },
           ],
-          { model: GROQ_FAST_MODEL, temperature: 0.3, jsonMode: true },
+          { model: GROQ_FAST_MODEL, temperature: 0.3, jsonMode: true, timeoutMs: AI_LONG_REQUEST_TIMEOUT_MS },
         );
         content = response.content;
       } catch (error) {

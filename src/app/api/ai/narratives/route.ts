@@ -31,14 +31,13 @@ import {
 } from '@/lib/narrative-tracker';
 import {
   answerWithin,
-  articleText,
+  type HeadlineTheme,
   headlineThemes,
-  headlineTone,
   HEURISTIC_CONFIDENCE_CAP,
   newsWithinBudget,
+  readingOf,
   ROUTE_BUDGET_MS,
   toneLabel,
-  type HeadlineTheme,
 } from '@/lib/ai-provider';
 
 // Node.js, not edge: each edge route bundles its own copy of the caches and of
@@ -83,7 +82,7 @@ function headlineNarratives(articles: NewsArticle[]): NarrativeAnalysis {
       lastSeen: dates[dates.length - 1],
       relatedCoins: theme.assets.slice(0, 5),
       keyEvents: theme.articles.slice(0, 3).map((a) => {
-        const tone = toneLabel(headlineTone(articleText(a)));
+        const tone = toneLabel(readingOf(a).tone);
         return {
           date: a.pubDate,
           event: a.title,

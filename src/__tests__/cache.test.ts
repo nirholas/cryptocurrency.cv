@@ -238,6 +238,46 @@ describe('withCache', () => {
       withCache(testCacheInstance, 'has-stale', 60, fetchFn, { serveStaleOnError: false }),
     ).rejects.toThrow('fail');
   });
+
+  describe('refreshInBackgroundSeconds', () => {
+    const options = { refreshInBackgroundSeconds: 300 };
+    beforeEach(() => {
+      vi.useFakeTimers();
+    });
+    afterEach(() => {
+      vi.useRealTimers();
+    });
+
+    it('returns the expired value at once while a single refresh runs, then the new one', async () => {
+      await withCache(testCacheInstance, 'bg', 60, async () => 'old', options);
+      vi.advanceTimersByTime(61_000);
+      let finish: (value: string) => void = () => {};
+      const slow = vi.fn(() => new Promise<string>((resolve) => { finish = resolve; }));
+      expect(await withCache(testCacheInstance, 'bg', 60, slow, options)).toBe('old');
+      expect(await withCache(testCacheInstance, 'bg', 60, slow, options)).toBe('old');
+      expect(slow).toHaveBeenCalledTimes(1);
+      finish('new');
+      await vi.advanceTimersByTimeAsync(0);
+      expect(await withCache(testCacheInstance, 'bg', 60, slow, options)).toBe('new');
+      expect(slow).toHaveBeenCalledTimes(1);
+    });
+
+    it('waits for a new value once the old one is past the limit', async () => {
+      await withCache(testCacheInstance, 'bg-late', 60, async () => 'old', options);
+      vi.advanceTimersByTime(361_000);
+      expect(await withCache(testCacheInstance, 'bg-late', 60, async () => 'new', options)).toBe('new');
+    });
+
+    it('keeps serving the expired value when the refresh fails', async () => {
+      await withCache(testCacheInstance, 'bg-fail', 60, async () => 'old', { ...options, serveStaleOnError: false });
+      vi.advanceTimersByTime(61_000);
+      const failing = async () => { throw new Error('down'); };
+      const failingOptions = { ...options, serveStaleOnError: false };
+      expect(await withCache(testCacheInstance, 'bg-fail', 60, failing, failingOptions)).toBe('old');
+      await vi.advanceTimersByTimeAsync(0);
+      expect(await withCache(testCacheInstance, 'bg-fail', 60, failing, failingOptions)).toBe('old');
+    });
+  });
 });
 
 describe('generateCacheKey', () => {

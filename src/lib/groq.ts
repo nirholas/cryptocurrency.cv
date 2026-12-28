@@ -28,6 +28,7 @@ import {
   getGroqKeys,
   isAnyAIProviderConfigured,
   rungCooldown,
+  requestTimeoutMs,
 } from './ai-provider';
 import { withSpan, metrics } from '@/lib/telemetry';
 
@@ -103,6 +104,8 @@ export interface GroqOptions {
   temperature?: number;
   maxTokens?: number;
   jsonMode?: boolean;
+  /** Longest one provider may take; long outputs get more time by default. */
+  timeoutMs?: number;
 }
 
 export interface GroqResponse {
@@ -196,9 +199,9 @@ export async function callGroq(
       console.warn(`[groq] ${(err as Error).message}; falling back to the free provider chain`);
     }
   }
-  const { temperature = 0.3, maxTokens = 2048, jsonMode = false } = options;
+  const { temperature = 0.3, maxTokens = 2048, jsonMode = false, timeoutMs } = options;
   const { system, user } = flattenMessages(messages);
-  const content = await aiComplete(system, user, { temperature, maxTokens, jsonMode, excludeProviders: ['groq'] }, true);
+  const content = await aiComplete(system, user, { temperature, maxTokens, jsonMode, timeoutMs, excludeProviders: ['groq'] }, true);
   return { content, usage: { ...NO_USAGE } };
 }
 
@@ -262,7 +265,7 @@ async function callGroqDirect(
                 Authorization: `Bearer ${apiKey}`,
               },
               body: JSON.stringify(body),
-              signal: AbortSignal.timeout(GROQ_TIMEOUT_MS),
+              signal: AbortSignal.timeout(options.timeoutMs ?? requestTimeoutMs(maxTokens, GROQ_TIMEOUT_MS)),
             });
           } catch (err) {
             metrics.aiErrors.add(1, { model, provider: 'groq' });

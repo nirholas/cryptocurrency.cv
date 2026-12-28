@@ -35,7 +35,7 @@
  */
 
 import { NextRequest, NextResponse } from 'next/server';
-import { aiComplete, isAIConfigured, isAIUnavailableError, promptAIJson, AI_UNAVAILABLE_MESSAGE } from '@/lib/ai-provider';
+import { aiComplete, isAIConfigured, isAIUnavailableError, promptAIJson, AI_LONG_REQUEST_TIMEOUT_MS, AI_UNAVAILABLE_MESSAGE } from '@/lib/ai-provider';
 import { locales } from '@/i18n/config';
 
 /** Names the prompt should use where the bare language name is ambiguous. */
@@ -162,7 +162,7 @@ Rules:
 - Output ONLY the translated text, nothing else
 ${contextHint ? `\nContext: the text is a ${contextHint}` : ''}`;
 
-      const response = await aiComplete(systemPrompt, text, { temperature: 0.2, maxTokens: 2048 }, true);
+      const response = await aiComplete(systemPrompt, text, { temperature: 0.2, maxTokens: 2048, timeoutMs: AI_LONG_REQUEST_TIMEOUT_MS }, true);
       const translation = response.trim();
       if (!translation) return failure('Translation failed', 502, targetLocale);
 

@@ -12,16 +12,14 @@ import { after, type NextRequest, NextResponse } from 'next/server';
 import { getLatestNews, isSyntheticArticle, type NewsArticle } from '@/lib/crypto-news';
 import {
   answerWithin,
-  articleText,
-  assetsIn,
   coverageVelocity,
-  headlineTone,
   HEURISTIC_CONFIDENCE_CAP,
   mean,
   newsWithinBudget,
   promptAIJson,
   promptLines,
   rankAssets,
+  readingOf,
   ROUTE_BUDGET_MS,
   toneLabel,
   toTicker,
@@ -97,9 +95,9 @@ async function signalsFromAI(articles: NewsArticle[], ticker: string | undefined
  */
 function headlineSignals(articles: NewsArticle[]): SignalsResponse {
   const signals = rankAssets(articles).map(({ ticker }): TradingSignal => {
-    const about = articles.filter((a) => assetsIn(articleText(a)).includes(ticker));
+    const about = articles.filter((a) => readingOf(a).assets.includes(ticker));
     const toned = about
-      .map((article) => ({ article, tone: headlineTone(articleText(article)) }))
+      .map((article) => ({ article, tone: readingOf(article).tone }))
       .sort((a, b) => Math.abs(b.tone) - Math.abs(a.tone));
     const tone = mean(toned.map((t) => t.tone));
     const agreeing = toned.filter((t) => t.tone !== 0 && Math.sign(t.tone) === Math.sign(tone)).length;
@@ -140,7 +138,7 @@ export async function GET(request: NextRequest) {
       () => getLatestNews(limit, undefined, { perPage, homepageOnly: true }),
     );
     const pool = news.articles.filter((a) => !isSyntheticArticle(a));
-    const about = ticker ? pool.filter((a) => assetsIn(articleText(a)).includes(ticker)) : [];
+    const about = ticker ? pool.filter((a) => readingOf(a).assets.includes(ticker)) : [];
     articles = [...about, ...pool.filter((a) => !about.includes(a))].slice(0, limit);
   } catch (fetchErr) {
     const logger = createRequestLogger(request);

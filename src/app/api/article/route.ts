@@ -322,6 +322,9 @@ async function settleWithin<T>(promise: Promise<T>, ms: number): Promise<T | nul
   }
 }
 
+/** How long one provider may take to write a summary; the default 6 s cuts long ones off. */
+const SUMMARY_REQUEST_TIMEOUT_MS = 30_000;
+
 /**
  * Write a detailed summary with the free AI chain. When a summary states a
  * number the article does not, repeats a passage word for word, or runs far
@@ -338,6 +341,7 @@ async function summarizeArticle(content: string, title: string, source: string):
       const raw = await aiComplete(prompt.system, note ? `${prompt.user}\n\n${note}` : prompt.user, {
         temperature: 0.3,
         maxTokens: prompt.maxTokens,
+        timeoutMs: SUMMARY_REQUEST_TIMEOUT_MS,
         jsonMode: true,
       }, true /* preferGroq */);
       const summary = parseSummary(raw);
