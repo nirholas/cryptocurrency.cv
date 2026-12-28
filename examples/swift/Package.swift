@@ -3,20 +3,13 @@
 import PackageDescription
 
 let package = Package(
-    name: "CryptoNewsExamples",
-    platforms: [
-        .macOS(.v12),
-        .iOS(.v15),
-        .watchOS(.v8),
-        .tvOS(.v15)
-    ],
-    products: [
-        .executable(name: "CryptoNews", targets: ["CryptoNews"]),
-    ],
+    name: "CryptoNewsExample",
+    platforms: [.macOS(.v12)],
     targets: [
         .executableTarget(
             name: "CryptoNews",
             path: ".",
+            exclude: ["README.md"],
             sources: ["CryptoNews.swift"]
         ),
     ]

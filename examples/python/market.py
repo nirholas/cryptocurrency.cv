@@ -8,356 +8,133 @@
 # Unauthorized copying, modification, or distribution is strictly prohibited.
 # For licensing inquiries: nirholas@users.noreply.github.com
 
-"""
-Market Data API Examples - Python
-Free Crypto News API - https://github.com/nirholas/cryptocurrency.cv
+"""Market data: prices, coins, candles and exchanges.
 
-Examples for all market data endpoints.
+Run: python market.py
 """
+
+import os
 
 import requests
-import json
-from typing import Optional, List
 
-BASE_URL = "https://cryptocurrency.cv"
-
-
-# =============================================================================
-# GET /api/market/coins - All Coins Data
-# =============================================================================
-
-def get_coins(limit: int = 100, page: int = 1, 
-              order: str = "market_cap_desc") -> dict:
-    """
-    Get list of all cryptocurrencies with market data.
-    
-    Args:
-        limit: Number of coins (max 250)
-        page: Page number
-        order: Sort order (market_cap_desc, volume_desc, etc.)
-    
-    Returns:
-        List of coins with market data
-    """
-    params = {"limit": limit, "page": page, "order": order}
-    response = requests.get(f"{BASE_URL}/api/market/coins", params=params)
-    return response.json()
+BASE_URL = os.environ.get("CRYPTO_NEWS_URL", "https://cryptocurrency.cv")
+# Optional. Raises the limits; sold at https://cryptocurrency.cv/keys
+API_KEY = os.environ.get("CRYPTO_NEWS_API_KEY")
 
 
-# =============================================================================
-# GET /api/market/ohlc/[coinId] - OHLC Data
-# =============================================================================
-
-def get_ohlc(coin_id: str, days: int = 30) -> dict:
-    """
-    Get OHLC (candlestick) data for a coin.
-    
-    Args:
-        coin_id: Coin ID (e.g., "bitcoin", "ethereum")
-        days: Number of days of data
-    
-    Returns:
-        OHLC data for charting
-    """
-    params = {"days": days}
-    response = requests.get(f"{BASE_URL}/api/market/ohlc/{coin_id}", params=params)
-    return response.json()
+def request(method, path, **values):
+    """Call the API. Returns parsed JSON, or text for feeds and files."""
+    values = {name: value for name, value in values.items() if value is not None}
+    kwargs = {"json": values} if method == "POST" else {
+        "params": {k: str(v).lower() if isinstance(v, bool) else v for k, v in values.items()}
+    }
+    headers = {"X-API-Key": API_KEY} if API_KEY else {}
+    response = requests.request(method, BASE_URL + path, headers=headers, timeout=60, **kwargs)
+    response.raise_for_status()
+    if "json" in response.headers.get("content-type", ""):
+        return response.json()
+    return response.text
 
 
-# =============================================================================
-# GET /api/market/history/[coinId] - Price History
-# =============================================================================
-
-def get_price_history(coin_id: str, days: int = 30) -> dict:
-    """
-    Get historical price data.
-    
-    Args:
-        coin_id: Coin ID
-        days: Number of days
-    
-    Returns:
-        Historical price data
-    """
-    params = {"days": days}
-    response = requests.get(f"{BASE_URL}/api/market/history/{coin_id}", params=params)
-    return response.json()
+def get_prices(coins):
+    """Prices by CoinGecko id, comma-separated. At most 3 coins without a key."""
+    return request("GET", "/api/prices", coins=coins)
 
 
-# =============================================================================
-# GET /api/market/exchanges - Exchange Data
-# =============================================================================
-
-def get_exchanges(limit: int = 100) -> dict:
-    """
-    Get list of cryptocurrency exchanges.
-    
-    Args:
-        limit: Number of exchanges
-    
-    Returns:
-        List of exchanges with volume data
-    """
-    response = requests.get(f"{BASE_URL}/api/market/exchanges", params={"limit": limit})
-    return response.json()
+def get_coins(limit=None, type_=None):
+    """Coins by market cap."""
+    return request("GET", "/api/market/coins", limit=limit, type=type_)
 
 
-def get_exchange(exchange_id: str) -> dict:
-    """
-    Get details for a specific exchange.
-    
-    Args:
-        exchange_id: Exchange ID (e.g., "binance", "coinbase")
-    
-    Returns:
-        Exchange details
-    """
-    response = requests.get(f"{BASE_URL}/api/market/exchanges/{exchange_id}")
-    return response.json()
+def get_ohlc(coin_id, days=None):
+    """Candles for a coin over 1 to 365 days."""
+    return request("GET", f"/api/market/ohlc/{coin_id}", days=days)
 
 
-# =============================================================================
-# GET /api/market/derivatives - Derivatives Data
-# =============================================================================
-
-def get_derivatives() -> dict:
-    """
-    Get derivatives market data (futures, perpetuals).
-    
-    Returns:
-        Derivatives market data
-    """
-    response = requests.get(f"{BASE_URL}/api/market/derivatives")
-    return response.json()
+def get_price_history(coin_id, days=None, interval=None):
+    """Price, market cap and volume series."""
+    return request("GET", f"/api/market/history/{coin_id}", days=days, interval=interval)
 
 
-# =============================================================================
-# GET /api/market/categories - Market Categories
-# =============================================================================
-
-def get_market_categories() -> dict:
-    """
-    Get market categories (DeFi, NFT, Layer 2, etc.)
-    
-    Returns:
-        Categories with market data
-    """
-    response = requests.get(f"{BASE_URL}/api/market/categories")
-    return response.json()
+def get_coin_snapshot(coin_id, date):
+    """A coin on a past date, given as DD-MM-YYYY."""
+    return request("GET", f"/api/market/snapshot/{coin_id}", date=date)
 
 
-def get_category(category_id: str) -> dict:
-    """
-    Get coins in a specific category.
-    
-    Args:
-        category_id: Category ID
-    
-    Returns:
-        Coins in the category
-    """
-    response = requests.get(f"{BASE_URL}/api/market/categories/{category_id}")
-    return response.json()
+def get_coin_tickers(coin_id, page=None):
+    """Exchange tickers for a coin."""
+    return request("GET", f"/api/market/tickers/{coin_id}", page=page)
 
 
-# =============================================================================
-# GET /api/market/search - Search Markets
-# =============================================================================
-
-def search_markets(query: str) -> dict:
-    """
-    Search for coins, exchanges, categories.
-    
-    Args:
-        query: Search query
-    
-    Returns:
-        Search results
-    """
-    response = requests.get(f"{BASE_URL}/api/market/search", params={"q": query})
-    return response.json()
+def get_social_stats(coin_id):
+    """Followers, subscribers and developer activity of a coin."""
+    return request("GET", f"/api/market/social/{coin_id}")
 
 
-# =============================================================================
-# GET /api/market/defi - DeFi Market Data
-# =============================================================================
-
-def get_defi_market() -> dict:
-    """
-    Get DeFi-specific market data.
-    
-    Returns:
-        DeFi market overview
-    """
-    response = requests.get(f"{BASE_URL}/api/market/defi")
-    return response.json()
+def compare_coins(ids):
+    """Coins side by side. ids is comma-separated."""
+    return request("GET", "/api/market/compare", ids=ids)
 
 
-# =============================================================================
-# GET /api/market/compare - Compare Coins
-# =============================================================================
-
-def compare_coins(coins: List[str]) -> dict:
-    """
-    Compare multiple coins.
-    
-    Args:
-        coins: List of coin IDs to compare
-    
-    Returns:
-        Comparison data
-    """
-    params = {"coins": ",".join(coins)}
-    response = requests.get(f"{BASE_URL}/api/market/compare", params=params)
-    return response.json()
+def search_coins(q):
+    """Coin ids for a name or ticker."""
+    return request("GET", "/api/market/search", q=q)
 
 
-# =============================================================================
-# GET /api/market/snapshot/[coinId] - Coin Snapshot
-# =============================================================================
-
-def get_coin_snapshot(coin_id: str) -> dict:
-    """
-    Get detailed snapshot of a coin.
-    
-    Args:
-        coin_id: Coin ID
-    
-    Returns:
-        Detailed coin data
-    """
-    response = requests.get(f"{BASE_URL}/api/market/snapshot/{coin_id}")
-    return response.json()
+def get_gainers(timeframe=None, limit=None):
+    """Best performers over 1h, 24h or 7d."""
+    return request("GET", "/api/market/gainers", timeframe=timeframe, limit=limit)
 
 
-# =============================================================================
-# GET /api/market/tickers/[coinId] - Coin Tickers
-# =============================================================================
-
-def get_coin_tickers(coin_id: str) -> dict:
-    """
-    Get exchange tickers for a coin.
-    
-    Args:
-        coin_id: Coin ID
-    
-    Returns:
-        Ticker data from all exchanges
-    """
-    response = requests.get(f"{BASE_URL}/api/market/tickers/{coin_id}")
-    return response.json()
+def get_losers(timeframe=None, limit=None):
+    """Worst performers over 1h, 24h or 7d."""
+    return request("GET", "/api/market/losers", timeframe=timeframe, limit=limit)
 
 
-# =============================================================================
-# GET /api/market/social/[coinId] - Social Stats
-# =============================================================================
-
-def get_social_stats(coin_id: str) -> dict:
-    """
-    Get social media stats for a coin.
-    
-    Args:
-        coin_id: Coin ID
-    
-    Returns:
-        Social media metrics
-    """
-    response = requests.get(f"{BASE_URL}/api/market/social/{coin_id}")
-    return response.json()
+def get_dominance():
+    """Share of total market cap per coin."""
+    return request("GET", "/api/market/dominance")
 
 
-# =============================================================================
-# GET /api/market/orderbook - Order Book
-# =============================================================================
-
-def get_orderbook(symbol: str = "BTCUSDT", exchange: str = "binance") -> dict:
-    """
-    Get order book data.
-    
-    Args:
-        symbol: Trading pair
-        exchange: Exchange name
-    
-    Returns:
-        Order book with bids and asks
-    """
-    params = {"symbol": symbol, "exchange": exchange}
-    response = requests.get(f"{BASE_URL}/api/market/orderbook", params=params)
-    return response.json()
+def get_categories():
+    """Coin categories."""
+    return request("GET", "/api/market/categories")
 
 
-# =============================================================================
-# GET /api/fear-greed - Fear & Greed Index
-# =============================================================================
-
-def get_fear_greed() -> dict:
-    """
-    Get the Crypto Fear & Greed Index.
-    
-    Returns:
-        Current fear/greed value and history
-    """
-    response = requests.get(f"{BASE_URL}/api/fear-greed")
-    return response.json()
+def get_category_coins(id, page=None, per_page=None):
+    """Coins in one category."""
+    return request("GET", f"/api/market/categories/{id}", page=page, per_page=per_page)
 
 
-# =============================================================================
-# COMPLETE EXAMPLES
-# =============================================================================
+def get_exchanges(page=None, per_page=None):
+    """Exchanges by volume and trust score."""
+    return request("GET", "/api/market/exchanges", page=page, per_page=per_page)
+
+
+def get_exchange(id):
+    """One exchange."""
+    return request("GET", f"/api/market/exchanges/{id}")
+
+
+def get_global():
+    """Total market cap, volume and dominance."""
+    return request("GET", "/api/global")
+
+
+def get_fear_greed(days=None):
+    """Fear and Greed Index with history."""
+    return request("GET", "/api/fear-greed", days=days)
+
+
+def main():
+    for coin, p in get_prices("bitcoin,ethereum").items():
+        print(f"{coin}: ${p['usd']} ({p['usd_24h_change']:.2f}% in 24h)")
+
+    current = get_fear_greed(days=7)["current"]
+    print(f"Fear and Greed: {current['value']} ({current['valueClassification']})")
+
+    print("Last candle:", get_ohlc("bitcoin", days=7)[-1])
+
 
 if __name__ == "__main__":
-    print("\n" + "="*60)
-    print("FREE CRYPTO NEWS API - MARKET DATA EXAMPLES")
-    print("="*60)
-    
-    # 1. Top Coins
-    print("\n💰 1. Top 10 Coins by Market Cap")
-    coins = get_coins(limit=10)
-    for coin in coins[:10] if isinstance(coins, list) else coins.get("coins", [])[:10]:
-        if isinstance(coin, dict):
-            name = coin.get("name", "Unknown")
-            price = coin.get("current_price", coin.get("price", "N/A"))
-            print(f"   {name}: ${price}")
-    
-    # 2. OHLC Data
-    print("\n📊 2. Bitcoin OHLC (7 days)")
-    ohlc = get_ohlc("bitcoin", days=7)
-    print(f"   Data points: {len(ohlc) if isinstance(ohlc, list) else 'See response'}")
-    
-    # 3. Exchanges
-    print("\n🏦 3. Top Exchanges")
-    exchanges = get_exchanges(limit=5)
-    for ex in exchanges[:5] if isinstance(exchanges, list) else exchanges.get("exchanges", [])[:5]:
-        if isinstance(ex, dict):
-            print(f"   {ex.get('name', 'Unknown')}: Vol ${ex.get('trade_volume_24h_btc', 'N/A')}")
-    
-    # 4. Fear & Greed
-    print("\n😱 4. Fear & Greed Index")
-    fg = get_fear_greed()
-    if isinstance(fg, dict):
-        print(f"   Value: {fg.get('value', fg)}")
-        print(f"   Classification: {fg.get('classification', 'N/A')}")
-    
-    # 5. Compare Coins
-    print("\n⚖️ 5. Compare BTC vs ETH vs SOL")
-    comparison = compare_coins(["bitcoin", "ethereum", "solana"])
-    print(f"   Comparison: {json.dumps(comparison, indent=2)[:200]}...")
-    
-    # 6. DeFi Market
-    print("\n🔗 6. DeFi Market Data")
-    defi = get_defi_market()
-    print(f"   DeFi TVL: {defi}")
-    
-    # 7. Derivatives
-    print("\n📈 7. Derivatives Markets")
-    derivs = get_derivatives()
-    print(f"   Open Interest: {derivs}")
-    
-    # 8. Search
-    print("\n🔍 8. Search for 'Layer 2'")
-    results = search_markets("layer 2")
-    print(f"   Results: {results}")
-    
-    print("\n" + "="*60)
-    print("All market data examples completed!")
-    print("="*60)
+    main()

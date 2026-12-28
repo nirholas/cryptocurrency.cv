@@ -1,86 +1,52 @@
-# 📚 API Examples & Tutorials
+# API examples
 
-> Complete examples for the Free Crypto News API in Python, JavaScript, Go, and cURL.
-> All endpoints are **100% free** — no API keys required.
+One short sample for each main route of the Free Crypto News API. The [tutorials](./tutorials/index.md) explain each topic in more detail, and the [API reference](./API.md) lists every route.
 
-**Looking for something specific?**
+**Base URL:** `https://cryptocurrency.cv`. No key is needed to start.
 
 | I want to... | Jump to |
-|--------------|--------|
-| Make my first API call | [Quick Start](#-quick-start) |
-| Fetch & filter news | [News Endpoints](#-news-endpoints) |
-| Use AI features | [AI Endpoints](#-ai-endpoints) |
-| Get market/trading data | [Market Data](#-market-data) |
-| Stream real-time updates | [Real-time Streaming](#-real-time-streaming) |
-| See platform-specific examples | [Platform Examples](#platform-examples) |
-| Use an SDK instead | [SDKs](#-sdks) |
+|--------------|---------|
+| Make my first call | [Quick start](#quick-start) |
+| Read and search news | [News](#news) |
+| Use AI features | [AI](#ai) |
+| Get prices and trading data | [Market data](#market-data), [Trading data](#trading-data) |
+| Follow DeFi, NFT and token events | [DeFi, NFT and events](#defi-nft-and-events) |
+| Stream updates | [Real-time streams](#real-time-streams) |
+| Use an SDK | [SDKs](#sdks) |
+| Build a bot or an app | [Platform examples](#platform-examples) |
+
+**Limits without a key:** 120 requests an hour per IP on news, prices, market and archive routes, and 20 on the others (10 from a browser). `/api/news` then returns at most 3 articles and `/api/prices` at most 3 coins. Keys are sold at [cryptocurrency.cv/keys](https://cryptocurrency.cv/keys) and sent as `X-API-Key`. See [Limits and keys](./tutorials/index.md#limits-and-keys).
 
 ---
 
-## 🚀 Quick Start
+## Quick start
 
-### Installation
-
-```bash
-# Python — just use the built-in requests library
-pip install requests
-
-# JavaScript/Node.js — fetch is built-in since Node 18+
-# No installation needed!
-
-# Go — standard library is enough
-# Or use the SDK: go get github.com/nirholas/cryptocurrency.cv/sdk/go
-```
-
-### Your First API Call
-
-<details open>
-<summary><b>Python</b></summary>
+### Python
 
 ```python
 import requests
 
-response = requests.get("https://cryptocurrency.cv/api/news?limit=5")
-response.raise_for_status()  # Raise an error for bad status codes
-news = response.json()
+response = requests.get("https://cryptocurrency.cv/api/news", params={"limit": 3}, timeout=30)
+response.raise_for_status()
 
-for article in news.get("articles", [])[:5]:
-    print(f"📰 {article['title']}")
-    print(f"   Source: {article['source']} | Sentiment: {article.get('sentiment', 'N/A')}")
-    print()
+for article in response.json()["articles"]:
+    print(f"{article['title']} ({article['source']})")
+    print(f"  {article['link']}")
 ```
 
-**Expected output:**
-```
-📰 Bitcoin Surges Past $95K as Institutional Demand Grows
-   Source: CoinDesk | Sentiment: positive
+### JavaScript
 
-📰 Ethereum Layer 2 TVL Hits New Record
-   Source: The Block | Sentiment: positive
-...
-```
-</details>
-
-<details>
-<summary><b>JavaScript</b></summary>
+Node.js 18 or later, saved as an `.mjs` file:
 
 ```javascript
-try {
-  const response = await fetch("https://cryptocurrency.cv/api/news?limit=5");
-  if (!response.ok) throw new Error(`HTTP ${response.status}`);
-  const news = await response.json();
+const response = await fetch("https://cryptocurrency.cv/api/news?limit=3");
+if (!response.ok) throw new Error(`HTTP ${response.status}`);
 
-  news.articles.forEach(article => {
-    console.log(`📰 ${article.title} (${article.source})`);
-  });
-} catch (error) {
-  console.error('Failed to fetch news:', error.message);
-}
+const { articles } = await response.json();
+for (const { title, source } of articles) console.log(`${title} (${source})`);
 ```
-</details>
 
-<details>
-<summary><b>Go</b></summary>
+### Go
 
 ```go
 package main
@@ -88,928 +54,335 @@ package main
 import (
 	"encoding/json"
 	"fmt"
-	"io"
 	"log"
 	"net/http"
 )
 
-type NewsResponse struct {
-	Articles []struct {
-		Title  string `json:"title"`
-		Source string `json:"source"`
-	} `json:"articles"`
-}
-
 func main() {
-	resp, err := http.Get("https://cryptocurrency.cv/api/news?limit=5")
+	resp, err := http.Get("https://cryptocurrency.cv/api/news?limit=3")
 	if err != nil {
 		log.Fatal(err)
 	}
 	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		log.Fatal(resp.Status)
+	}
 
-	body, _ := io.ReadAll(resp.Body)
-	var news NewsResponse
-	json.Unmarshal(body, &news)
-
-	for _, a := range news.Articles {
-		fmt.Printf("📰 %s (%s)\n", a.Title, a.Source)
+	var news struct {
+		Articles []struct {
+			Title  string `json:"title"`
+			Source string `json:"source"`
+		} `json:"articles"`
+	}
+	if err := json.NewDecoder(resp.Body).Decode(&news); err != nil {
+		log.Fatal(err)
+	}
+	for _, article := range news.Articles {
+		fmt.Printf("%s (%s)\n", article.Title, article.Source)
 	}
 }
 ```
-</details>
 
-<details>
-<summary><b>cURL</b></summary>
+### cURL
 
 ```bash
-# Pretty-printed output
-curl -s "https://cryptocurrency.cv/api/news?limit=5" | python3 -m json.tool
-
-# Or with jq
-curl -s "https://cryptocurrency.cv/api/news?limit=5" | jq '.articles[] | .title'
+curl -s "https://cryptocurrency.cv/api/news?limit=3" | jq -r '.articles[].title'
 ```
-</details>
 
----
-
-## 📰 News Endpoints
-
-### GET /api/news - Main News Feed
-
-<details>
-<summary><b>Python Example</b></summary>
+The Python samples below use this helper:
 
 ```python
 import requests
 
-# Basic fetch
-response = requests.get("https://cryptocurrency.cv/api/news", params={
-    "limit": 20
-})
-news = response.json()
 
-# With filters
-response = requests.get("https://cryptocurrency.cv/api/news", params={
-    "limit": 50,
-    "category": "bitcoin",
-    "source": "coindesk"
-})
-filtered_news = response.json()
+def get(path, **params):
+    response = requests.get(f"https://cryptocurrency.cv{path}", params=params, timeout=90)
+    response.raise_for_status()
+    return response.json()
 ```
-</details>
 
-<details>
-<summary><b>JavaScript Example</b></summary>
+---
 
-```javascript
-// Basic fetch
-const response = await fetch("https://cryptocurrency.cv/api/news?limit=20");
-const news = await response.json();
+## News
 
-// With filters
-const filtered = await fetch(
-  "https://cryptocurrency.cv/api/news?limit=50&category=bitcoin&source=coindesk"
-);
-const filteredNews = await filtered.json();
+```python
+# Latest news, by category or by source
+bitcoin = get("/api/news", category="bitcoin", limit=3)["articles"]
+coindesk = get("/api/news", source="coindesk", limit=3)["articles"]
+
+# Topic feeds
+btc_news = get("/api/bitcoin", limit=10)["articles"]
+defi_news = get("/api/defi", limit=10)["articles"]
+breaking = get("/api/breaking", limit=5)["articles"]
+
+# Search, and the topics in the headlines
+results = get("/api/search", q="ethereum etf", limit=10)["articles"]
+for topic in get("/api/trending", limit=10)["trending"]:
+    print(topic["topic"], topic["count"], topic["sentiment"])
+
+# News from other languages, with English translations
+for article in get("/api/news/international", language="ko", translate="true", limit=5)["articles"]:
+    print(article.get("titleEnglish") or article["title"])
+
+# The archive: September 2017 to December 2025
+archive = get("/api/archive", q="etf", start_date="2024-01-01", end_date="2024-01-31", limit=10)
+for article in archive["articles"]:
+    print(article["title"])
 ```
-</details>
 
-<details>
-<summary><b>cURL Example</b></summary>
+Tutorials: [News basics](./tutorials/news-basics.md), [Search](./tutorials/search-filtering.md), [Archive](./tutorials/archive-export.md), [International](./tutorials/international-news.md), [Article text](./tutorials/article-extraction.md).
+
+### RSS and Atom
 
 ```bash
-# Basic fetch
-curl "https://cryptocurrency.cv/api/news?limit=20"
-
-# With filters
-curl "https://cryptocurrency.cv/api/news?limit=50&category=bitcoin&source=coindesk"
-```
-</details>
-
-### GET /api/news/international - International News (18 Languages)
-
-<details>
-<summary><b>Python Example</b></summary>
-
-```python
-import requests
-
-# Korean news, translated
-response = requests.get("https://cryptocurrency.cv/api/news/international", params={
-    "lang": "ko",
-    "translate": "true"
-})
-korean_news = response.json()
-
-# Japanese news, original
-response = requests.get("https://cryptocurrency.cv/api/news/international", params={
-    "lang": "ja",
-    "translate": "false"
-})
-japanese_news = response.json()
-```
-</details>
-
-### POST /api/news/extract - Extract Article Content
-
-<details>
-<summary><b>Python Example</b></summary>
-
-```python
-import requests
-
-response = requests.post(
-    "https://cryptocurrency.cv/api/news/extract",
-    json={"url": "https://example.com/article"},
-    headers={"Content-Type": "application/json"}
-)
-article = response.json()
-print(f"Title: {article['title']}")
-print(f"Content: {article['content'][:500]}...")
-```
-</details>
-
-### GET /api/bitcoin - Bitcoin News
-
-```python
-response = requests.get("https://cryptocurrency.cv/api/bitcoin?limit=20")
-btc_news = response.json()
-```
-
-### GET /api/defi - DeFi News
-
-```python
-response = requests.get("https://cryptocurrency.cv/api/defi?limit=20")
-defi_news = response.json()
-```
-
-### GET /api/breaking - Breaking News
-
-```python
-response = requests.get("https://cryptocurrency.cv/api/breaking")
-breaking = response.json()
-```
-
-### GET /api/search - Search News
-
-```python
-response = requests.get("https://cryptocurrency.cv/api/search", params={
-    "q": "Ethereum ETF",
-    "limit": 50,
-    "from": "2024-01-01",
-    "to": "2024-06-30"
-})
-results = response.json()
-```
-
-### GET /api/trending - Trending Topics
-
-```python
-response = requests.get("https://cryptocurrency.cv/api/trending?limit=10")
-trending = response.json()
-```
-
-### GET /api/digest - AI Daily Digest
-
-```python
-response = requests.get("https://cryptocurrency.cv/api/digest")
-digest = response.json()
+curl -s "https://cryptocurrency.cv/api/rss?feed=bitcoin&limit=20"
+curl -s "https://cryptocurrency.cv/api/atom?feed=defi&limit=20"
+curl -s "https://cryptocurrency.cv/api/feeds" | jq -r '.feeds[].rss'
 ```
 
 ---
 
-## 🤖 AI Endpoints
-
-### GET /api/sentiment - Sentiment Analysis
-
-<details>
-<summary><b>Python Example</b></summary>
+## AI
 
 ```python
-import requests
+# Market sentiment, or that of one coin
+sentiment = get("/api/sentiment", asset="BTC")
 
-# Get BTC sentiment
-response = requests.get("https://cryptocurrency.cv/api/sentiment", params={
-    "asset": "BTC",
-    "limit": 50
-})
-sentiment = response.json()
+# Daily digest
+digest = get("/api/digest", period="24h")["digest"]
+print(digest["headline"], digest["tldr"], sep="\n")
 
-print(f"Score: {sentiment['score']}")
-print(f"Label: {sentiment['label']}")  # bullish, bearish, neutral
-print(f"Positive: {sentiment['positive']}")
-print(f"Negative: {sentiment['negative']}")
+# Summaries of the latest articles
+for item in get("/api/summarize", limit=3, style="brief")["summaries"]:
+    print(item["title"], "-", item["summary"])
+
+# A question, answered from recent news
+answer = get("/api/ask", q="What is moving Bitcoin today?")
+print(answer["answer"])
+for source in answer["citations"]:
+    print(" ", source["title"], source["link"])
+
+# Market brief
+print(get("/api/ai/brief", format="summary")["brief"]["executiveSummary"])
 ```
-</details>
-
-### GET /api/summarize - Article Summarization
-
-```python
-response = requests.get("https://cryptocurrency.cv/api/summarize", params={
-    "url": "https://example.com/long-article"
-})
-summary = response.json()
-print(summary['summary'])
-```
-
-### GET /api/ask - Ask AI Questions
-
-```python
-response = requests.get("https://cryptocurrency.cv/api/ask", params={
-    "q": "What is the current Bitcoin market sentiment?",
-    "context": "Include recent news analysis"
-})
-answer = response.json()
-print(answer['response'])
-```
-
-### GET /api/ai/brief - Market Brief
-
-```python
-response = requests.get("https://cryptocurrency.cv/api/ai/brief")
-brief = response.json()
-print(brief['summary'])
-```
-
-### POST /api/ai/debate - AI Debate (Bull vs Bear)
-
-```python
-response = requests.post(
-    "https://cryptocurrency.cv/api/ai/debate",
-    json={"topic": "Bitcoin will reach $100k by end of year"},
-    headers={"Content-Type": "application/json"}
-)
-debate = response.json()
-print(f"Bull Case: {debate['bull']}")
-print(f"Bear Case: {debate['bear']}")
-```
-
-### GET /api/ai/oracle - Price Predictions
-
-```python
-response = requests.get("https://cryptocurrency.cv/api/ai/oracle", params={
-    "asset": "BTC"
-})
-prediction = response.json()
-```
-
-### GET /api/entities - Entity Extraction
-
-```python
-response = requests.get("https://cryptocurrency.cv/api/entities", params={
-    "text": "Vitalik Buterin announced Ethereum's next upgrade at ETHDenver"
-})
-entities = response.json()
-# Returns: {people: ["Vitalik Buterin"], organizations: ["Ethereum"], events: ["ETHDenver"]}
-```
-
-### GET /api/narratives - Narrative Detection
-
-```python
-response = requests.get("https://cryptocurrency.cv/api/narratives?limit=10")
-narratives = response.json()
-```
-
-### GET /api/clickbait - Clickbait Detection
-
-```python
-response = requests.get("https://cryptocurrency.cv/api/clickbait", params={
-    "title": "You WON'T BELIEVE what Bitcoin just did!!!"
-})
-result = response.json()
-print(f"Clickbait Score: {result['score']}")  # 0-1
-```
-
-### GET /api/factcheck - Fact Checking
-
-```python
-response = requests.get("https://cryptocurrency.cv/api/factcheck", params={
-    "claim": "Bitcoin uses more energy than Argentina"
-})
-check = response.json()
-```
-
-### POST /api/detect/ai-content - AI Content Detection
-
-```python
-response = requests.post(
-    "https://cryptocurrency.cv/api/detect/ai-content",
-    json={"text": "Your text to analyze..."},
-    headers={"Content-Type": "application/json"}
-)
-result = response.json()
-print(f"AI Probability: {result['probability']}")
-```
-
----
-
-## 📈 Market Data Endpoints
-
-### GET /api/market/coins - All Coins
-
-```python
-response = requests.get("https://cryptocurrency.cv/api/market/coins", params={
-    "limit": 100,
-    "page": 1,
-    "order": "market_cap_desc"
-})
-coins = response.json()
-```
-
-### GET /api/market/ohlc/{coinId} - OHLC Candlestick Data
-
-```python
-response = requests.get("https://cryptocurrency.cv/api/market/ohlc/bitcoin", params={
-    "days": 30
-})
-ohlc = response.json()
-# Returns: [[timestamp, open, high, low, close], ...]
-```
-
-### GET /api/market/history/{coinId} - Price History
-
-```python
-response = requests.get("https://cryptocurrency.cv/api/market/history/ethereum", params={
-    "days": 90
-})
-history = response.json()
-```
-
-### GET /api/market/exchanges - Exchange Data
-
-```python
-response = requests.get("https://cryptocurrency.cv/api/market/exchanges?limit=50")
-exchanges = response.json()
-```
-
-### GET /api/market/compare - Compare Coins
-
-```python
-response = requests.get("https://cryptocurrency.cv/api/market/compare", params={
-    "coins": "bitcoin,ethereum,solana"
-})
-comparison = response.json()
-```
-
-### GET /api/fear-greed - Fear & Greed Index
-
-```python
-response = requests.get("https://cryptocurrency.cv/api/fear-greed")
-fg = response.json()
-print(f"Value: {fg['value']} ({fg['classification']})")
-```
-
----
-
-## 💹 Trading Endpoints
-
-### GET /api/arbitrage - Arbitrage Opportunities
-
-```python
-response = requests.get("https://cryptocurrency.cv/api/arbitrage", params={
-    "min_spread": 0.5,
-    "limit": 20
-})
-opportunities = response.json()
-for opp in opportunities:
-    print(f"{opp['symbol']}: Buy on {opp['buy_exchange']} at {opp['buy_price']}")
-    print(f"           Sell on {opp['sell_exchange']} at {opp['sell_price']}")
-    print(f"           Spread: {opp['spread']}%")
-```
-
-### GET /api/signals - Trading Signals
-
-```python
-response = requests.get("https://cryptocurrency.cv/api/signals", params={
-    "asset": "BTC",
-    "timeframe": "4h"
-})
-signals = response.json()
-```
-
-### GET /api/funding - Funding Rates
-
-```python
-response = requests.get("https://cryptocurrency.cv/api/funding")
-funding = response.json()
-```
-
-### GET /api/options - Options Data
-
-```python
-response = requests.get("https://cryptocurrency.cv/api/options?asset=BTC")
-options = response.json()
-```
-
-### GET /api/liquidations - Liquidation Data
-
-```python
-response = requests.get("https://cryptocurrency.cv/api/liquidations", params={
-    "timeframe": "24h",
-    "min_value": 500000
-})
-liquidations = response.json()
-```
-
-### GET /api/whale-alerts - Whale Transactions
-
-```python
-response = requests.get("https://cryptocurrency.cv/api/whale-alerts", params={
-    "min_value": 5000000,
-    "limit": 20
-})
-whales = response.json()
-```
-
-### GET /api/orderbook - Order Book
-
-```python
-response = requests.get("https://cryptocurrency.cv/api/orderbook", params={
-    "symbol": "BTCUSDT",
-    "exchange": "binance",
-    "depth": 20
-})
-orderbook = response.json()
-```
-
----
-
-## 👥 Social & Community Endpoints
-
-### GET /api/social/x - Twitter/X Feed
-
-```python
-response = requests.get("https://cryptocurrency.cv/api/social/x", params={
-    "asset": "BTC",
-    "limit": 20
-})
-tweets = response.json()
-```
-
-### GET /api/social/reddit - Reddit Feed
-
-```python
-response = requests.get("https://cryptocurrency.cv/api/social/reddit", params={
-    "subreddit": "cryptocurrency",
-    "limit": 20
-})
-posts = response.json()
-```
-
-### GET /api/social/youtube - YouTube Videos
-
-```python
-response = requests.get("https://cryptocurrency.cv/api/social/youtube?limit=20")
-videos = response.json()
-```
-
-### GET /api/social/influencers - Crypto Influencers
-
-```python
-response = requests.get("https://cryptocurrency.cv/api/social/influencers?limit=50")
-influencers = response.json()
-```
-
-### GET /api/governance - DAO Governance
-
-```python
-response = requests.get("https://cryptocurrency.cv/api/governance", params={
-    "protocol": "aave",
-    "limit": 20
-})
-proposals = response.json()
-```
-
-### GET /api/events - Crypto Events
-
-```python
-response = requests.get("https://cryptocurrency.cv/api/events", params={
-    "type": "conference",
-    "limit": 20
-})
-events = response.json()
-```
-
----
-
-## ⛓️ Blockchain & On-Chain Endpoints
-
-### GET /api/nft - NFT News
-
-```python
-response = requests.get("https://cryptocurrency.cv/api/nft?limit=20")
-nft_news = response.json()
-```
-
-### GET /api/onchain - On-Chain Data
-
-```python
-response = requests.get("https://cryptocurrency.cv/api/onchain", params={
-    "chain": "ethereum",
-    "metric": "transactions"
-})
-onchain = response.json()
-```
-
-### GET /api/onchain/gas - Gas Prices
-
-```python
-response = requests.get("https://cryptocurrency.cv/api/onchain/gas?chain=ethereum")
-gas = response.json()
-print(f"Fast: {gas['fast']} gwei")
-print(f"Standard: {gas['standard']} gwei")
-print(f"Slow: {gas['slow']} gwei")
-```
-
-### GET /api/onchain/defi - DeFi TVL
-
-```python
-response = requests.get("https://cryptocurrency.cv/api/onchain/defi")
-tvl = response.json()
-```
-
-### GET /api/staking - Staking Opportunities
-
-```python
-response = requests.get("https://cryptocurrency.cv/api/staking?asset=ETH")
-staking = response.json()
-```
-
-### GET /api/layer2 - Layer 2 Data
-
-```python
-response = requests.get("https://cryptocurrency.cv/api/layer2")
-l2 = response.json()
-```
-
-### GET /api/yields - DeFi Yields
-
-```python
-response = requests.get("https://cryptocurrency.cv/api/yields", params={
-    "chain": "ethereum",
-    "min_apy": 10
-})
-yields = response.json()
-```
-
-### GET /api/airdrops - Airdrop Opportunities
-
-```python
-response = requests.get("https://cryptocurrency.cv/api/airdrops?status=active")
-airdrops = response.json()
-```
-
-### GET /api/security - Security Alerts
-
-```python
-response = requests.get("https://cryptocurrency.cv/api/security", params={
-    "severity": "high",
-    "limit": 20
-})
-alerts = response.json()
-```
-
-### GET /api/hacks - Hack Reports
-
-```python
-response = requests.get("https://cryptocurrency.cv/api/hacks?limit=20")
-hacks = response.json()
-```
-
----
-
-## ⚖️ Regulatory Endpoints
-
-### GET /api/regulatory - Regulatory News
-
-```python
-response = requests.get("https://cryptocurrency.cv/api/regulatory", params={
-    "region": "us",
-    "limit": 20
-})
-regulatory = response.json()
-```
-
-### GET /api/regulatory/etf - ETF News
-
-```python
-response = requests.get("https://cryptocurrency.cv/api/regulatory/etf?type=bitcoin")
-etf = response.json()
-```
-
-### GET /api/regulatory/sec - SEC News
-
-```python
-response = requests.get("https://cryptocurrency.cv/api/regulatory/sec?limit=20")
-sec = response.json()
-```
-
-### GET /api/regulatory/enforcement - Enforcement Actions
-
-```python
-response = requests.get("https://cryptocurrency.cv/api/regulatory/enforcement?limit=20")
-enforcement = response.json()
-```
-
-### GET /api/regulatory/cbdc - CBDC Developments
-
-```python
-response = requests.get("https://cryptocurrency.cv/api/regulatory/cbdc")
-cbdc = response.json()
-```
-
----
-
-## 📡 Feeds & Export Endpoints
-
-### GET /api/rss - RSS Feed (XML)
 
 ```bash
-curl "https://cryptocurrency.cv/api/rss?category=bitcoin&limit=50"
-```
-
-### GET /api/rss.json - RSS Feed (JSON)
-
-```python
-response = requests.get("https://cryptocurrency.cv/api/rss.json?limit=50")
-feed = response.json()
-```
-
-### GET /api/export/csv - CSV Export
-
-```python
-response = requests.get("https://cryptocurrency.cv/api/export/csv?limit=100")
-csv_data = response.text
-
-# Save to file
-with open("crypto_news.csv", "w") as f:
-    f.write(csv_data)
-```
-
-### GET /api/export/json - JSON Export
-
-```python
-response = requests.get("https://cryptocurrency.cv/api/export/json", params={
-    "limit": 100,
-    "pretty": "true"
-})
-json_data = response.json()
-```
-
-### GET /api/llms.txt - LLM-Friendly Format
-
-```bash
-curl "https://cryptocurrency.cv/api/llms.txt"
-```
-
-### GET /api/archive - News Archive
-
-```python
-response = requests.get("https://cryptocurrency.cv/api/archive", params={
-    "year": 2024,
-    "month": 6
-})
-archive = response.json()
-```
-
----
-
-## 📊 Analytics Endpoints
-
-### GET /api/analytics/overview - Analytics Dashboard
-
-```python
-response = requests.get("https://cryptocurrency.cv/api/analytics/overview")
-overview = response.json()
-```
-
-### GET /api/analytics/trends - Trend Analysis
-
-```python
-response = requests.get("https://cryptocurrency.cv/api/analytics/trends", params={
-    "period": "7d",
-    "category": "bitcoin"
-})
-trends = response.json()
-```
-
-### GET /api/credibility - Source Credibility
-
-```python
-response = requests.get("https://cryptocurrency.cv/api/credibility")
-credibility = response.json()
-```
-
-### GET /api/impact - News Impact
-
-```python
-response = requests.get("https://cryptocurrency.cv/api/impact?period=24h")
-impact = response.json()
-```
-
-### GET /api/correlations - News-Price Correlations
-
-```python
-response = requests.get("https://cryptocurrency.cv/api/correlations", params={
-    "asset": "BTC",
-    "period": "30d"
-})
-correlations = response.json()
-```
-
----
-
-## 🔐 Authenticated Endpoints
-
-These endpoints require an API key:
-
-```python
-headers = {"X-API-Key": "your-api-key"}
-```
-
-### Portfolio Management
-
-```python
-# Get portfolio
-response = requests.get(
-    "https://cryptocurrency.cv/api/portfolio",
-    headers=headers
-)
-
-# Add holding
-response = requests.post(
-    "https://cryptocurrency.cv/api/portfolio/add",
-    headers={**headers, "Content-Type": "application/json"},
-    json={"symbol": "BTC", "amount": 0.5, "price": 45000}
-)
-```
-
-### Alerts
-
-```python
-# Create price alert
-response = requests.post(
-    "https://cryptocurrency.cv/api/alerts",
-    headers={**headers, "Content-Type": "application/json"},
-    json={
-        "type": "price",
-        "asset": "BTC",
-        "condition": "above",
-        "value": 100000,
-        "notification": "email"
-    }
-)
-
-# Get alerts
-response = requests.get(
-    "https://cryptocurrency.cv/api/alerts",
-    headers=headers
-)
-```
-
-### Watchlist
-
-```python
-# Add to watchlist
-response = requests.post(
-    "https://cryptocurrency.cv/api/watchlist",
-    headers={**headers, "Content-Type": "application/json"},
-    json={"symbol": "SOL"}
-)
-
-# Get watchlist
-response = requests.get(
-    "https://cryptocurrency.cv/api/watchlist",
-    headers=headers
-)
-```
-
----
-
-## ⚡ Real-time Streaming
-
-### WebSocket - News Stream
-
-```javascript
-const ws = new WebSocket('wss://cryptocurrency.cv/api/stream/news');
-
-ws.onmessage = (event) => {
-  const article = JSON.parse(event.data);
-  console.log(`📰 ${article.title}`);
-};
-
-// Subscribe to categories
-ws.send(JSON.stringify({
-  type: 'subscribe',
-  categories: ['bitcoin', 'ethereum']
-}));
-```
-
-### SSE - Server-Sent Events
-
-```javascript
-const es = new EventSource('https://cryptocurrency.cv/api/sse/news?category=bitcoin');
-
-es.onmessage = (event) => {
-  const article = JSON.parse(event.data);
-  console.log(`📰 ${article.title}`);
-};
-```
-
-### WebSocket - Market Data
-
-```javascript
-const ws = new WebSocket('wss://cryptocurrency.cv/api/stream/market');
-
-ws.send(JSON.stringify({
-  type: 'subscribe',
-  symbols: ['BTC', 'ETH', 'SOL']
-}));
-
-ws.onmessage = (event) => {
-  const tick = JSON.parse(event.data);
-  console.log(`${tick.symbol}: $${tick.price}`);
-};
-```
-
----
-
-## 🧾 Quick cURL Recipes
-
-Copy-paste requests that need no key. Every one of them works against the hosted API.
-
-```bash
-# Latest news, Bitcoin sentiment, search, translated international news
-curl "https://cryptocurrency.cv/api/news?limit=10"
-curl "https://cryptocurrency.cv/api/sentiment?asset=BTC"
-curl "https://cryptocurrency.cv/api/search?q=ethereum%20upgrade"
-curl "https://cryptocurrency.cv/api/news/international?language=ko&translate=true"
-
-# Historical archive: by month, by ticker, full-text
-curl "https://cryptocurrency.cv/api/archive?date=2024-01"
-curl "https://cryptocurrency.cv/api/archive?ticker=BTC&limit=100"
-curl "https://cryptocurrency.cv/api/archive?q=bitcoin%20etf"
-
-# Research categories (institutional, on-chain, ETF, macro, quant) and the category list
-curl "https://cryptocurrency.cv/api/news?category=institutional"
-curl "https://cryptocurrency.cv/api/news?category=onchain"
-curl "https://cryptocurrency.cv/api/news?category=etf"
-curl "https://cryptocurrency.cv/api/news?category=macro"
-curl "https://cryptocurrency.cv/api/news?category=quant"
-curl "https://cryptocurrency.cv/api/news/categories"
-
-# Localized feeds via the lang parameter
-curl "https://cryptocurrency.cv/api/news?lang=es"
-curl "https://cryptocurrency.cv/api/breaking?lang=ja"
-curl "https://cryptocurrency.cv/api/defi?lang=ar"
-curl "https://cryptocurrency.cv/api/bitcoin?lang=zh-CN"
-
-# Backtest a sentiment-based strategy
-curl -X POST "https://cryptocurrency.cv/api/research/backtest" \
+# Bull and bear case for a claim
+curl -s -X POST "https://cryptocurrency.cv/api/ai/debate" \
   -H "Content-Type: application/json" \
-  -d '{"strategy": "sentiment_momentum", "asset": "BTC", "period": "1y"}'
+  -d '{"topic": "Bitcoin will reach a new high in 2027"}' \
+  | jq '.debate | {bull: .bullCase.thesis, bear: .bearCase.thesis}'
+
+# Is this text written by AI?
+curl -s -X POST "https://cryptocurrency.cv/api/detect/ai-content" \
+  -H "Content-Type: application/json" \
+  -d '{"text": "Bitcoin rose on Monday as investors returned to the market after a quiet weekend of trading. Analysts said that demand from funds was the main driver of the move."}' | jq
 ```
 
-## 📁 Example Files
+Without a working AI model, some routes return a simpler answer with `degradedReason`, and others answer `503`. Tutorials: [Sentiment](./tutorials/ai-sentiment.md), [AI features](./tutorials/ai-features.md).
 
-All examples are available as runnable files:
+---
 
-| Language | Directory | Files |
-|----------|-----------|-------|
-| Python | [`examples/python/`](https://github.com/nirholas/cryptocurrency.cv/tree/main/examples/python) | `news.py`, `ai.py`, `market.py`, `trading.py`, `social.py`, `blockchain.py`, `regulatory.py`, `analytics.py`, `portfolio.py`, `premium.py`, `feeds.py` |
-| JavaScript | [`examples/javascript/`](https://github.com/nirholas/cryptocurrency.cv/tree/main/examples/javascript) | `news.js`, `ai.js`, `market.js`, `trading.js`, `streaming.js` |
+## Market data
+
+```python
+# Prices (3 coins at most without a key)
+prices = get("/api/prices", coins="bitcoin,ethereum")
+print(prices["bitcoin"]["usd"])
+
+# Top coins, biggest movers
+for coin in get("/api/market/coins", limit=10)["coins"]:
+    print(coin["name"], coin["current_price"])
+gainers = get("/api/market/gainers", limit=5)["gainers"]
+
+# Coins side by side
+compared = get("/api/market/compare", coins="bitcoin,ethereum,solana")["coins"]
+
+# Candles: a list of {timestamp, open, high, low, close}
+candles = get("/api/market/ohlc/bitcoin", days=30)
+print(candles[-1]["close"])
+
+# Price history: [timestamp, price] pairs
+history = get("/api/market/history/ethereum", days=90)["prices"]
+
+# Exchanges with their 24-hour volume
+for exchange in get("/api/market/exchanges", per_page=5):
+    print(exchange["name"], exchange["trade_volume_24h_btc"])
+
+# Fear & Greed Index
+now = get("/api/fear-greed")["current"]
+print(now["value"], now["valueClassification"])
+```
+
+Tutorial: [Market data](./tutorials/market-data.md).
+
+---
+
+## Trading data
+
+```python
+# Signals read from the news
+for signal in get("/api/signals", ticker="BTC")["signals"]:
+    print(signal["ticker"], signal["signal"], signal["confidence"])
+
+# Price gaps between exchanges
+for gap in get("/api/arbitrage", minSpread=0.5, limit=5)["data"]["opportunities"]:
+    print(gap["symbol"], gap["buyExchange"], "->", gap["sellExchange"], gap["spreadPercent"])
+
+# Funding rates of one contract
+for rate in get("/api/funding", symbol="BTCUSDT")["data"]["rates"]:
+    print(rate["exchange"], rate["fundingRateAnnualized"])
+
+# Max pain of the next Bitcoin options expiry
+print(get("/api/options", underlying="BTC", view="maxpain")["data"]["maxPainPrice"])
+
+# Liquidations and large transfers
+print(get("/api/liquidations")["totals"])
+for alert in get("/api/whale-alerts", minValue=1_000_000, limit=5)["alerts"]:
+    print(alert["symbol"], alert["amountUsd"], alert["transactionType"])
+
+# Combined order book
+book = get("/api/orderbook", symbol="BTCUSDT", depth=10)
+print(book["bestBid"], book["bestAsk"])
+```
+
+Tutorial: [Trading data](./tutorials/trading-signals.md). None of this is financial advice.
+
+---
+
+## DeFi, NFT and events
+
+```python
+# DeFi totals, yields, layer 2 networks
+print(get("/api/defi/summary")["totalTvl"])
+for pool in get("/api/defi/yields", stable="true", min_tvl=10_000_000, limit=5):
+    print(pool["project"], pool["symbol"], pool["chain"], pool["apy"])
+for project in get("/api/l2")["topProjects"][:5]:
+    print(project["name"], project["category"])
+
+# NFT collections
+for item in get("/api/nft/collections/trending", limit=5):
+    print(item["collection"]["name"], item["volume24h"])
+
+# Ethereum gas
+gas = get("/api/gas")
+print(gas["medium"]["gwei"], "gwei,", gas["medium"]["usd"], "USD")
+
+# Token unlocks, airdrops, conferences and upgrades
+for unlock in get("/api/unlocks", limit=5)["unlocks"]:
+    print(unlock["name"], unlock["nextUnlock"]["date"], unlock["nextUnlock"]["valueUsd"])
+for airdrop in get("/api/airdrops", status="active")["airdrops"]:
+    print(airdrop["name"], airdrop["claimDeadline"])
+for event in get("/api/events", category="conference", limit=5)["events"]:
+    print(event["date"], event["title"])
+```
+
+Tutorial: [DeFi and NFT](./tutorials/defi-nft.md).
+
+---
+
+## Analytics, regulation and social
+
+```python
+# Themes in the headlines
+for narrative in get("/api/narratives", limit=50)["narratives"]:
+    print(narrative["name"], narrative["strength"], narrative["sentiment"])
+
+# Regulation news
+events = get("/api/regulatory", action="events", jurisdiction="us", days=14, limit=5)
+for event in events["data"]["events"]:
+    print(event["agency"], event["title"])
+
+# Source reliability
+for source in get("/api/analytics/credibility", sortBy="score")["sources"][:5]:
+    print(source["source"], source["overallScore"])
+
+# Social mentions per coin
+for coin in get("/api/social/coins")[:5]:
+    print(coin["symbol"], coin["mentions"], coin["sentimentLabel"])
+```
+
+Tutorials: [Analytics and research](./tutorials/analytics-research.md), [Social data](./tutorials/social-intelligence.md).
+
+---
+
+## Export
+
+```bash
+curl -s "https://cryptocurrency.cv/api/export?type=news&format=csv&limit=100" -o news.csv
+curl -s "https://cryptocurrency.cv/api/export?type=news&format=json&limit=100" -o news.json
+```
+
+Details and limits: [Archive and export](./tutorials/archive-export.md).
+
+---
+
+## Portfolio, watchlist and alerts
+
+```bash
+# News and prices for your coins. Nothing is stored
+curl -s "https://cryptocurrency.cv/api/portfolio?coins=btc,eth&limit=3" | jq '.portfolio[] | {query, newsCount}'
+
+# Save a coin to your watchlist (needs a key)
+curl -s -X POST "https://cryptocurrency.cv/api/watchlist" \
+  -H "X-API-Key: $CRYPTO_NEWS_API_KEY" -H "Content-Type: application/json" \
+  -d '{"coinId": "solana", "symbol": "SOL", "name": "Solana"}'
+
+# Create an alert rule, then list the rules
+curl -s -X POST "https://cryptocurrency.cv/api/alerts" \
+  -H "Content-Type: application/json" \
+  -d '{"type": "rule", "name": "BTC above 100k", "condition": {"type": "price_above", "coin": "bitcoin", "threshold": 100000}, "channels": ["websocket"]}'
+curl -s "https://cryptocurrency.cv/api/alerts?action=rules" | jq '.alerts'
+```
+
+Read [Alert rules](./tutorials/user-alerts.md) before you rely on alerts: rules are public and are checked only on request. Also: [Portfolio and watchlist](./tutorials/portfolio-watchlist.md), [Webhook alerts](./tutorials/webhook-alerts.md).
+
+---
+
+## Real-time streams
+
+The API streams over Server-Sent Events. In the browser:
+
+```javascript
+const news = new EventSource("https://cryptocurrency.cv/api/sse?categories=bitcoin");
+news.addEventListener("news", (event) => {
+  for (const { title } of JSON.parse(event.data).articles) console.log(title);
+});
+
+const prices = new EventSource(
+  "https://cryptocurrency.cv/api/prices/stream?symbols=bitcoin,ethereum",
+);
+prices.addEventListener("price", (event) => {
+  for (const { symbol, price } of JSON.parse(event.data)) console.log(symbol, price);
+});
+```
+
+For Python and Node.js, see [Real-time streams](./tutorials/realtime-sse.md).
+
+---
+
+## Example files
+
+Runnable files are in the repository:
+
+| Language | Directory | Start with |
+|----------|-----------|------------|
+| Python | [`examples/python/`](https://github.com/nirholas/cryptocurrency.cv/tree/main/examples/python) | `news.py`, `market.py`, `ai.py` |
+| JavaScript | [`examples/javascript/`](https://github.com/nirholas/cryptocurrency.cv/tree/main/examples/javascript) | `news.js`, `market.js`, `streaming.js` |
+| TypeScript | [`examples/typescript/`](https://github.com/nirholas/cryptocurrency.cv/tree/main/examples/typescript) | `crypto-news-sdk.ts` |
 | Go | [`examples/go/`](https://github.com/nirholas/cryptocurrency.cv/tree/main/examples/go) | `client.go` |
 | cURL | [`examples/curl/`](https://github.com/nirholas/cryptocurrency.cv/tree/main/examples/curl) | `all-endpoints.sh` |
 
-### Run Examples
-
 ```bash
-# Python
-cd examples/python
+git clone https://github.com/nirholas/cryptocurrency.cv
+cd cryptocurrency.cv/examples/python
+pip install -r requirements.txt
 python news.py
-python ai.py
-python market.py
-
-# JavaScript
-cd examples/javascript
-node news.js
-node ai.js
-
-# Go
-cd examples/go
-go run client.go
-
-# cURL
-cd examples/curl
-chmod +x all-endpoints.sh
-./all-endpoints.sh
 ```
 
 ---
 
-## 🔧 SDKs
-
-Official SDKs for quick integration:
+## SDKs
 
 Only the TypeScript/JavaScript SDK is published to a package registry. The rest
 install from a clone of the repository.
@@ -1026,9 +399,7 @@ install from a clone of the repository.
 
 ---
 
-## Platform Examples
-
-Full platform-specific tutorials with working code:
+## Platform examples
 
 | Platform | Guide |
 |----------|-------|
@@ -1045,63 +416,64 @@ Full platform-specific tutorials with working code:
 
 ---
 
-## Error Handling Best Practices
+## Errors and limits
 
-Always handle errors gracefully in production code:
+- `429`: you reached a limit. `Retry-After` says how many seconds to wait.
+- `503`: a data or AI provider did not answer, or the route needs a key. The body's `error` says which.
 
 ### Python
 
 ```python
-import requests
-from time import sleep
+import time
 
-def fetch_news(retries=3):
-    for attempt in range(retries):
+import requests
+
+
+def fetch_news(tries=3):
+    for attempt in range(tries):
         try:
-            response = requests.get("https://cryptocurrency.cv/api/news?limit=10", timeout=10)
-            response.raise_for_status()
-            return response.json()
-        except requests.exceptions.HTTPError as e:
-            if e.response.status_code == 429:  # Rate limited
-                wait = 2 ** attempt
-                print(f"Rate limited, retrying in {wait}s...")
-                sleep(wait)
-            else:
-                raise
-        except requests.exceptions.ConnectionError:
-            print("Connection error, retrying...")
-            sleep(1)
-    raise Exception("Failed after retries")
+            response = requests.get(
+                "https://cryptocurrency.cv/api/news", params={"limit": 3}, timeout=30
+            )
+        except requests.ConnectionError:
+            time.sleep(2**attempt)
+            continue
+        if response.status_code == 429:
+            time.sleep(int(response.headers.get("Retry-After", 60)))
+            continue
+        response.raise_for_status()
+        return response.json()["articles"]
+    raise RuntimeError("No answer after several tries")
+
+
+print(len(fetch_news()), "articles")
 ```
 
 ### JavaScript
 
 ```javascript
-async function fetchNews(retries = 3) {
-  for (let attempt = 0; attempt < retries; attempt++) {
-    try {
-      const response = await fetch('https://cryptocurrency.cv/api/news?limit=10');
-      if (response.status === 429) {
-        const wait = Math.pow(2, attempt) * 1000;
-        console.log(`Rate limited, retrying in ${wait}ms...`);
-        await new Promise(r => setTimeout(r, wait));
-        continue;
-      }
-      if (!response.ok) throw new Error(`HTTP ${response.status}`);
-      return await response.json();
-    } catch (error) {
-      if (attempt === retries - 1) throw error;
-      console.log('Retrying...', error.message);
+async function fetchNews(tries = 3) {
+  for (let attempt = 0; attempt < tries; attempt++) {
+    const response = await fetch("https://cryptocurrency.cv/api/news?limit=3");
+    if (response.status === 429) {
+      const seconds = Number(response.headers.get("Retry-After") ?? 60);
+      await new Promise((resolve) => setTimeout(resolve, seconds * 1000));
+      continue;
     }
+    if (!response.ok) throw new Error(`HTTP ${response.status}`);
+    return (await response.json()).articles;
   }
+  throw new Error("Still rate limited");
 }
+
+console.log((await fetchNews()).length, "articles");
 ```
 
 ---
 
-## 📞 Support
+## Help
 
-- 📖 [Full API Reference](./API.md)
-- 🎓 [Tutorials](./tutorials/index.md)
-- 💬 [GitHub Discussions](https://github.com/nirholas/cryptocurrency.cv/discussions)
-- 🐛 [Report Issues](https://github.com/nirholas/cryptocurrency.cv/issues)
+- [API reference](./API.md)
+- [Tutorials](./tutorials/index.md)
+- [GitHub Discussions](https://github.com/nirholas/cryptocurrency.cv/discussions)
+- [Report an issue](https://github.com/nirholas/cryptocurrency.cv/issues)

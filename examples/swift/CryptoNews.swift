@@ -1,553 +1,208 @@
-/**
- * Free Crypto News - Swift Examples
- * 
- * Comprehensive examples for iOS, macOS, watchOS, and tvOS.
- * 
- * Requirements:
- *   - Swift 5.9+
- *   - iOS 15+ / macOS 12+ / watchOS 8+ / tvOS 15+
- */
+// Copyright 2024-2026 nirholas. All rights reserved.
+// SPDX-License-Identifier: SEE LICENSE IN LICENSE
+// https://github.com/nirholas/cryptocurrency.cv
+//
+// This file is part of free-crypto-news.
+// Unauthorized copying, modification, or distribution is strictly prohibited.
+// For licensing inquiries: nirholas@users.noreply.github.com
+
+// A small client for the cryptocurrency.cv API and a short demo. Run: swift run
+//
+// To use it in an app, copy this file and delete the Demo struct at the end.
 
 import Foundation
 
-// MARK: - Models
-
-struct NewsArticle: Codable, Identifiable {
-    let id: String?
+struct Article: Decodable, Identifiable {
+    var id: String { link }
     let title: String
     let link: String
     let source: String
+    let timeAgo: String
+    let pubDate: String?
+    let category: String?
     let description: String?
-    let timeAgo: String?
-    let pubDate: Date?
-    let tickers: [String]?
 }
 
-struct NewsResponse: Codable {
-    let data: [NewsArticle]
-    let total: Int
-    let success: Bool
-}
-
-struct FearGreedData: Codable {
-    let value: Int
-    let classification: String
-    let timestamp: Date?
-}
-
-struct SentimentData: Codable {
-    let asset: String
-    let label: String
-    let score: Double
-    let confidence: Double
-    let articlesAnalyzed: Int?
-}
-
-struct TrendingTopic: Codable, Identifiable {
-    var id: String { topic }
+struct Topic: Decodable {
     let topic: String
     let count: Int
-    let sentiment: String?
-    let change: Double?
+    let sentiment: String
 }
 
-struct WhaleAlert: Codable, Identifiable {
-    var id: String { "\(symbol)-\(usdValue)-\(timeAgo ?? "")" }
+struct Price: Decodable {
+    let usd: Double
+    let change24h: Double?
+    let marketCap: Double?
+
+    enum CodingKeys: String, CodingKey {
+        case usd
+        case change24h = "usd_24h_change"
+        case marketCap = "usd_market_cap"
+    }
+}
+
+struct FearGreed: Decodable {
+    let value: Int
+    let valueClassification: String
+}
+
+struct Signal: Decodable {
+    let ticker: String
+    let signal: String
+    let confidence: Double
+    let timeframe: String
+    let reasoning: String
+}
+
+struct WhaleAlert: Decodable {
     let symbol: String
     let amount: Double
-    let usdValue: Double
-    let fromLabel: String
-    let toLabel: String
-    let type: String
-    let blockchain: String
-    let timeAgo: String?
+    let amountUsd: Double
 }
 
-struct TradingSignal: Codable, Identifiable {
-    var id: String { "\(symbol)-\(action)-\(price)" }
-    let symbol: String
-    let action: String
-    let price: Double
-    let confidence: Double
-    let reason: String?
-    let targets: SignalTargets?
+struct Answer: Decodable {
+    let question: String
+    let answer: String
 }
 
-struct SignalTargets: Codable {
-    let takeProfit: Double
-    let stopLoss: Double
+struct APIError: LocalizedError {
+    let status: Int
+    let body: String
+    var errorDescription: String? { "\(status): \(body)" }
 }
 
-struct CoinPrice: Codable, Identifiable {
-    var id: String { symbol }
-    let symbol: String
-    let name: String
-    let price: Double
-    let change24h: Double
-    let marketCap: Double
-    let volume24h: Double
-}
+struct CryptoNewsClient {
+    let baseURL: URL
+    let apiKey: String?
 
-// MARK: - API Client
-
-actor CryptoNewsClient {
-    private let baseURL: URL
-    private let session: URLSession
-    private let decoder: JSONDecoder
-    
-    init(apiKey: String? = nil, baseURL: String = "https://cryptocurrency.cv") {
-        self.baseURL = URL(string: baseURL)!
-        
-        let config = URLSessionConfiguration.default
-        config.httpAdditionalHeaders = [
-            "User-Agent": "FCN-Swift/1.0"
-        ]
-        if let apiKey = apiKey {
-            config.httpAdditionalHeaders?["Authorization"] = "Bearer \(apiKey)"
-        }
-        
-        self.session = URLSession(configuration: config)
-        
-        self.decoder = JSONDecoder()
-        decoder.keyDecodingStrategy = .convertFromSnakeCase
-        decoder.dateDecodingStrategy = .iso8601
-    }
-    
-    // MARK: - News Endpoints
-    
-    func getNews(limit: Int = 20, source: String? = nil) async throws -> [NewsArticle] {
-        var components = URLComponents(url: baseURL.appendingPathComponent("/api/news"), resolvingAgainstBaseURL: true)!
-        components.queryItems = [URLQueryItem(name: "limit", value: "\(limit)")]
-        if let source = source {
-            components.queryItems?.append(URLQueryItem(name: "source", value: source))
-        }
-        
-        let (data, _) = try await session.data(from: components.url!)
-        let response = try decoder.decode(NewsResponse.self, from: data)
-        return response.data
-    }
-    
-    func searchNews(query: String, limit: Int = 20) async throws -> [NewsArticle] {
-        var components = URLComponents(url: baseURL.appendingPathComponent("/api/search"), resolvingAgainstBaseURL: true)!
-        components.queryItems = [
-            URLQueryItem(name: "q", value: query),
-            URLQueryItem(name: "limit", value: "\(limit)")
-        ]
-        
-        let (data, _) = try await session.data(from: components.url!)
-        let response = try decoder.decode(NewsResponse.self, from: data)
-        return response.data
-    }
-    
-    func getBitcoinNews(limit: Int = 20) async throws -> [NewsArticle] {
-        var components = URLComponents(url: baseURL.appendingPathComponent("/api/bitcoin"), resolvingAgainstBaseURL: true)!
-        components.queryItems = [URLQueryItem(name: "limit", value: "\(limit)")]
-        
-        let (data, _) = try await session.data(from: components.url!)
-        let response = try decoder.decode(NewsResponse.self, from: data)
-        return response.data
-    }
-    
-    func getBreakingNews() async throws -> [NewsArticle] {
-        let url = baseURL.appendingPathComponent("/api/breaking")
-        let (data, _) = try await session.data(from: url)
-        let response = try decoder.decode(NewsResponse.self, from: data)
-        return response.data
-    }
-    
-    func getTrending(hours: Int = 24) async throws -> [TrendingTopic] {
-        var components = URLComponents(url: baseURL.appendingPathComponent("/api/trending"), resolvingAgainstBaseURL: true)!
-        components.queryItems = [URLQueryItem(name: "hours", value: "\(hours)")]
-        
-        let (data, _) = try await session.data(from: components.url!)
-        let response = try decoder.decode([String: [TrendingTopic]].self, from: data)
-        return response["data"] ?? []
-    }
-    
-    // MARK: - Market Endpoints
-    
-    func getFearGreed() async throws -> FearGreedData {
-        let url = baseURL.appendingPathComponent("/api/market/fear-greed")
-        let (data, _) = try await session.data(from: url)
-        let response = try decoder.decode([String: FearGreedData].self, from: data)
-        return response["data"]!
-    }
-    
-    func getPrices(symbols: [String]) async throws -> [CoinPrice] {
-        var components = URLComponents(url: baseURL.appendingPathComponent("/api/prices"), resolvingAgainstBaseURL: true)!
-        components.queryItems = [URLQueryItem(name: "symbols", value: symbols.joined(separator: ","))]
-        
-        let (data, _) = try await session.data(from: components.url!)
-        let response = try decoder.decode([String: [CoinPrice]].self, from: data)
-        return response["data"] ?? []
-    }
-    
-    // MARK: - AI Endpoints
-    
-    func getSentiment(asset: String) async throws -> SentimentData {
-        var components = URLComponents(url: baseURL.appendingPathComponent("/api/ai/sentiment"), resolvingAgainstBaseURL: true)!
-        components.queryItems = [URLQueryItem(name: "asset", value: asset)]
-        
-        let (data, _) = try await session.data(from: components.url!)
-        return try decoder.decode(SentimentData.self, from: data)
-    }
-    
-    func getDigest() async throws -> String {
-        let url = baseURL.appendingPathComponent("/api/ai/digest")
-        let (data, _) = try await session.data(from: url)
-        let response = try decoder.decode([String: String].self, from: data)
-        return response["digest"] ?? ""
-    }
-    
-    func ask(question: String) async throws -> String {
-        var components = URLComponents(url: baseURL.appendingPathComponent("/api/ai/ask"), resolvingAgainstBaseURL: true)!
-        components.queryItems = [URLQueryItem(name: "q", value: question)]
-        
-        let (data, _) = try await session.data(from: components.url!)
-        let response = try decoder.decode([String: String].self, from: data)
-        return response["answer"] ?? ""
-    }
-    
-    // MARK: - Trading Endpoints
-    
-    func getSignals(limit: Int = 10) async throws -> [TradingSignal] {
-        var components = URLComponents(url: baseURL.appendingPathComponent("/api/trading/signals"), resolvingAgainstBaseURL: true)!
-        components.queryItems = [URLQueryItem(name: "limit", value: "\(limit)")]
-        
-        let (data, _) = try await session.data(from: components.url!)
-        let response = try decoder.decode([String: [TradingSignal]].self, from: data)
-        return response["data"] ?? []
-    }
-    
-    func getWhaleAlerts(limit: Int = 20) async throws -> [WhaleAlert] {
-        var components = URLComponents(url: baseURL.appendingPathComponent("/api/whales"), resolvingAgainstBaseURL: true)!
-        components.queryItems = [URLQueryItem(name: "limit", value: "\(limit)")]
-        
-        let (data, _) = try await session.data(from: components.url!)
-        let response = try decoder.decode([String: [WhaleAlert]].self, from: data)
-        return response["data"] ?? []
-    }
-}
-
-// MARK: - WebSocket Streaming
-
-class CryptoNewsStream: NSObject, URLSessionWebSocketDelegate {
-    private var webSocket: URLSessionWebSocketTask?
-    private let baseURL: String
-    
-    var onNews: ((NewsArticle) -> Void)?
-    var onPrice: ((CoinPrice) -> Void)?
-    var onWhale: ((WhaleAlert) -> Void)?
-    var onError: ((Error) -> Void)?
-    var onConnect: (() -> Void)?
-    var onDisconnect: (() -> Void)?
-    
-    init(baseURL: String = "wss://cryptocurrency.cv") {
+    /// apiKey is optional. Keys are sold at https://cryptocurrency.cv/keys
+    /// Do not ship a key inside an app: call the API from your own server instead.
+    init(apiKey: String? = nil, baseURL: URL = URL(string: "https://cryptocurrency.cv")!) {
+        self.apiKey = apiKey
         self.baseURL = baseURL
-        super.init()
     }
-    
-    func connect() {
-        let url = URL(string: "\(baseURL)/api/ws")!
-        let session = URLSession(configuration: .default, delegate: self, delegateQueue: nil)
-        webSocket = session.webSocketTask(with: url)
-        webSocket?.resume()
-        receiveMessage()
+
+    /// GET any endpoint. The full list is at https://cryptocurrency.cv/llms-full.txt
+    func get<T: Decodable>(_ path: String, _ params: [String: String] = [:]) async throws -> T {
+        let (data, response) = try await URLSession.shared.data(for: request(path, params))
+        let status = (response as? HTTPURLResponse)?.statusCode ?? 0
+        guard (200..<300).contains(status) else {
+            throw APIError(status: status, body: String(decoding: data, as: UTF8.self))
+        }
+        return try JSONDecoder().decode(T.self, from: data)
     }
-    
-    func subscribe(to channel: String) {
-        let message = """
-        {"action": "subscribe", "channel": "\(channel)"}
-        """
-        webSocket?.send(.string(message)) { [weak self] error in
-            if let error = error {
-                self?.onError?(error)
+
+    private func request(_ path: String, _ params: [String: String]) -> URLRequest {
+        var components = URLComponents(url: baseURL, resolvingAgainstBaseURL: false)!
+        components.path = path
+        if !params.isEmpty {
+            components.queryItems = params.map { URLQueryItem(name: $0.key, value: $0.value) }
+        }
+        var request = URLRequest(url: components.url!)
+        if let apiKey { request.setValue(apiKey, forHTTPHeaderField: "X-API-Key") }
+        return request
+    }
+
+    private struct Articles: Decodable { let articles: [Article] }
+
+    /// Latest articles. At most 3 without a key.
+    func news(limit: Int = 10, category: String? = nil) async throws -> [Article] {
+        var params = ["limit": String(limit)]
+        params["category"] = category
+        let result: Articles = try await get("/api/news", params)
+        return result.articles
+    }
+
+    func search(_ query: String, limit: Int = 10) async throws -> [Article] {
+        let result: Articles = try await get("/api/search", ["q": query, "limit": String(limit)])
+        return result.articles
+    }
+
+    func trending(limit: Int = 10, hours: Int = 24) async throws -> [Topic] {
+        struct Result: Decodable { let trending: [Topic] }
+        let result: Result = try await get(
+            "/api/trending", ["limit": String(limit), "hours": String(hours)])
+        return result.trending
+    }
+
+    /// Prices by CoinGecko id, for example "bitcoin". At most 3 without a key.
+    func prices(_ coins: String...) async throws -> [String: Price] {
+        try await get("/api/prices", ["coins": coins.joined(separator: ",")])
+    }
+
+    func fearGreed() async throws -> FearGreed {
+        struct Result: Decodable { let current: FearGreed }
+        let result: Result = try await get("/api/fear-greed", ["days": "1"])
+        return result.current
+    }
+
+    /// Signals read from recent news. Not financial advice.
+    func signals(limit: Int = 10) async throws -> [Signal] {
+        struct Result: Decodable { let signals: [Signal] }
+        let result: Result = try await get("/api/signals", ["limit": String(limit)])
+        return result.signals
+    }
+
+    /// Large transfers.
+    func whaleAlerts(minUsd: Int = 1_000_000, limit: Int = 20) async throws -> [WhaleAlert] {
+        struct Result: Decodable { let alerts: [WhaleAlert] }
+        let result: Result = try await get(
+            "/api/whale-alerts", ["minValue": String(minUsd), "limit": String(limit)])
+        return result.alerts
+    }
+
+    func ask(_ question: String) async throws -> Answer {
+        try await get("/api/ask", ["q": question])
+    }
+
+    /// New articles over Server-Sent Events. The server checks every 60 seconds and closes long
+    /// connections, so call this again when it returns. There is no WebSocket endpoint.
+    func streamNews(onArticle: (Article) -> Void) async throws {
+        let (bytes, response) = try await URLSession.shared.bytes(for: request("/api/sse", [:]))
+        let status = (response as? HTTPURLResponse)?.statusCode ?? 0
+        guard status == 200 else { throw APIError(status: status, body: "/api/sse") }
+
+        var event = ""
+        for try await line in bytes.lines {
+            if line.hasPrefix("event:") {
+                event = line.dropFirst(6).trimmingCharacters(in: .whitespaces)
+            } else if line.hasPrefix("data:"), event == "news" || event == "breaking" {
+                let data = Data(line.dropFirst(5).utf8)
+                try JSONDecoder().decode(Articles.self, from: data).articles.forEach(onArticle)
             }
         }
     }
-    
-    private func receiveMessage() {
-        webSocket?.receive { [weak self] result in
-            switch result {
-            case .success(let message):
-                switch message {
-                case .string(let text):
-                    self?.handleMessage(text)
-                case .data(let data):
-                    if let text = String(data: data, encoding: .utf8) {
-                        self?.handleMessage(text)
-                    }
-                @unknown default:
-                    break
-                }
-                self?.receiveMessage()
-                
-            case .failure(let error):
-                self?.onError?(error)
-            }
-        }
-    }
-    
-    private func handleMessage(_ text: String) {
-        guard let data = text.data(using: .utf8) else { return }
-        
-        let decoder = JSONDecoder()
-        decoder.keyDecodingStrategy = .convertFromSnakeCase
-        
-        do {
-            let json = try JSONSerialization.jsonObject(with: data) as? [String: Any]
-            guard let type = json?["type"] as? String,
-                  let payloadData = json?["data"] else { return }
-            
-            let payload = try JSONSerialization.data(withJSONObject: payloadData)
-            
-            switch type {
-            case "news":
-                let article = try decoder.decode(NewsArticle.self, from: payload)
-                DispatchQueue.main.async { self.onNews?(article) }
-            case "price":
-                let price = try decoder.decode(CoinPrice.self, from: payload)
-                DispatchQueue.main.async { self.onPrice?(price) }
-            case "whale":
-                let whale = try decoder.decode(WhaleAlert.self, from: payload)
-                DispatchQueue.main.async { self.onWhale?(whale) }
-            default:
-                break
-            }
-        } catch {
-            onError?(error)
-        }
-    }
-    
-    func disconnect() {
-        webSocket?.cancel(with: .normalClosure, reason: nil)
-    }
-    
-    // MARK: - URLSessionWebSocketDelegate
-    
-    func urlSession(_ session: URLSession, webSocketTask: URLSessionWebSocketTask, didOpenWithProtocol protocol: String?) {
-        DispatchQueue.main.async { self.onConnect?() }
-    }
-    
-    func urlSession(_ session: URLSession, webSocketTask: URLSessionWebSocketTask, didCloseWith closeCode: URLSessionWebSocketTask.CloseCode, reason: Data?) {
-        DispatchQueue.main.async { self.onDisconnect?() }
-    }
 }
-
-// MARK: - SwiftUI Views (iOS/macOS)
-
-#if canImport(SwiftUI)
-import SwiftUI
-
-@MainActor
-class NewsViewModel: ObservableObject {
-    @Published var articles: [NewsArticle] = []
-    @Published var trending: [TrendingTopic] = []
-    @Published var fearGreed: FearGreedData?
-    @Published var isLoading = false
-    @Published var error: String?
-    
-    private let client = CryptoNewsClient()
-    
-    func loadNews() async {
-        isLoading = true
-        error = nil
-        
-        do {
-            async let newsTask = client.getNews(limit: 20)
-            async let trendingTask = client.getTrending()
-            async let fearGreedTask = client.getFearGreed()
-            
-            let (news, trending, fearGreed) = try await (newsTask, trendingTask, fearGreedTask)
-            
-            self.articles = news
-            self.trending = trending
-            self.fearGreed = fearGreed
-        } catch {
-            self.error = error.localizedDescription
-        }
-        
-        isLoading = false
-    }
-}
-
-struct NewsListView: View {
-    @StateObject private var viewModel = NewsViewModel()
-    
-    var body: some View {
-        NavigationStack {
-            Group {
-                if viewModel.isLoading {
-                    ProgressView("Loading...")
-                } else if let error = viewModel.error {
-                    VStack {
-                        Text("Error: \(error)")
-                            .foregroundColor(.red)
-                        Button("Retry") {
-                            Task { await viewModel.loadNews() }
-                        }
-                    }
-                } else {
-                    List {
-                        // Fear & Greed Section
-                        if let fg = viewModel.fearGreed {
-                            Section("Market Sentiment") {
-                                HStack {
-                                    Text("Fear & Greed")
-                                    Spacer()
-                                    Text("\(fg.value) - \(fg.classification)")
-                                        .foregroundColor(fg.value > 50 ? .green : .red)
-                                }
-                            }
-                        }
-                        
-                        // Trending Section
-                        if !viewModel.trending.isEmpty {
-                            Section("Trending") {
-                                ScrollView(.horizontal, showsIndicators: false) {
-                                    HStack {
-                                        ForEach(viewModel.trending.prefix(5)) { topic in
-                                            Text(topic.topic)
-                                                .padding(.horizontal, 12)
-                                                .padding(.vertical, 6)
-                                                .background(Color.blue.opacity(0.2))
-                                                .cornerRadius(16)
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                        
-                        // News Section
-                        Section("Latest News") {
-                            ForEach(viewModel.articles) { article in
-                                VStack(alignment: .leading, spacing: 4) {
-                                    Text(article.title)
-                                        .font(.headline)
-                                    HStack {
-                                        Text(article.source)
-                                            .font(.caption)
-                                            .foregroundColor(.secondary)
-                                        if let timeAgo = article.timeAgo {
-                                            Text("•")
-                                                .foregroundColor(.secondary)
-                                            Text(timeAgo)
-                                                .font(.caption)
-                                                .foregroundColor(.secondary)
-                                        }
-                                    }
-                                }
-                                .padding(.vertical, 4)
-                            }
-                        }
-                    }
-                    .refreshable {
-                        await viewModel.loadNews()
-                    }
-                }
-            }
-            .navigationTitle("📰 Crypto News")
-        }
-        .task {
-            await viewModel.loadNews()
-        }
-    }
-}
-
-#Preview {
-    NewsListView()
-}
-#endif
-
-// MARK: - Example Usage
 
 @main
-struct CryptoNewsApp {
-    static func main() async {
-        print("═══════════════════════════════════════════════════════")
-        print("       Free Crypto News - Swift Examples")
-        print("═══════════════════════════════════════════════════════\n")
-        
-        let client = CryptoNewsClient()
-        
-        // News
-        print("📰 Latest News:")
-        print("─────────────────────────────────────────────────────────")
-        do {
-            let news = try await client.getNews(limit: 5)
-            for article in news {
-                print("  • \(article.title)")
-                print("    \(article.source) | \(article.timeAgo ?? "")")
-            }
-        } catch {
-            print("  Error: \(error)")
+struct Demo {
+    static func main() async throws {
+        let environment = ProcessInfo.processInfo.environment
+        let client = CryptoNewsClient(
+            apiKey: environment["CRYPTO_NEWS_API_KEY"],
+            baseURL: URL(string: environment["CRYPTO_NEWS_URL"] ?? "https://cryptocurrency.cv")!)
+
+        if CommandLine.arguments.last == "stream" {
+            try await client.streamNews { print("\($0.source): \($0.title)") }
+            return
         }
-        
-        // Fear & Greed
-        print("\n😰 Fear & Greed Index:")
-        print("─────────────────────────────────────────────────────────")
-        do {
-            let fg = try await client.getFearGreed()
-            print("  Value: \(fg.value)")
-            print("  Classification: \(fg.classification)")
-        } catch {
-            print("  Error: \(error)")
+
+        for article in try await client.news(limit: 3) {
+            print("\(article.source): \(article.title)")
         }
-        
-        // Sentiment
-        print("\n🎯 Bitcoin Sentiment:")
-        print("─────────────────────────────────────────────────────────")
-        do {
-            let sentiment = try await client.getSentiment(asset: "BTC")
-            print("  Label: \(sentiment.label)")
-            print("  Score: \(String(format: "%.2f", sentiment.score))")
-        } catch {
-            print("  Error: \(error)")
+
+        let topics = try await client.trending(limit: 5)
+        print("Trending:", topics.map { "\($0.topic) (\($0.count))" }.joined(separator: ", "))
+
+        for (coin, price) in try await client.prices("bitcoin", "ethereum") {
+            print("\(coin): $\(price.usd)")
         }
-        
-        // Trending
-        print("\n🔥 Trending Topics:")
-        print("─────────────────────────────────────────────────────────")
-        do {
-            let trending = try await client.getTrending()
-            for topic in trending.prefix(5) {
-                let emoji = topic.sentiment == "bullish" ? "🟢" :
-                           topic.sentiment == "bearish" ? "🔴" : "⚪"
-                print("  \(emoji) \(topic.topic) (\(topic.count) mentions)")
-            }
-        } catch {
-            print("  Error: \(error)")
+
+        let mood = try await client.fearGreed()
+        print("Fear and Greed: \(mood.value) (\(mood.valueClassification))")
+
+        for alert in try await client.whaleAlerts(limit: 3) {
+            print("\(alert.amount) \(alert.symbol) ($\(alert.amountUsd))")
         }
-        
-        // Trading Signals
-        print("\n📊 Trading Signals:")
-        print("─────────────────────────────────────────────────────────")
-        do {
-            let signals = try await client.getSignals(limit: 3)
-            for signal in signals {
-                let emoji = signal.action == "buy" || signal.action == "long" ? "🟢" : "🔴"
-                print("  \(emoji) \(signal.action.uppercased()) \(signal.symbol) @ $\(String(format: "%.2f", signal.price))")
-            }
-        } catch {
-            print("  Error: \(error)")
-        }
-        
-        // Whale Alerts
-        print("\n🐋 Whale Alerts:")
-        print("─────────────────────────────────────────────────────────")
-        do {
-            let whales = try await client.getWhaleAlerts(limit: 5)
-            for whale in whales {
-                let emoji = whale.type == "exchange_inflow" ? "📥" :
-                           whale.type == "exchange_outflow" ? "📤" : "🔄"
-                print("  \(emoji) \(whale.symbol): $\(Int(whale.usdValue).formatted())")
-            }
-        } catch {
-            print("  Error: \(error)")
-        }
-        
-        print("\n═══════════════════════════════════════════════════════")
-        print("       Examples Complete!")
-        print("═══════════════════════════════════════════════════════")
     }
 }

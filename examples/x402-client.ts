@@ -9,181 +9,47 @@
  */
 
 /**
- * x402 Payment Client Example - JavaScript/TypeScript
+ * Pay for a request with x402: USDC on Arbitrum One (eip155:42161).
  *
- * This example shows how to make authenticated API calls using x402 payments.
- * Requires: npm install @x402/fetch ethers
+ * Payments are currently switched off on cryptocurrency.cv. /api/v1/* answers without
+ * payment and /api/premium/* answers 503 PAYMENTS_NOT_CONFIGURED without an API key, so
+ * today this script pays nothing. When the API asks for payment (HTTP 402), the wrapped
+ * fetch signs a USDC authorization and sends the request again. The wallet needs USDC but
+ * no ETH: the facilitator pays the gas.
  *
- * @see https://docs.x402.org
+ * Install: npm install @x402/fetch @x402/evm viem
+ * Run:     WALLET_PRIVATE_KEY=0x... npx tsx x402-client.ts
+ *
+ * Use a wallet that holds only what you are ready to spend.
  */
 
-import { payFetch } from '@x402/fetch';
-import { Wallet } from 'ethers';
+import { wrapFetchWithPaymentFromConfig } from '@x402/fetch';
+import { ExactEvmScheme } from '@x402/evm/exact/client';
+import { privateKeyToAccount } from 'viem/accounts';
 
-// =============================================================================
-// CONFIGURATION
-// =============================================================================
+const API_BASE = process.env.CRYPTO_NEWS_URL ?? 'https://cryptocurrency.cv';
 
-const API_BASE = 'https://cryptocurrency.cv';
-const PRIVATE_KEY = process.env.WALLET_PRIVATE_KEY;
+const key = process.env.WALLET_PRIVATE_KEY;
+if (!key) throw new Error('Set WALLET_PRIVATE_KEY');
 
-if (!PRIVATE_KEY) {
-  throw new Error('WALLET_PRIVATE_KEY environment variable required');
-}
-
-// Create wallet from private key
-const wallet = new Wallet(PRIVATE_KEY);
-
-// =============================================================================
-// BASIC USAGE - Pay-per-request
-// =============================================================================
-
-/**
- * Make a paid API call with automatic x402 payment
- */
-async function fetchNews(): Promise<void> {
-  console.log('📰 Fetching crypto news with x402 payment...');
-  console.log(`💳 Paying from wallet: ${wallet.address}`);
-
-  try {
-    const response = await payFetch(`${API_BASE}/api/v1/news`, {
-      wallet,
-      // Optional: specify which network to pay on
-      // network: 'eip155:8453', // Base mainnet
-    });
-
-    if (!response.ok) {
-      throw new Error(`API error: ${response.status}`);
-    }
-
-    const data = await response.json();
-    console.log(`✅ Received ${data.articles?.length || 0} articles`);
-    console.log('Sample:', data.articles?.[0]?.title);
-  } catch (error) {
-    console.error('❌ Error:', error);
-  }
-}
-
-// =============================================================================
-// MULTIPLE ENDPOINTS
-// =============================================================================
-
-/**
- * Fetch multiple endpoints with payments
- */
-export async function fetchMultiple(): Promise<void> {
-  const endpoints = [
-    '/api/v1/news',
-    '/api/v1/trending',
-    '/api/v1/market-data',
-  ];
-
-  for (const endpoint of endpoints) {
-    console.log(`\n📡 Fetching ${endpoint}...`);
-
-    const response = await payFetch(`${API_BASE}${endpoint}`, { wallet });
-
-    if (response.ok) {
-      const data = await response.json();
-      console.log(`✅ Success: ${JSON.stringify(data).slice(0, 100)}...`);
-    } else {
-      console.log(`❌ Failed: ${response.status}`);
-    }
-  }
-}
-
-// =============================================================================
-// HANDLE 402 MANUALLY (without @x402/fetch)
-// =============================================================================
-
-/**
- * Example of handling 402 response manually
- */
-async function handlePaymentManually(): Promise<void> {
-  console.log('\n🔧 Manual 402 handling example...');
-
-  // 1. Make initial request
-  const response = await fetch(`${API_BASE}/api/v1/coins`);
-
-  if (response.status === 402) {
-    // 2. Parse payment requirements
-    const data = await response.json();
-    console.log('💰 Payment required:', data.x402);
-
-    const accepts = data.x402.accepts[0];
-    console.log(`  Network: ${accepts.network}`);
-    console.log(`  Amount: ${accepts.maxAmountRequired} (USDC units)`);
-    console.log(`  PayTo: ${accepts.payTo}`);
-
-    // 3. Create payment signature using your wallet
-    // This is simplified - use @x402/fetch for production
-    console.log('\n📝 To pay, use @x402/fetch which handles signing automatically');
-  } else {
-    const data = await response.json();
-    console.log('Response:', data);
-  }
-}
-
-// =============================================================================
-// STREAMING EXAMPLE
-// =============================================================================
-
-/**
- * Stream real-time data with payment
- */
-export async function streamData(): Promise<void> {
-  console.log('\n📺 Streaming with payment...');
-
-  const response = await payFetch(`${API_BASE}/api/v1/stream/prices`, {
-    wallet,
-  });
-
-  if (!response.ok || !response.body) {
-    console.log('Streaming not available or payment failed');
-    return;
-  }
-
-  const reader = response.body.getReader();
-  const decoder = new TextDecoder();
-
-  while (true) {
-    const { done, value } = await reader.read();
-    if (done) break;
-
-    const chunk = decoder.decode(value);
-    console.log('Received:', chunk);
-  }
-}
-
-// =============================================================================
-// CHECK BALANCE BEFORE PAYING
-// =============================================================================
-
-/**
- * Check USDC balance before making requests
- */
-export async function checkBalance(): Promise<void> {
-  console.log('\n💰 Checking USDC balance...');
-
-  // Use viem or ethers to check balance
-  // This is a simplified example
-  console.log(`Wallet: ${wallet.address}`);
-  console.log('Use viem/ethers to check USDC balance before payments');
-}
-
-// =============================================================================
-// RUN EXAMPLES
-// =============================================================================
+const fetchWithPayment = wrapFetchWithPaymentFromConfig(fetch, {
+  schemes: [
+    { network: 'eip155:42161', client: new ExactEvmScheme(privateKeyToAccount(key as `0x${string}`)) },
+  ],
+  // Refuse to sign for more than 10 cents per request.
+  spendControls: { maxAmountPerPayment: '$0.10' },
+});
 
 async function main(): Promise<void> {
-  console.log('🚀 x402 Payment Client Examples\n');
-  console.log('='.repeat(50));
+  const response = await fetchWithPayment(`${API_BASE}/api/v1/news?limit=5`);
+  if (!response.ok) throw new Error(`${response.status}: ${await response.text()}`);
 
-  await fetchNews();
-  await handlePaymentManually();
-
-  console.log('\n' + '='.repeat(50));
-  console.log('✅ Examples complete!');
+  const receipt = response.headers.get('PAYMENT-RESPONSE');
+  console.log(receipt ? 'Paid' : 'No payment was needed');
+  console.log(await response.json());
 }
 
-main().catch(console.error);
+main().catch((error: unknown) => {
+  console.error(error);
+  process.exitCode = 1;
+});

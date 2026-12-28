@@ -9,74 +9,23 @@
  */
 
 /**
- * Free Crypto News API - JavaScript/Node.js Examples
- * https://github.com/nirholas/cryptocurrency.cv
- * 
- * Complete SDK with examples for all API endpoints.
+ * All JavaScript examples, one object per file.
+ *
+ *   const { news, market } = require('./examples/javascript');
+ *   const { articles } = await news.getNews({ limit: 3 });
  */
-
-const news = require('./news');
-const ai = require('./ai');
-const market = require('./market');
-const trading = require('./trading');
-const streaming = require('./streaming');
-const defi = require('./defi');
-const macro = require('./macro');
-const blockchain = require('./blockchain');
-const social = require('./social');
-
 module.exports = {
-  // News exports
-  ...news,
-  
-  // AI exports
-  ...ai,
-  
-  // Market exports
-  ...market,
-  
-  // Trading exports
-  ...trading,
-  
-  // Streaming exports
-  ...streaming,
-  
-  // DeFi exports
-  ...defi,
-  
-  // Macro exports
-  ...macro,
-  
-  // Blockchain exports
-  ...blockchain,
-  
-  // Social exports
-  ...social,
-  
-  // Base URL
-  BASE_URL: 'https://cryptocurrency.cv',
-  
-  // Version
-  VERSION: '1.0.0'
+  news: require('./news'),
+  ai: require('./ai'),
+  market: require('./market'),
+  trading: require('./trading'),
+  defi: require('./defi'),
+  macro: require('./macro'),
+  blockchain: require('./blockchain'),
+  social: require('./social'),
+  regulatory: require('./regulatory'),
+  analytics: require('./analytics'),
+  portfolio: require('./portfolio'),
+  feeds: require('./feeds'),
+  streaming: require('./streaming'),
 };
-
-// Quick reference
-console.log(`
-📰 Free Crypto News API - JavaScript SDK
-
-Available modules:
-  - news: News feed, search, categories, sources
-  - ai: Sentiment, summarization, entity extraction
-  - market: Coins, OHLC, exchanges, fear/greed
-  - trading: Arbitrage, signals, funding, whale alerts
-  - streaming: WebSocket and SSE real-time streams
-
-Example:
-  const { getNews, getSentiment, getCoins } = require('@crypto-news/examples');
-  
-  const news = await getNews({ limit: 10 });
-  const sentiment = await getSentiment({ asset: 'BTC' });
-  const coins = await getCoins({ limit: 100 });
-
-Documentation: https://github.com/nirholas/cryptocurrency.cv
-`);

@@ -1,169 +1,133 @@
-# 📚 API Tutorials & Examples
+# API tutorials
 
-Complete tutorials and code examples for building with the Free Crypto News API. Every endpoint is covered with working code in multiple languages.
+Short guides to the Free Crypto News API, one per topic. Every route, parameter and field in them comes from the current code, and the samples run as they are.
 
 **Base URL:** `https://cryptocurrency.cv`
 
 ---
 
-## 🚀 Quick Start
+## Quick start
+
+=== "cURL"
+
+    ```bash
+    curl -s "https://cryptocurrency.cv/api/news?limit=3" | jq -r '.articles[].title'
+    ```
 
 === "Python"
 
     ```python
     import requests
-    
-    # Fetch latest news
-    response = requests.get("https://cryptocurrency.cv/api/news?limit=5")
-    news = response.json()
-    
-    for article in news["articles"]:
-        print(f"📰 {article['title']}")
+
+    response = requests.get(
+        "https://cryptocurrency.cv/api/news", params={"limit": 3}, timeout=30
+    )
+    response.raise_for_status()
+
+    for article in response.json()["articles"]:
+        print(f"{article['title']} ({article['source']})")
     ```
 
 === "JavaScript"
 
     ```javascript
-    // Fetch latest news
-    const response = await fetch("https://cryptocurrency.cv/api/news?limit=5");
-    const news = await response.json();
-    
-    news.articles.forEach(article => {
-        console.log(`📰 ${article.title}`);
-    });
+    const response = await fetch("https://cryptocurrency.cv/api/news?limit=3");
+    if (!response.ok) throw new Error(`HTTP ${response.status}`);
+
+    const { articles } = await response.json();
+    for (const article of articles) {
+      console.log(`${article.title} (${article.source})`);
+    }
     ```
 
-=== "cURL"
-
-    ```bash
-    curl "https://cryptocurrency.cv/api/news?limit=5" | jq '.articles[].title'
-    ```
+JavaScript samples use `fetch` and top-level `await`: save them as `.mjs` and run them with Node.js 18 or newer.
 
 ---
 
-## 📖 Tutorial Categories
+## Limits and keys
 
-### 📰 News Endpoints
-Build news aggregators, alerts, and feeds.
+| Caller | Limit |
+|--------|-------|
+| No key: `/api/news*`, `/api/prices*`, `/api/sources*`, `/api/market*`, `/api/archive*`, `/api/article*`, `/api/signals*`, `/api/exchanges*`, `/api/rss*`, `/api/atom*`, `/api/fear-greed`, `/api/trending`, `/api/unlocks` | 120 requests an hour per IP |
+| No key: every other route | 20 requests an hour per IP (10 from a browser) |
+| Pro key | 50,000 requests a day |
+| Enterprise key | 500,000 requests a day |
 
-| Tutorial | Description | Endpoints |
-|----------|-------------|-----------|
-| [News Feed Basics](news-basics.md) | Get started with the news API | `/api/news`, `/api/latest`, `/api/breaking` |
-| [Search & Filtering](search-filtering.md) | Advanced search techniques | `/api/search`, `/api/news/filter` |
-| [Archive & Export](archive-export.md) | Historical data and exports | `/api/archive`, `/api/export` |
-| [International News](international-news.md) | Multi-language news from 75+ sources | `/api/news/international`, sources, languages |
-| [Article Extraction](article-extraction.md) | Full article content & AI detection | `/api/article/[slug]`, `/api/article/extract`, `/api/detect/ai-content` |
-
-### 🤖 AI-Powered Features
-Leverage AI for analysis, summarization, and insights.
-
-| Tutorial | Description | Endpoints |
-|----------|-------------|-----------|
-| [AI Sentiment Analysis](ai-sentiment.md) | Analyze market sentiment | `/api/sentiment`, `/api/sentiment/analysis` |
-| [AI Features](ai-features.md) | Full AI capabilities | `/api/digest`, `/api/summarize`, `/api/ask`, `/api/ai/brief`, `/api/ai/debate` |
-
-### 📊 Trading & Market Data
-Access real-time market intelligence.
-
-| Tutorial | Description | Endpoints |
-|----------|-------------|-----------|
-| [Trading Signals](trading-signals.md) | Trading intelligence | `/api/signals`, `/api/arbitrage`, `/api/funding`, `/api/liquidations`, `/api/whales` |
-| [Market Data](market-data.md) | Price and exchange data | `/api/market/coins`, `/api/market/ohlc`, `/api/market/exchanges`, `/api/fear-greed` |
-
-### 🏦 DeFi & NFT
-Track decentralized finance and digital collectibles.
-
-| Tutorial | Description | Endpoints |
-|----------|-------------|-----------|
-| [DeFi & NFT](defi-nft.md) | DeFi protocols, yields, NFT data | `/api/defi`, `/api/defi/protocols`, `/api/defi/yields`, `/api/nft`, `/api/nft/collections` |
-
-### 🔬 Research & Analytics
-Deep research and intelligence tools.
-
-| Tutorial | Description | Endpoints |
-|----------|-------------|-----------|
-| [Analytics & Research](analytics-research.md) | Advanced analytics | `/api/narratives`, `/api/regulatory`, `/api/analytics/anomalies`, `/api/analytics/credibility` |
-
-### 📱 Social Intelligence
-Track social media sentiment and influencers.
-
-| Tutorial | Description | Endpoints |
-|----------|-------------|-----------|
-| [Social Intelligence](social-intelligence.md) | Social metrics | `/api/social`, `/api/social/x/sentiment`, `/api/social/monitor`, `/api/social/influencer-score` |
-
-### 💼 Portfolio & Watchlist
-Personal investment tracking.
-
-| Tutorial | Description | Endpoints |
-|----------|-------------|-----------|
-| [Portfolio & Watchlist](portfolio-watchlist.md) | Portfolio management | `/api/portfolio`, `/api/portfolio/holdings`, `/api/watchlist`, `/api/watchlist/alerts` |
-
-### ⭐ Premium Features
-Advanced premium capabilities.
-
-| Tutorial | Description | Endpoints |
-|----------|-------------|-----------|
-| [Premium Features](premium-features.md) | Premium API access | `/api/premium/status`, `/api/premium/usage`, `/api/premium/analytics`, `/api/premium/reports` |
-
-### ⚡ Real-time & Streaming
-Build real-time streaming applications.
-
-| Tutorial | Description | Endpoints |
-|----------|-------------|-----------|
-| [Real-time SSE](realtime-sse.md) | Server-Sent Events | `/api/sse`, `/api/stream` |
-| [User Alerts](user-alerts.md) | Alert configuration | `/api/alerts`, `/api/alerts/rules` |
-
-### 🔧 Utility & Meta
-API configuration and metadata.
-
-| Tutorial | Description | Endpoints |
-|----------|-------------|-----------|
-| [Utility Endpoints](utility-endpoints.md) | Health, version, sources, discovery | `/api/health`, `/api/version`, `/api/stats`, `/api/sources`, `/api/news/categories`, `/api/openapi.json` |
+- Without a key, `/api/news` returns at most 3 articles and `/api/prices` at most 3 coins, whatever `limit` you ask for.
+- Send a key in the `X-API-Key` header. Keys are sold at [cryptocurrency.cv/keys](https://cryptocurrency.cv/keys). Free keys are no longer issued.
+- Responses carry `X-RateLimit-Limit`, `X-RateLimit-Remaining` and `X-RateLimit-Reset`. A `429` carries `Retry-After` in seconds. Wait that long: ten `429` answers within ten minutes block your address for an hour.
+- AI, search and export routes also have a per-minute limit of 5 to 30 requests, for every caller.
 
 ---
 
-## 📦 Complete SDKs
+## Tutorials
 
-Full SDK implementations with all endpoints:
+### News
 
-| SDK | Location | Description |
-|-----|----------|-------------|
-| Python SDK | [examples/python/crypto_news_sdk.py](https://github.com/nirholas/cryptocurrency.cv/blob/main/examples/python/crypto_news_sdk.py) | Complete Python SDK with all endpoints |
-| TypeScript SDK | [examples/typescript/crypto-news-sdk.ts](https://github.com/nirholas/cryptocurrency.cv/blob/main/examples/typescript/crypto-news-sdk.ts) | Type-safe TypeScript SDK |
-| JavaScript SDK | [examples/javascript/complete-api.js](https://github.com/nirholas/cryptocurrency.cv/blob/main/examples/javascript/complete-api.js) | Comprehensive JavaScript SDK |
+| Tutorial | Routes |
+|----------|--------|
+| [News basics](news-basics.md) | `/api/news`, `/api/bitcoin`, `/api/defi`, `/api/breaking`, `/api/sources`, `/api/news/categories` |
+| [Search and filtering](search-filtering.md) | `/api/search`, `/api/trending`, `/api/tags` |
+| [Archive and export](archive-export.md) | `/api/archive`, `/api/export` |
+| [International news](international-news.md) | `/api/news/international` |
+| [Article text and AI detection](article-extraction.md) | `/api/article`, `/api/extract`, `/api/detect/ai-content` |
+
+### AI
+
+| Tutorial | Routes |
+|----------|--------|
+| [Sentiment](ai-sentiment.md) | `/api/sentiment`, `/api/fear-greed`, `/api/social/sentiment` |
+| [AI features](ai-features.md) | `/api/digest`, `/api/summarize`, `/api/ask`, `/api/ai`, `/api/ai/brief`, `/api/ai/debate`, `/api/ai/counter` |
+
+### Markets
+
+| Tutorial | Routes |
+|----------|--------|
+| [Market data](market-data.md) | `/api/prices`, `/api/market/coins`, `/api/market/ohlc/[coinId]`, `/api/market/exchanges` |
+| [Trading data](trading-signals.md) | `/api/signals`, `/api/arbitrage`, `/api/funding`, `/api/options`, `/api/liquidations`, `/api/whale-alerts`, `/api/orderbook` |
+| [DeFi and NFT](defi-nft.md) | `/api/defi/summary`, `/api/defi/yields`, `/api/nft`, `/api/nft/collections/trending` |
+
+### Research
+
+| Tutorial | Routes |
+|----------|--------|
+| [Analytics and research](analytics-research.md) | `/api/narratives`, `/api/regulatory`, `/api/analytics/anomalies`, `/api/analytics/credibility` |
+| [Social data](social-intelligence.md) | `/api/social/sentiment`, `/api/social/coins`, `/api/social/topics/trending` |
+
+### Your coins and alerts
+
+| Tutorial | Routes |
+|----------|--------|
+| [Portfolio and watchlist](portfolio-watchlist.md) | `/api/portfolio`, `/api/portfolio/performance`, `/api/watchlist` |
+| [Alert rules](user-alerts.md) | `/api/alerts`, `/api/alerts/[id]` |
+| [Webhook alerts](webhook-alerts.md) | `/api/alerts` with a delivery channel |
+| [Real-time streams](realtime-sse.md) | `/api/sse`, `/api/news/stream`, `/api/prices/stream` |
+
+### Running it
+
+| Tutorial | Routes |
+|----------|--------|
+| [API keys and premium routes](premium-features.md) | `/api/keys/usage`, `/api/premium/*`, `/api/v1/*` |
+| [Utility endpoints](utility-endpoints.md) | `/api/health`, `/api/version`, `/api/stats`, `/api/feeds`, `/api/openapi.json` |
+| [Deploy on Oracle and Cloudflare](deploy-oracle-cloudflare.md) | Host your own copy |
 
 ---
 
-## 🛠️ Integration Examples
+## Example code
 
-Complete integration examples for popular platforms:
+| File | What it is |
+|------|------------|
+| [crypto_news_sdk.py](https://github.com/nirholas/cryptocurrency.cv/blob/main/examples/python/crypto_news_sdk.py) | Python client in one file |
+| [crypto-news-sdk.ts](https://github.com/nirholas/cryptocurrency.cv/blob/main/examples/typescript/crypto-news-sdk.ts) | TypeScript client in one file |
+| [langchain-tool.py](https://github.com/nirholas/cryptocurrency.cv/blob/main/examples/langchain-tool.py) | LangChain tools |
+| [realtime-stream.js](https://github.com/nirholas/cryptocurrency.cv/blob/main/examples/realtime-stream.js) | Server-Sent Events client |
 
-| Example | Language | Description |
-|---------|----------|-------------|
-| [Discord Bot](https://github.com/nirholas/cryptocurrency.cv/blob/main/examples/discord-bot.js) | JavaScript | News bot for Discord |
-| [Slack Bot](https://github.com/nirholas/cryptocurrency.cv/blob/main/examples/slack-bot.js) | JavaScript | News bot for Slack |
-| [Telegram Bot](https://github.com/nirholas/cryptocurrency.cv/blob/main/examples/telegram-bot.py) | Python | News bot for Telegram |
-| [LangChain Tool](https://github.com/nirholas/cryptocurrency.cv/blob/main/examples/langchain-tool.py) | Python | AI agent integration |
-| [Real-time Stream](https://github.com/nirholas/cryptocurrency.cv/blob/main/examples/realtime-stream.js) | JavaScript | SSE streaming example |
-| [Sentiment Analysis](https://github.com/nirholas/cryptocurrency.cv/blob/main/examples/sentiment-analysis.py) | Python | AI sentiment example |
+More are listed in [examples/README.md](https://github.com/nirholas/cryptocurrency.cv/blob/main/examples/README.md).
 
 ---
 
-## 💳 x402 Payment Protocol
+## See also
 
-For premium API access with micropayments:
-
-| Example | Language | Description |
-|---------|----------|-------------|
-| [x402 TypeScript](https://github.com/nirholas/cryptocurrency.cv/blob/main/examples/x402-client.ts) | TypeScript | Using @x402/fetch |
-| [x402 Python](https://github.com/nirholas/cryptocurrency.cv/blob/main/examples/x402-client.py) | Python | Manual payment flow |
-| [x402 Go](https://github.com/nirholas/cryptocurrency.cv/blob/main/examples/x402-client.go) | Go | Server-side integration |
-
----
-
-## 🔗 Additional Resources
-
-- [Full API Reference](../API.md)
-- [Rate Limits & Quotas](../API.md#rate-limits)
-- [Error Handling](../API.md#error-handling)
+- [API examples](../EXAMPLES.md): one short sample for each main route
+- [API reference](../API.md)
 - [Changelog](../CHANGELOG.md)

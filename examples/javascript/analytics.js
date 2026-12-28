@@ -9,347 +9,113 @@
  */
 
 /**
- * Free Crypto News API - Analytics Examples
- * https://github.com/nirholas/cryptocurrency.cv
- * 
- * News analytics, trends, sentiment tracking, and reporting.
+ * News analytics: volume, sources, headline changes and anomalies.
+ *
+ * Run: node analytics.js
  */
 
-const BASE_URL = 'https://cryptocurrency.cv';
+const BASE_URL = process.env.CRYPTO_NEWS_URL || 'https://cryptocurrency.cv';
+// Optional. Raises the limits; sold at https://cryptocurrency.cv/keys
+const API_KEY = process.env.CRYPTO_NEWS_API_KEY;
 
-// =============================================================================
-// OVERVIEW & TRENDS
-// =============================================================================
-
-/**
- * Get analytics overview
- * @param {Object} options - Query options
- * @returns {Promise<Object>} Analytics overview
- */
-async function getAnalyticsOverview(options = {}) {
-  const params = new URLSearchParams({
-    period: options.period || '24h',
-    ...options
-  });
-  const response = await fetch(`${BASE_URL}/api/analytics/overview?${params}`);
-  return response.json();
+async function request(method, path, values = {}) {
+  const url = new URL(path, BASE_URL);
+  const headers = API_KEY ? { 'X-API-Key': API_KEY } : {};
+  let body;
+  if (method === 'POST') {
+    headers['Content-Type'] = 'application/json';
+    body = JSON.stringify(values);
+  } else {
+    for (const [name, value] of Object.entries(values)) {
+      if (value !== undefined) url.searchParams.set(name, value);
+    }
+  }
+  const response = await fetch(url, { method, headers, body });
+  if (!response.ok) {
+    throw new Error(`${response.status} ${url.pathname}: ${await response.text()}`);
+  }
+  const type = response.headers.get('content-type') || '';
+  return type.includes('json') ? response.json() : response.text();
 }
 
-/**
- * Get trend analysis
- * @param {Object} options - Query options
- * @returns {Promise<Object>} Trends data
- */
-async function getTrends(options = {}) {
-  const params = new URLSearchParams({
-    period: options.period || '7d',
-    category: options.category || 'all',
-    ...options
-  });
-  const response = await fetch(`${BASE_URL}/api/analytics/trends?${params}`);
-  return response.json();
+/** Articles per source, category and hour. */
+function getStats() {
+  return request('GET', '/api/stats');
 }
 
-/**
- * Get news coverage analysis
- * @param {string} topic - Topic to analyze
- * @param {Object} options - Query options
- * @returns {Promise<Object>} Coverage data
- */
-async function getCoverageAnalysis(topic, options = {}) {
-  const params = new URLSearchParams({
-    topic,
-    period: options.period || '30d',
-    ...options
-  });
-  const response = await fetch(`${BASE_URL}/api/analytics/coverage?${params}`);
-  return response.json();
+/** Headlines that were rewritten after publication. Options: hours, changesOnly. */
+function getHeadlineChanges(options = {}) {
+  return request('GET', '/api/analytics/headlines', options);
 }
 
-// =============================================================================
-// SENTIMENT ANALYTICS
-// =============================================================================
-
-/**
- * Get sentiment trends over time
- * @param {Object} options - Query options
- * @returns {Promise<Object>} Sentiment trends
- */
-async function getSentimentTrends(options = {}) {
-  const params = new URLSearchParams({
-    asset: options.asset || 'BTC',
-    period: options.period || '30d',
-    interval: options.interval || '1d',
-    ...options
-  });
-  const response = await fetch(`${BASE_URL}/api/analytics/sentiment?${params}`);
-  return response.json();
+/** Unusual patterns in the news flow. Options: hours, severity. */
+function getAnomalies(options = {}) {
+  return request('GET', '/api/analytics/anomalies', options);
 }
 
-/**
- * Get source-level analytics
- * @param {Object} options - Query options
- * @returns {Promise<Object>} Source analytics
- */
-async function getSourceAnalytics(options = {}) {
-  const params = new URLSearchParams({
-    period: options.period || '30d',
-    ...options
-  });
-  const response = await fetch(`${BASE_URL}/api/analytics/sources?${params}`);
-  return response.json();
+/** Credibility of sources. sortBy: score, accuracy, timeliness. Options: source, sortBy. */
+function getCredibility(options = {}) {
+  return request('GET', '/api/analytics/credibility', options);
 }
 
-// =============================================================================
-// VOLUME & VELOCITY
-// =============================================================================
-
-/**
- * Get news volume analytics
- * @param {Object} options - Query options
- * @returns {Promise<Object>} Volume data
- */
-async function getNewsVolume(options = {}) {
-  const params = new URLSearchParams({
-    period: options.period || '7d',
-    interval: options.interval || '1h',
-    category: options.category || 'all',
-    ...options
-  });
-  const response = await fetch(`${BASE_URL}/api/analytics/volume?${params}`);
-  return response.json();
+/** News next to on-chain events. Options: hours. */
+function getNewsOnchain(options = {}) {
+  return request('GET', '/api/analytics/news-onchain', options);
 }
 
-/**
- * Get news velocity (rate of publishing)
- * @param {Object} options - Query options
- * @returns {Promise<Object>} Velocity data
- */
-async function getVelocity(options = {}) {
-  const params = new URLSearchParams({
-    topic: options.topic || '',
-    period: options.period || '24h',
-    ...options
-  });
-  const response = await fetch(`${BASE_URL}/api/analytics/velocity?${params}`);
-  return response.json();
+/** Effect of news events on prices. Options: asset, type, limit. */
+function getCausality(options = {}) {
+  return request('GET', '/api/analytics/causality', options);
 }
 
-// =============================================================================
-// CREDIBILITY & IMPACT
-// =============================================================================
-
-/**
- * Get source credibility scores
- * @param {Object} options - Query options
- * @returns {Promise<Object>} Credibility data
- */
-async function getCredibility(options = {}) {
-  const params = new URLSearchParams({
-    source: options.source || '',
-    ...options
-  });
-  const response = await fetch(`${BASE_URL}/api/analytics/credibility?${params}`);
-  return response.json();
+/** Topics with little coverage. Periods: 24h, 7d, 30d. Options: period, severity, topic. */
+function getCoverageGaps(options = {}) {
+  return request('GET', '/api/coverage-gap', options);
 }
 
-/**
- * Get news impact analysis
- * @param {string} articleId - Article ID
- * @returns {Promise<Object>} Impact data
- */
-async function getImpact(articleId) {
-  const response = await fetch(`${BASE_URL}/api/analytics/impact?id=${articleId}`);
-  return response.json();
+/** Articles grouped into events, with the outlet that was first. Options: limit, category. */
+function getStories(options = {}) {
+  return request('GET', '/api/stories', options);
 }
 
-// =============================================================================
-// CORRELATIONS & HEATMAPS
-// =============================================================================
-
-/**
- * Get news-price correlations
- * @param {Object} options - Query options
- * @returns {Promise<Object>} Correlation data
- */
-async function getCorrelations(options = {}) {
-  const params = new URLSearchParams({
-    asset: options.asset || 'BTC',
-    period: options.period || '30d',
-    ...options
-  });
-  const response = await fetch(`${BASE_URL}/api/analytics/correlations?${params}`);
-  return response.json();
+/** Outlets ranked by how often they were first. Options: limit, category. */
+function getSourceLeaderboard(options = {}) {
+  return request('GET', '/api/sources/leaderboard', options);
 }
 
-/**
- * Get analytics heatmap
- * @param {Object} options - Query options
- * @returns {Promise<Object>} Heatmap data
- */
-async function getHeatmap(options = {}) {
-  const params = new URLSearchParams({
-    metric: options.metric || 'sentiment',
-    period: options.period || '7d',
-    ...options
-  });
-  const response = await fetch(`${BASE_URL}/api/analytics/heatmap?${params}`);
-  return response.json();
+/** Which feeds are answering. Options: status, category. */
+function getSourceHealth(options = {}) {
+  return request('GET', '/api/sources/health', options);
 }
-
-// =============================================================================
-// STATISTICS & REPORTS
-// =============================================================================
-
-/**
- * Get aggregated statistics
- * @param {Object} options - Query options
- * @returns {Promise<Object>} Statistics
- */
-async function getStatistics(options = {}) {
-  const params = new URLSearchParams({
-    period: options.period || '30d',
-    ...options
-  });
-  const response = await fetch(`${BASE_URL}/api/analytics/statistics?${params}`);
-  return response.json();
-}
-
-/**
- * Get available reports
- * @param {Object} options - Query options
- * @returns {Promise<Object>} Reports list
- */
-async function getReports(options = {}) {
-  const params = new URLSearchParams({
-    type: options.type || 'all',
-    limit: options.limit || 20,
-    ...options
-  });
-  const response = await fetch(`${BASE_URL}/api/analytics/reports?${params}`);
-  return response.json();
-}
-
-/**
- * Get specific report
- * @param {string} reportId - Report ID
- * @returns {Promise<Object>} Report data
- */
-async function getReport(reportId) {
-  const response = await fetch(`${BASE_URL}/api/analytics/report?id=${reportId}`);
-  return response.json();
-}
-
-// =============================================================================
-// TIMELINE
-// =============================================================================
-
-/**
- * Get news timeline for topic
- * @param {string} topic - Topic to analyze
- * @param {Object} options - Query options
- * @returns {Promise<Object>} Timeline data
- */
-async function getTimeline(topic, options = {}) {
-  const params = new URLSearchParams({
-    topic,
-    period: options.period || '30d',
-    ...options
-  });
-  const response = await fetch(`${BASE_URL}/api/analytics/timeline?${params}`);
-  return response.json();
-}
-
-// =============================================================================
-// EXPORTS
-// =============================================================================
 
 module.exports = {
-  // Overview
-  getAnalyticsOverview,
-  getTrends,
-  getCoverageAnalysis,
-  
-  // Sentiment
-  getSentimentTrends,
-  getSourceAnalytics,
-  
-  // Volume
-  getNewsVolume,
-  getVelocity,
-  
-  // Credibility
+  getStats,
+  getHeadlineChanges,
+  getAnomalies,
   getCredibility,
-  getImpact,
-  
-  // Correlations
-  getCorrelations,
-  getHeatmap,
-  
-  // Statistics
-  getStatistics,
-  getReports,
-  getReport,
-  
-  // Timeline
-  getTimeline,
+  getNewsOnchain,
+  getCausality,
+  getCoverageGaps,
+  getStories,
+  getSourceLeaderboard,
+  getSourceHealth,
 };
 
-// =============================================================================
-// EXAMPLE USAGE
-// =============================================================================
+async function main() {
+  const { summary, bySource } = await getStats();
+  console.log(`${summary.totalArticles} articles from ${summary.activeSources} sources`);
+  for (const s of bySource.slice(0, 5)) console.log(`  ${s.source}: ${s.articleCount}`);
 
-async function runExamples() {
-  console.log('\n=== Analytics API Examples ===\n');
-  
-  try {
-    // Overview
-    console.log('1. Fetching analytics overview...');
-    const overview = await getAnalyticsOverview({ period: '24h' });
-    console.log(`   Total articles: ${overview.totalArticles || 'N/A'}`);
-    
-    // Trends
-    console.log('2. Fetching trends...');
-    const trends = await getTrends({ period: '7d' });
-    console.log(`   Trending topics: ${trends.topics?.length || 0}`);
-    
-    // Sentiment trends
-    console.log('3. Fetching BTC sentiment trends...');
-    const sentiment = await getSentimentTrends({ asset: 'BTC', period: '30d' });
-    console.log(`   Data points: ${sentiment.data?.length || 0}`);
-    
-    // News volume
-    console.log('4. Fetching news volume...');
-    const volume = await getNewsVolume({ period: '7d' });
-    console.log(`   Volume data: ${volume.data?.length || 0} intervals`);
-    
-    // Correlations
-    console.log('5. Fetching news-price correlations...');
-    const correlations = await getCorrelations({ asset: 'BTC' });
-    console.log(`   Correlation: ${correlations.correlation || 'N/A'}`);
-    
-    // Source analytics
-    console.log('6. Fetching source analytics...');
-    const sources = await getSourceAnalytics();
-    console.log(`   Sources tracked: ${sources.data?.length || 0}`);
-    
-    // Statistics
-    console.log('7. Fetching statistics...');
-    const stats = await getStatistics({ period: '30d' });
-    console.log(`   Stats available: ${Object.keys(stats).length}`);
-    
-    // Reports
-    console.log('8. Fetching available reports...');
-    const reports = await getReports({ limit: 5 });
-    console.log(`   Reports: ${reports.data?.length || 0}`);
-    
-    console.log('\n✅ All analytics examples completed!\n');
-  } catch (error) {
-    console.error('Error:', error.message);
+  const { stories } = await getStories({ limit: 5 });
+  for (const s of stories) {
+    const first = s.originator ? s.originator.source : 'unknown';
+    console.log(`${s.title}\n  first: ${first}, outlets: ${s.outletCount}`);
   }
 }
 
-// Run if executed directly
 if (require.main === module) {
-  runExamples();
+  main().catch((error) => {
+    console.error(error.message);
+    process.exitCode = 1;
+  });
 }

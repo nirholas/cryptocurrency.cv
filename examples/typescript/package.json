@@ -1,42 +1,26 @@
 {
-  "name": "@crypto-news/typescript-sdk",
-  "version": "1.0.0",
-  "description": "TypeScript SDK for Free Crypto News API",
-  "main": "dist/sdk.js",
-  "types": "dist/sdk.d.ts",
-  "files": [
-    "dist",
-    "src"
-  ],
+  "name": "crypto-news-typescript-example",
+  "version": "2.0.0",
+  "private": true,
+  "description": "Small TypeScript client for the cryptocurrency.cv API",
+  "type": "module",
+  "main": "dist/crypto-news-sdk.js",
+  "types": "dist/crypto-news-sdk.d.ts",
   "scripts": {
     "build": "tsc",
     "dev": "tsc --watch",
-    "test": "vitest"
+    "start": "node dist/sdk.js"
   },
   "repository": {
     "type": "git",
     "url": "https://github.com/nirholas/cryptocurrency.cv.git"
   },
-  "keywords": [
-    "crypto",
-    "news",
-    "api",
-    "sdk",
-    "typescript",
-    "bitcoin",
-    "ethereum"
-  ],
-  "author": "Free Crypto News Team",
   "license": "SEE LICENSE IN LICENSE",
   "devDependencies": {
-    "@types/node": "^20.10.0",
-    "typescript": "^5.3.0",
-    "vitest": "^4.1.12"
-  },
-  "peerDependencies": {
-    "typescript": "^5.0.0"
+    "@types/node": "^22.0.0",
+    "typescript": "^5.3.0"
   },
   "engines": {
-    "node": "^22.20.0 || >=24.5.0"
+    "node": ">=20"
   }
 }

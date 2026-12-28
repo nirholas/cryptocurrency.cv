@@ -9,306 +9,186 @@
  */
 
 /**
- * AI API Examples - JavaScript/Node.js
- * Free Crypto News API - https://github.com/nirholas/cryptocurrency.cv
- * 
- * Examples for all AI-powered endpoints.
+ * AI: analysis of news text. Answers 503 when no AI provider is available.
+ *
+ * Run: node ai.js
  */
 
-const BASE_URL = 'https://cryptocurrency.cv';
+const BASE_URL = process.env.CRYPTO_NEWS_URL || 'https://cryptocurrency.cv';
+// Optional. Raises the limits; sold at https://cryptocurrency.cv/keys
+const API_KEY = process.env.CRYPTO_NEWS_API_KEY;
 
-// =============================================================================
-// POST /api/ai - Main AI Endpoint
-// =============================================================================
-
-async function aiRequest(action, options = {}) {
-  const response = await fetch(`${BASE_URL}/api/ai`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ action, ...options })
-  });
-  return response.json();
+async function request(method, path, values = {}) {
+  const url = new URL(path, BASE_URL);
+  const headers = API_KEY ? { 'X-API-Key': API_KEY } : {};
+  let body;
+  if (method === 'POST') {
+    headers['Content-Type'] = 'application/json';
+    body = JSON.stringify(values);
+  } else {
+    for (const [name, value] of Object.entries(values)) {
+      if (value !== undefined) url.searchParams.set(name, value);
+    }
+  }
+  const response = await fetch(url, { method, headers, body });
+  if (!response.ok) {
+    throw new Error(`${response.status} ${url.pathname}: ${await response.text()}`);
+  }
+  const type = response.headers.get('content-type') || '';
+  return type.includes('json') ? response.json() : response.text();
 }
 
-// =============================================================================
-// GET /api/sentiment - Sentiment Analysis
-// =============================================================================
-
-async function getSentiment({ asset, limit = 20 } = {}) {
-  const params = new URLSearchParams({ limit });
-  if (asset) params.append('asset', asset);
-  
-  const response = await fetch(`${BASE_URL}/api/sentiment?${params}`);
-  return response.json();
+/**
+ * One analysis of an article. Actions: summarize, sentiment, facts, factcheck, questions,
+ * categorize, translate. Options: options.
+ */
+function analyzeArticle(action, title, content, options = {}) {
+  return request('POST', '/api/ai', { action, title, content, ...options });
 }
 
-async function analyzeTextSentiment(title, content) {
-  return aiRequest('sentiment', { title, content });
+/**
+ * Sentiment of recent news. asset (a ticker) filters articles and distribution; market always
+ * covers all the news. Options: asset, limit.
+ */
+function getSentiment(options = {}) {
+  return request('GET', '/api/sentiment', options);
 }
 
-// =============================================================================
-// GET /api/summarize - Article Summarization
-// =============================================================================
-
-async function summarizeArticle(url) {
-  const response = await fetch(`${BASE_URL}/api/summarize?url=${encodeURIComponent(url)}`);
-  return response.json();
+/**
+ * Summaries of the latest articles. Styles: brief, detailed, bullet. Options: limit, source,
+ * style.
+ */
+function summarizeNews(options = {}) {
+  return request('GET', '/api/summarize', options);
 }
 
-async function summarizeText(text, maxLength = 200) {
-  return aiRequest('summarize', { text, max_length: maxLength });
+/** Summary of a text or a page. Types: sentence, paragraph, bullets. Options: text, url, type. */
+function summarizeText(options = {}) {
+  return request('POST', '/api/ai/summarize', options);
 }
 
-// =============================================================================
-// GET /api/ask - Ask AI Questions
-// =============================================================================
-
-async function askAI(question, context) {
-  const params = new URLSearchParams({ q: question });
-  if (context) params.append('context', context);
-  
-  const response = await fetch(`${BASE_URL}/api/ask?${params}`);
-  return response.json();
+/** Answer to a question about crypto news. */
+function askQuestion(q) {
+  return request('GET', '/api/ask', { q });
 }
 
-// =============================================================================
-// GET /api/ai/brief - Market Brief
-// =============================================================================
-
-async function getMarketBrief() {
-  const response = await fetch(`${BASE_URL}/api/ai/brief`);
-  return response.json();
+/** Briefing for a day (YYYY-MM-DD). Options: date, format. */
+function getMarketBrief(options = {}) {
+  return request('GET', '/api/ai/brief', options);
 }
 
-// =============================================================================
-// POST /api/ai/debate - AI Debate
-// =============================================================================
-
-async function aiDebate(topic) {
-  const response = await fetch(`${BASE_URL}/api/ai/debate`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ topic })
-  });
-  return response.json();
+/** Bull and bear case for a topic. */
+function debate(topic) {
+  return request('POST', '/api/ai/debate', { topic });
 }
 
-// =============================================================================
-// POST /api/ai/counter - Counter Arguments
-// =============================================================================
-
-async function getCounterArguments(claim) {
-  const response = await fetch(`${BASE_URL}/api/ai/counter`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ claim })
-  });
-  return response.json();
+/** Counter-arguments to a claim. Options: context. */
+function getCounterArguments(claim, options = {}) {
+  return request('POST', '/api/ai/counter', { claim, ...options });
 }
 
-// =============================================================================
-// GET /api/ai/oracle - Price Oracle/Prediction
-// =============================================================================
-
-async function getOraclePrediction(asset = 'BTC') {
-  const response = await fetch(`${BASE_URL}/api/ai/oracle?asset=${asset}`);
-  return response.json();
+/** Plain explanation of a crypto topic. Options: includePrice. */
+function explainTopic(topic, options = {}) {
+  return request('GET', '/api/ai/explain', { topic, ...options });
 }
 
-// =============================================================================
-// GET /api/entities - Entity Extraction
-// =============================================================================
-
-async function extractEntities({ text, url } = {}) {
-  const params = new URLSearchParams();
-  if (text) params.append('text', text);
-  if (url) params.append('url', url);
-  
-  const response = await fetch(`${BASE_URL}/api/entities?${params}`);
-  return response.json();
+/** Longer research on a topic. Options: mode. */
+function researchTopic(topic, options = {}) {
+  return request('GET', '/api/ai/research', { topic, ...options });
 }
 
-// =============================================================================
-// GET /api/ai/relationships - Entity Relationships
-// =============================================================================
-
-async function getRelationships(entity) {
-  const params = entity ? `?entity=${encodeURIComponent(entity)}` : '';
-  const response = await fetch(`${BASE_URL}/api/ai/relationships${params}`);
-  return response.json();
+/** People, companies and coins named in a text. Options: types. */
+function extractEntities(text, options = {}) {
+  return request('POST', '/api/ai/entities', { text, ...options });
 }
 
-// =============================================================================
-// GET /api/narratives - Narrative Detection
-// =============================================================================
-
-async function getNarratives(limit = 10) {
-  const response = await fetch(`${BASE_URL}/api/narratives?limit=${limit}`);
-  return response.json();
+/** Entities mentioned most in recent news. Options: type, min_mentions, limit. */
+function getEntities(options = {}) {
+  return request('GET', '/api/entities', options);
 }
 
-// =============================================================================
-// GET /api/claims - Claim Detection
-// =============================================================================
-
-async function getClaims(limit = 20) {
-  const response = await fetch(`${BASE_URL}/api/claims?limit=${limit}`);
-  return response.json();
+/** Who did what to whom, read from recent news. Options: action, actor_type, sentiment, limit. */
+function getRelationships(options = {}) {
+  return request('GET', '/api/relationships', options);
 }
 
-// =============================================================================
-// GET /api/clickbait - Clickbait Detection
-// =============================================================================
-
-async function detectClickbait({ title, limit = 20 } = {}) {
-  const params = new URLSearchParams({ limit });
-  if (title) params.append('title', title);
-  
-  const response = await fetch(`${BASE_URL}/api/clickbait?${params}`);
-  return response.json();
+/** Market narratives in recent coverage. Options: limit, emerging. */
+function getNarratives(options = {}) {
+  return request('GET', '/api/narratives', options);
 }
 
-// =============================================================================
-// GET /api/factcheck - Fact Checking
-// =============================================================================
-
-async function factcheck(claim) {
-  const response = await fetch(`${BASE_URL}/api/factcheck?claim=${encodeURIComponent(claim)}`);
-  return response.json();
+/** Claims an article makes. */
+function extractClaims(title, content) {
+  return request('POST', '/api/claims', { title, content });
 }
 
-// =============================================================================
-// POST /api/detect/ai-content - AI Content Detection
-// =============================================================================
-
-async function detectAIContent(text) {
-  const response = await fetch(`${BASE_URL}/api/detect/ai-content`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ text })
-  });
-  return response.json();
+/** Kind of event an article reports. */
+function classifyEvent(title, content) {
+  return request('POST', '/api/classify', { title, content });
 }
 
-// =============================================================================
-// GET /api/classify - Article Classification
-// =============================================================================
-
-async function classifyArticle({ text, url } = {}) {
-  const params = new URLSearchParams();
-  if (text) params.append('text', text);
-  if (url) params.append('url', url);
-  
-  const response = await fetch(`${BASE_URL}/api/classify?${params}`);
-  return response.json();
+/** Clickbait scores for recent headlines. Options: limit, threshold. */
+function detectClickbait(options = {}) {
+  return request('GET', '/api/clickbait', options);
 }
 
-// =============================================================================
-// GET /api/origins - Source Origin Tracking
-// =============================================================================
-
-async function getOrigins({ story, limit = 10 } = {}) {
-  const params = new URLSearchParams({ limit });
-  if (story) params.append('story', story);
-  
-  const response = await fetch(`${BASE_URL}/api/origins?${params}`);
-  return response.json();
+/** Claims found in recent headlines, with a confidence level. Options: limit, type, confidence. */
+function getFactChecks(options = {}) {
+  return request('GET', '/api/factcheck', options);
 }
 
-// =============================================================================
-// EXPORTS
-// =============================================================================
+/** Whether a text looks AI-written. Options: quick. */
+function detectAiContent(text, options = {}) {
+  return request('POST', '/api/detect/ai-content', { text, ...options });
+}
+
+/** Translation of a text. */
+function translateText(text, targetLocale) {
+  return request('POST', '/api/translate', { text, targetLocale });
+}
+
+/** Where recent stories came from. Options: q, source_type, limit. */
+function getOrigins(options = {}) {
+  return request('GET', '/api/origins', options);
+}
 
 module.exports = {
-  aiRequest,
+  analyzeArticle,
   getSentiment,
-  analyzeTextSentiment,
-  summarizeArticle,
+  summarizeNews,
   summarizeText,
-  askAI,
+  askQuestion,
   getMarketBrief,
-  aiDebate,
+  debate,
   getCounterArguments,
-  getOraclePrediction,
+  explainTopic,
+  researchTopic,
   extractEntities,
+  getEntities,
   getRelationships,
   getNarratives,
-  getClaims,
+  extractClaims,
+  classifyEvent,
   detectClickbait,
-  factcheck,
-  detectAIContent,
-  classifyArticle,
+  getFactChecks,
+  detectAiContent,
+  translateText,
   getOrigins,
-  BASE_URL
 };
 
-// =============================================================================
-// EXAMPLE USAGE
-// =============================================================================
+async function main() {
+  const { market, distribution } = await getSentiment({ asset: 'BTC' });
+  console.log(`Market: ${market.overall}. ${market.summary}`);
+  console.log(`BTC articles: ${distribution.bullish} bullish, ${distribution.bearish} bearish`);
 
-async function runExamples() {
-  console.log('\n' + '='.repeat(60));
-  console.log('FREE CRYPTO NEWS API - AI EXAMPLES (JavaScript)');
-  console.log('='.repeat(60));
-
-  // 1. Sentiment
-  console.log('\n📊 1. Sentiment Analysis');
-  const sentiment = await getSentiment({ asset: 'BTC', limit: 10 });
-  console.log('   Result:', JSON.stringify(sentiment).substring(0, 150) + '...');
-
-  // 2. Summarize
-  console.log('\n📝 2. Text Summarization');
-  const summary = await summarizeText(
-    'Bitcoin reached a new all-time high today as institutional investors continue to pour money into crypto markets.'
-  );
-  console.log('   Summary:', summary);
-
-  // 3. Ask AI
-  console.log('\n❓ 3. Ask AI');
-  const answer = await askAI('What is the current Bitcoin sentiment?');
-  console.log('   Answer:', answer);
-
-  // 4. Market Brief
-  console.log('\n📋 4. Market Brief');
-  const brief = await getMarketBrief();
-  console.log('   Brief:', brief);
-
-  // 5. Debate
-  console.log('\n🗣️ 5. AI Debate');
-  const debate = await aiDebate('Bitcoin will replace gold as a store of value');
-  console.log('   Debate:', JSON.stringify(debate).substring(0, 200) + '...');
-
-  // 6. Narratives
-  console.log('\n📈 6. Emerging Narratives');
-  const narratives = await getNarratives(5);
-  console.log('   Narratives:', narratives);
-
-  // 7. Entity Extraction
-  console.log('\n🏷️ 7. Entity Extraction');
-  const entities = await extractEntities({
-    text: 'Vitalik Buterin announced a major Ethereum upgrade while Coinbase listed new tokens'
-  });
-  console.log('   Entities:', entities);
-
-  // 8. Clickbait Detection
-  console.log('\n🎣 8. Clickbait Detection');
-  const clickbait = await detectClickbait({
-    title: "You WON'T BELIEVE what Bitcoin just did!!!"
-  });
-  console.log('   Clickbait:', clickbait);
-
-  // 9. AI Content Detection
-  console.log('\n🤖 9. AI Content Detection');
-  const aiDetect = await detectAIContent(
-    'This is a sample text to check if it was written by AI.'
-  );
-  console.log('   AI Detection:', aiDetect);
-
-  console.log('\n' + '='.repeat(60));
-  console.log('All AI examples completed!');
-  console.log('='.repeat(60));
+  const { answer, citations } = await askQuestion('What happened to Bitcoin this week?');
+  console.log(answer);
+  for (const c of citations) console.log(`  ${c.source}: ${c.title}`);
 }
 
 if (require.main === module) {
-  runExamples().catch(console.error);
+  main().catch((error) => {
+    console.error(error.message);
+    process.exitCode = 1;
+  });
 }

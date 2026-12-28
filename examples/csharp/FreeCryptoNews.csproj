@@ -8,4 +8,9 @@
     <RootNamespace>FreeCryptoNews</RootNamespace>
   </PropertyGroup>
 
+  <ItemGroup>
+    <!-- Reads the event stream. Part of .NET itself from version 10. -->
+    <PackageReference Include="System.Net.ServerSentEvents" Version="9.0.0" />
+  </ItemGroup>
+
 </Project>

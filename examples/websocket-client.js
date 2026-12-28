@@ -11,7 +11,9 @@
 /**
  * WebSocket Client Example v2.0
  * 
- * Demonstrates using the WebSocket server for real-time crypto data:
+ * Talks to ws-server.js, the WebSocket server in this repository, which you run yourself
+ * (node ws-server.js, or Dockerfile.ws). The hosted API has no WebSocket endpoint: use
+ * realtime-stream.js there. The server sends:
  * - News streaming
  * - Live price updates
  * - Whale alerts
@@ -139,7 +141,7 @@ class CryptoWebSocketClient {
         break;
         
       case 'alert':
-        console.log(`🔔 Alert: ${clean(message.data.name)}`);
+        console.log(`🔔 Alert: ${clean(message.data.ruleName)}`);
         this.handlers.alert(message.data);
         break;
         
@@ -316,7 +318,7 @@ const client = new CryptoWebSocketClient({
   },
   
   onAlert: (alert) => {
-    console.log(`\n🔔 ALERT TRIGGERED: ${alert.name}`);
+    console.log(`\n🔔 ALERT TRIGGERED: ${alert.ruleName}`);
     console.log(`   Condition: ${alert.condition.type}`);
   },
   

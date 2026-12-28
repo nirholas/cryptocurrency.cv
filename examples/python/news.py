@@ -8,345 +8,115 @@
 # Unauthorized copying, modification, or distribution is strictly prohibited.
 # For licensing inquiries: nirholas@users.noreply.github.com
 
-"""
-News API Examples - Python
-Free Crypto News API - https://github.com/nirholas/cryptocurrency.cv
+"""News: headlines, search, sources and topics.
 
-Examples for all news-related endpoints.
+Run: python news.py
 """
+
+import os
 
 import requests
-import json
-from typing import Optional, List
-from datetime import datetime, timedelta
 
-BASE_URL = "https://cryptocurrency.cv"
-
-
-# =============================================================================
-# GET /api/news - Main News Feed
-# =============================================================================
-
-def get_news(limit: int = 20, category: Optional[str] = None, 
-             source: Optional[str] = None) -> dict:
-    """
-    Fetch aggregated news from all sources.
-    
-    Args:
-        limit: Number of articles (default: 20, max: 100)
-        category: Filter by category (bitcoin, ethereum, defi, nft, etc.)
-        source: Filter by source (coindesk, cointelegraph, etc.)
-    
-    Returns:
-        List of news articles
-    """
-    params = {"limit": limit}
-    if category:
-        params["category"] = category
-    if source:
-        params["source"] = source
-    
-    response = requests.get(f"{BASE_URL}/api/news", params=params)
-    return response.json()
+BASE_URL = os.environ.get("CRYPTO_NEWS_URL", "https://cryptocurrency.cv")
+# Optional. Raises the limits; sold at https://cryptocurrency.cv/keys
+API_KEY = os.environ.get("CRYPTO_NEWS_API_KEY")
 
 
-# Example usage
-if __name__ == "__main__":
-    # Basic fetch
-    news = get_news(limit=5)
-    print("=== Latest News ===")
-    for article in news.get("articles", news)[:5]:
-        print(f"- {article.get('title', 'No title')}")
-    
-    # Filter by category
-    bitcoin_news = get_news(limit=5, category="bitcoin")
-    print("\n=== Bitcoin News ===")
-    for article in bitcoin_news.get("articles", bitcoin_news)[:5]:
-        print(f"- {article.get('title', 'No title')}")
+def request(method, path, **values):
+    """Call the API. Returns parsed JSON, or text for feeds and files."""
+    values = {name: value for name, value in values.items() if value is not None}
+    kwargs = {"json": values} if method == "POST" else {
+        "params": {k: str(v).lower() if isinstance(v, bool) else v for k, v in values.items()}
+    }
+    headers = {"X-API-Key": API_KEY} if API_KEY else {}
+    response = requests.request(method, BASE_URL + path, headers=headers, timeout=60, **kwargs)
+    response.raise_for_status()
+    if "json" in response.headers.get("content-type", ""):
+        return response.json()
+    return response.text
 
 
-# =============================================================================
-# GET /api/news/international - International News
-# =============================================================================
-
-def get_international_news(lang: Optional[str] = None, 
-                           translate: bool = True) -> dict:
-    """
-    Fetch news from 75 international sources in 18 languages.
-    
-    Args:
-        lang: Language code (ko, zh, ja, es, de, fr, etc.)
-        translate: Auto-translate to English (default: True)
-    
-    Returns:
-        International news articles with optional translation
-    """
-    params = {"translate": str(translate).lower()}
-    if lang:
-        params["lang"] = lang
-    
-    response = requests.get(f"{BASE_URL}/api/news/international", params=params)
-    return response.json()
+def get_news(
+        limit=None, page=None, category=None, source=None, from_=None, to=None, sort=None,
+        lang=None):
+    """Latest headlines. At most 3 without a key."""
+    return request("GET", "/api/news",
+        limit=limit, page=page, category=category, source=source, to=to, sort=sort, lang=lang,
+        **{"from": from_})
 
 
-# =============================================================================
-# POST /api/news/extract - Extract Article Content
-# =============================================================================
-
-def extract_article(url: str) -> dict:
-    """
-    Extract full article content from any URL.
-    
-    Args:
-        url: Article URL to extract content from
-    
-    Returns:
-        Extracted article with title, content, images, etc.
-    """
-    response = requests.post(
-        f"{BASE_URL}/api/news/extract",
-        json={"url": url},
-        headers={"Content-Type": "application/json"}
-    )
-    return response.json()
+def get_international_news(language=None, region=None, translate=None, limit=None):
+    """Headlines in other languages, for example language "ko"."""
+    return request("GET", "/api/news/international",
+        language=language, region=region, translate=translate, limit=limit)
 
 
-# =============================================================================
-# GET /api/news/categories - Available Categories
-# =============================================================================
-
-def get_categories() -> dict:
-    """
-    Get all available news categories with article counts.
-    
-    Returns:
-        List of categories with metadata
-    """
-    response = requests.get(f"{BASE_URL}/api/news/categories")
-    return response.json()
+def get_categories():
+    """News categories with their source counts."""
+    return request("GET", "/api/news/categories")
 
 
-# =============================================================================
-# GET /api/bitcoin - Bitcoin-specific News
-# =============================================================================
-
-def get_bitcoin_news(limit: int = 20) -> dict:
-    """
-    Get Bitcoin-specific news and analysis.
-    
-    Args:
-        limit: Number of articles
-    
-    Returns:
-        Bitcoin news articles
-    """
-    response = requests.get(f"{BASE_URL}/api/bitcoin", params={"limit": limit})
-    return response.json()
+def get_bitcoin_news(limit=None, lang=None):
+    """Bitcoin headlines."""
+    return request("GET", "/api/bitcoin", limit=limit, lang=lang)
 
 
-# =============================================================================
-# GET /api/defi - DeFi News
-# =============================================================================
-
-def get_defi_news(limit: int = 20) -> dict:
-    """
-    Get DeFi protocol news and updates.
-    
-    Args:
-        limit: Number of articles
-    
-    Returns:
-        DeFi news articles
-    """
-    response = requests.get(f"{BASE_URL}/api/defi", params={"limit": limit})
-    return response.json()
+def get_defi_news(limit=None, lang=None):
+    """DeFi headlines."""
+    return request("GET", "/api/defi", limit=limit, lang=lang)
 
 
-# =============================================================================
-# GET /api/breaking - Breaking News
-# =============================================================================
-
-def get_breaking_news() -> dict:
-    """
-    Get breaking/urgent news from the last hour.
-    
-    Returns:
-        Breaking news articles
-    """
-    response = requests.get(f"{BASE_URL}/api/breaking")
-    return response.json()
+def get_breaking_news(limit=None, priority=None, lang=None):
+    """Articles from the last two hours."""
+    return request("GET", "/api/breaking", limit=limit, priority=priority, lang=lang)
 
 
-# =============================================================================
-# GET /api/search - Search News
-# =============================================================================
-
-def search_news(query: str, limit: int = 20, 
-                from_date: Optional[str] = None,
-                to_date: Optional[str] = None) -> dict:
-    """
-    Full-text search across all news articles.
-    
-    Args:
-        query: Search query
-        limit: Number of results
-        from_date: Start date (YYYY-MM-DD)
-        to_date: End date (YYYY-MM-DD)
-    
-    Returns:
-        Search results
-    """
-    params = {"q": query, "limit": limit}
-    if from_date:
-        params["from"] = from_date
-    if to_date:
-        params["to"] = to_date
-    
-    response = requests.get(f"{BASE_URL}/api/search", params=params)
-    return response.json()
+def search_news(q, limit=None, semantic=None, lang=None):
+    """Search recent headlines and descriptions. Past dates are in the archive."""
+    return request("GET", "/api/search", q=q, limit=limit, semantic=semantic, lang=lang)
 
 
-# =============================================================================
-# GET /api/trending - Trending Topics
-# =============================================================================
-
-def get_trending(limit: int = 10) -> dict:
-    """
-    Get trending topics and keywords.
-    
-    Args:
-        limit: Number of trending items
-    
-    Returns:
-        Trending topics with scores
-    """
-    response = requests.get(f"{BASE_URL}/api/trending", params={"limit": limit})
-    return response.json()
+def get_trending(limit=None, hours=None):
+    """Topics by number of mentions."""
+    return request("GET", "/api/trending", limit=limit, hours=hours)
 
 
-# =============================================================================
-# GET /api/sources - Available Sources
-# =============================================================================
-
-def get_sources() -> dict:
-    """
-    Get all available news sources with metadata.
-    
-    Returns:
-        List of sources with article counts
-    """
-    response = requests.get(f"{BASE_URL}/api/sources")
-    return response.json()
+def get_sources(category=None, tier=None, search=None, page=None, limit=None):
+    """News sources. Use a source's key as the source filter."""
+    return request("GET", "/api/sources",
+        category=category, tier=tier, search=search, page=page, limit=limit)
 
 
-# =============================================================================
-# GET /api/digest - AI Daily Digest
-# =============================================================================
-
-def get_digest(date: Optional[str] = None) -> dict:
-    """
-    Get AI-generated daily news digest.
-    
-    Args:
-        date: Date for digest (YYYY-MM-DD), defaults to today
-    
-    Returns:
-        AI-summarized daily digest
-    """
-    params = {}
-    if date:
-        params["date"] = date
-    
-    response = requests.get(f"{BASE_URL}/api/digest", params=params)
-    return response.json()
+def get_digest(period=None, format=None):
+    """Digest of the last 6h, 12h or 24h."""
+    return request("GET", "/api/digest", period=period, format=format)
 
 
-# =============================================================================
-# GET /api/tags - Browse by Tags
-# =============================================================================
-
-def get_tags() -> dict:
-    """
-    Get all available tags/topics.
-    
-    Returns:
-        List of tags with article counts
-    """
-    response = requests.get(f"{BASE_URL}/api/tags")
-    return response.json()
+def get_tags(category=None, sort=None):
+    """Topic tags."""
+    return request("GET", "/api/tags", category=category, sort=sort)
 
 
-def get_tag_articles(slug: str, limit: int = 20) -> dict:
-    """
-    Get articles for a specific tag.
-    
-    Args:
-        slug: Tag slug (e.g., "bitcoin", "ethereum")
-        limit: Number of articles
-    
-    Returns:
-        Articles for the tag
-    """
-    response = requests.get(f"{BASE_URL}/api/tags/{slug}", params={"limit": limit})
-    return response.json()
+def get_tag_articles(slug):
+    """Articles for one tag."""
+    return request("GET", f"/api/tags/{slug}")
 
 
-# =============================================================================
-# COMPLETE EXAMPLES
-# =============================================================================
+def extract_article(url):
+    """Title, author and date read from an article page."""
+    return request("POST", "/api/news/extract", url=url)
+
+
+def main():
+    for a in get_news(limit=3)["articles"]:
+        print(f"{a['source']}: {a['title']}\n  {a['link']}")
+
+    topics = get_trending(limit=5)["trending"]
+    print("Trending:", ", ".join(f"{t['topic']} ({t['count']})" for t in topics))
+
+    found = search_news("ethereum etf", limit=3)
+    print(f"Search: {found['totalCount']} articles about 'ethereum etf'")
+
 
 if __name__ == "__main__":
-    print("\n" + "="*60)
-    print("FREE CRYPTO NEWS API - PYTHON EXAMPLES")
-    print("="*60)
-    
-    # 1. Basic News
-    print("\n📰 1. Latest News (5 articles)")
-    news = get_news(limit=5)
-    for i, article in enumerate(news.get("articles", news)[:5], 1):
-        print(f"   {i}. {article.get('title', 'N/A')[:60]}...")
-    
-    # 2. Category Filter
-    print("\n₿ 2. Bitcoin News")
-    btc = get_bitcoin_news(limit=3)
-    for article in btc.get("articles", btc)[:3]:
-        print(f"   - {article.get('title', 'N/A')[:60]}...")
-    
-    # 3. Search
-    print("\n🔍 3. Search 'Ethereum ETF'")
-    results = search_news("Ethereum ETF", limit=3)
-    for article in results.get("articles", results)[:3]:
-        print(f"   - {article.get('title', 'N/A')[:60]}...")
-    
-    # 4. Trending
-    print("\n🔥 4. Trending Topics")
-    trending = get_trending(limit=5)
-    for topic in trending.get("topics", trending)[:5]:
-        if isinstance(topic, dict):
-            print(f"   - {topic.get('keyword', topic)}")
-        else:
-            print(f"   - {topic}")
-    
-    # 5. International
-    print("\n🌏 5. Korean News (translated)")
-    intl = get_international_news(lang="ko")
-    for article in intl.get("articles", intl)[:3]:
-        print(f"   - {article.get('title', 'N/A')[:60]}...")
-    
-    # 6. Breaking
-    print("\n⚡ 6. Breaking News")
-    breaking = get_breaking_news()
-    for article in breaking.get("articles", breaking)[:3]:
-        print(f"   - {article.get('title', 'N/A')[:60]}...")
-    
-    # 7. Digest
-    print("\n📋 7. Daily Digest")
-    digest = get_digest()
-    if isinstance(digest, dict) and "summary" in digest:
-        print(f"   {digest['summary'][:200]}...")
-    else:
-        print("   Digest available via API")
-    
-    print("\n" + "="*60)
-    print("All examples completed! See source code for more options.")
-    print("="*60)
+    main()

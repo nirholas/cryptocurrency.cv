@@ -9,199 +9,136 @@
  */
 
 /**
- * DeFi API Examples - JavaScript/Node.js
- * Free Crypto News API - https://github.com/nirholas/cryptocurrency.cv
+ * DeFi: value locked, yields, stablecoins and DEX volume.
  *
- * Examples for DeFi endpoints: yields, stablecoins, protocol health,
- * bridges, and DEX volumes.
+ * Run: node defi.js
  */
 
-const BASE_URL = 'https://cryptocurrency.cv';
+const BASE_URL = process.env.CRYPTO_NEWS_URL || 'https://cryptocurrency.cv';
+// Optional. Raises the limits; sold at https://cryptocurrency.cv/keys
+const API_KEY = process.env.CRYPTO_NEWS_API_KEY;
 
-async function fetchJSON(url) {
-  const response = await fetch(url);
-  if (!response.ok) throw new Error(`HTTP ${response.status}: ${response.statusText}`);
-  return response.json();
+async function request(method, path, values = {}) {
+  const url = new URL(path, BASE_URL);
+  const headers = API_KEY ? { 'X-API-Key': API_KEY } : {};
+  let body;
+  if (method === 'POST') {
+    headers['Content-Type'] = 'application/json';
+    body = JSON.stringify(values);
+  } else {
+    for (const [name, value] of Object.entries(values)) {
+      if (value !== undefined) url.searchParams.set(name, value);
+    }
+  }
+  const response = await fetch(url, { method, headers, body });
+  if (!response.ok) {
+    throw new Error(`${response.status} ${url.pathname}: ${await response.text()}`);
+  }
+  const type = response.headers.get('content-type') || '';
+  return type.includes('json') ? response.json() : response.text();
 }
 
-// =============================================================================
-// DeFi Overview & Summary
-// =============================================================================
-
-async function getDefi(limit = 20) {
-  return fetchJSON(`${BASE_URL}/api/defi?limit=${limit}`);
+/** Total value locked, top protocols and yields. */
+function getDefiSummary() {
+  return request('GET', '/api/defi/summary');
 }
 
-async function getDefiSummary() {
-  return fetchJSON(`${BASE_URL}/api/defi/summary`);
+/** Health score of a protocol. Options: protocol, category, chain. */
+function getProtocolHealth(options = {}) {
+  return request('GET', '/api/defi/protocol-health', options);
 }
 
-// =============================================================================
-// Protocol Health
-// =============================================================================
-
-async function getProtocolHealth(protocol) {
-  const url = new URL(`${BASE_URL}/api/defi/protocol-health`);
-  if (protocol) url.searchParams.set('protocol', protocol);
-  return fetchJSON(url.toString());
+/** Yield pools. Options: chain, project, stable, limit. */
+function getYields(options = {}) {
+  return request('GET', '/api/defi/yields', options);
 }
 
-// =============================================================================
-// DeFi Yields
-// =============================================================================
-
-async function getDefiYields({ chain, project, stablecoin } = {}) {
-  const url = new URL(`${BASE_URL}/api/defi/yields`);
-  if (chain) url.searchParams.set('chain', chain);
-  if (project) url.searchParams.set('project', project);
-  if (stablecoin) url.searchParams.set('stablecoin', 'true');
-  return fetchJSON(url.toString());
+/** Yield pools matching a word. */
+function searchYields(q) {
+  return request('GET', '/api/defi/yields/search', { q });
 }
 
-async function getYieldStats() {
-  return fetchJSON(`${BASE_URL}/api/defi/yields/stats`);
+/** Summary of all pools. */
+function getYieldStats() {
+  return request('GET', '/api/defi/yields/stats');
 }
 
-async function getYieldsByChain() {
-  return fetchJSON(`${BASE_URL}/api/defi/yields/chains`);
+/** Median yields. */
+function getMedianYields() {
+  return request('GET', '/api/defi/yields/median');
 }
 
-async function getYieldsByProject() {
-  return fetchJSON(`${BASE_URL}/api/defi/yields/projects`);
+/** History of one pool. Ids come from getYields. */
+function getPoolChart(poolId) {
+  return request('GET', `/api/defi/yields/${encodeURIComponent(poolId)}/chart`);
 }
 
-async function getMedianYields() {
-  return fetchJSON(`${BASE_URL}/api/defi/yields/median`);
+/** Stablecoins by supply. Options: limit. */
+function getStablecoins(options = {}) {
+  return request('GET', '/api/stablecoins', options);
 }
 
-async function getStablecoinYields() {
-  return fetchJSON(`${BASE_URL}/api/defi/yields/stablecoins`);
+/** One stablecoin. */
+function getStablecoin(symbol) {
+  return request('GET', `/api/stablecoins/${encodeURIComponent(symbol)}`);
 }
 
-async function searchYields(query) {
-  return fetchJSON(`${BASE_URL}/api/defi/yields/search?q=${encodeURIComponent(query)}`);
+/** Stablecoins away from their peg. */
+function getStablecoinDepegs() {
+  return request('GET', '/api/stablecoins/depeg');
 }
 
-async function getPoolChart(poolId) {
-  return fetchJSON(`${BASE_URL}/api/defi/yields/${poolId}/chart`);
+/** Share of supply per stablecoin. */
+function getStablecoinDominance() {
+  return request('GET', '/api/stablecoins/dominance');
 }
 
-// =============================================================================
-// Stablecoins
-// =============================================================================
-
-async function getStablecoins() {
-  return fetchJSON(`${BASE_URL}/api/stablecoins`);
+/** Changes in stablecoin supply. */
+function getStablecoinFlows() {
+  return request('GET', '/api/stablecoins/flows');
 }
 
-async function getStablecoin(symbol) {
-  return fetchJSON(`${BASE_URL}/api/stablecoins/${symbol}`);
+/** DEX volume by protocol. Options: chain, top. */
+function getDexVolumes(options = {}) {
+  return request('GET', '/api/dex-volumes', options);
 }
 
-async function getStablecoinDepeg() {
-  return fetchJSON(`${BASE_URL}/api/stablecoins/depeg`);
+/** Bridges and their volume. Options: bridgeId. */
+function getBridges(options = {}) {
+  return request('GET', '/api/bridges', options);
 }
 
-async function getStablecoinDominance() {
-  return fetchJSON(`${BASE_URL}/api/stablecoins/dominance`);
-}
+module.exports = {
+  getDefiSummary,
+  getProtocolHealth,
+  getYields,
+  searchYields,
+  getYieldStats,
+  getMedianYields,
+  getPoolChart,
+  getStablecoins,
+  getStablecoin,
+  getStablecoinDepegs,
+  getStablecoinDominance,
+  getStablecoinFlows,
+  getDexVolumes,
+  getBridges,
+};
 
-async function getStablecoinFlows() {
-  return fetchJSON(`${BASE_URL}/api/stablecoins/flows`);
-}
-
-async function getStablecoinChains() {
-  return fetchJSON(`${BASE_URL}/api/stablecoins/chains`);
-}
-
-// =============================================================================
-// DEX & Bridges
-// =============================================================================
-
-async function getDexVolumes() {
-  return fetchJSON(`${BASE_URL}/api/defi/dex-volumes`);
-}
-
-async function getDefiBridges() {
-  return fetchJSON(`${BASE_URL}/api/defi/bridges`);
-}
-
-async function getDefiStablecoins() {
-  return fetchJSON(`${BASE_URL}/api/defi/stablecoins`);
-}
-
-// =============================================================================
-// Run Examples
-// =============================================================================
-
-async function runExamples() {
-  console.log('\n' + '='.repeat(60));
-  console.log('FREE CRYPTO NEWS API - DEFI EXAMPLES (JavaScript)');
-  console.log('='.repeat(60));
-
-  console.log('\n🏦 1. DeFi Summary');
+async function main() {
   const summary = await getDefiSummary();
-  console.log('   Summary:', JSON.stringify(summary).slice(0, 200));
+  console.log(`Value locked: $${(summary.totalTvl / 1e9).toFixed(1)}B`);
+  for (const p of summary.topProtocols.slice(0, 5)) {
+    console.log(`  ${p.name}: $${(p.tvl / 1e9).toFixed(1)}B`);
+  }
 
-  console.log('\n❤️ 2. Protocol Health');
-  const health = await getProtocolHealth();
-  console.log('   Health:', JSON.stringify(health).slice(0, 200));
-
-  console.log('\n💰 3. DeFi Yields (Ethereum)');
-  const yields = await getDefiYields({ chain: 'ethereum' });
-  console.log('   Yields:', JSON.stringify(yields).slice(0, 200));
-
-  console.log('\n📊 4. Yield Stats');
-  const stats = await getYieldStats();
-  console.log('   Stats:', JSON.stringify(stats).slice(0, 200));
-
-  console.log('\n🪙 5. Stablecoins');
-  const stablecoins = await getStablecoins();
-  console.log('   Stablecoins:', JSON.stringify(stablecoins).slice(0, 200));
-
-  console.log('\n⚠️ 6. Depeg Monitor');
-  const depeg = await getStablecoinDepeg();
-  console.log('   Depeg:', JSON.stringify(depeg).slice(0, 200));
-
-  console.log('\n📈 7. DEX Volumes');
-  const dex = await getDexVolumes();
-  console.log('   DEX:', JSON.stringify(dex).slice(0, 200));
-
-  console.log('\n🌉 8. Bridges');
-  const bridges = await getDefiBridges();
-  console.log('   Bridges:', JSON.stringify(bridges).slice(0, 200));
-
-  console.log('\n' + '='.repeat(60));
-  console.log('All DeFi examples completed!');
-}
-
-// Export functions
-if (typeof module !== 'undefined' && module.exports) {
-  module.exports = {
-    getDefi,
-    getDefiSummary,
-    getProtocolHealth,
-    getDefiYields,
-    getYieldStats,
-    getYieldsByChain,
-    getYieldsByProject,
-    getMedianYields,
-    getStablecoinYields,
-    searchYields,
-    getPoolChart,
-    getStablecoins,
-    getStablecoin,
-    getStablecoinDepeg,
-    getStablecoinDominance,
-    getStablecoinFlows,
-    getStablecoinChains,
-    getDexVolumes,
-    getDefiBridges,
-    getDefiStablecoins,
-    runExamples,
-  };
+  const pools = await getYields({ stable: true, limit: 5 });
+  for (const p of pools) console.log(`${p.project} ${p.symbol} on ${p.chain}: ${p.apy.toFixed(2)}%`);
 }
 
 if (require.main === module) {
-  runExamples().catch(console.error);
+  main().catch((error) => {
+    console.error(error.message);
+    process.exitCode = 1;
+  });
 }

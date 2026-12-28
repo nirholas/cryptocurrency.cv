@@ -1,8 +1,8 @@
-# 🔔 Webhook, Telegram & Discord Alerts
+# Webhook, Telegram & Discord Alerts
 
-Deliver a triggered alert straight into your own system, a Telegram chat, or a Discord channel, instead of polling `/api/alerts` for changes.
+Get a message in your own system, a Telegram chat or a Discord channel when a new article matches your keywords.
 
-Every webhook we send is signed with HMAC-SHA256, so you can prove the request came from us and that nobody rewrote the price on the way.
+Every webhook we send is signed with HMAC-SHA256, so you can prove the request came from us and that nobody changed it on the way.
 
 ---
 
@@ -13,11 +13,13 @@ Every webhook we send is signed with HMAC-SHA256, so you can prove the request c
 | `webhook` | Any HTTPS URL you own | `webhookUrl` (`webhookSecret` optional, generated if omitted) |
 | `discord` | A Discord channel webhook | `discordWebhookUrl` |
 | `telegram` | A Telegram chat, group, or channel | `telegramBotToken`, `telegramChatId` |
-| `email` | The address on the alert | `email` (top level, not inside `delivery`) |
-| `push` | Browser web push | none |
 | `none` | Recorded only, nobody is notified | none |
 
-Every delivery gets a **5 second timeout**, **3 retries** with exponential back-off, and a per-host circuit breaker, so one dead endpoint never delays anybody else's alerts.
+Every delivery gets a **5 second timeout** and **3 retries** with exponential back-off.
+
+!!! warning "Before you start"
+    - **Choose a long, random `userId`** and keep it secret. There is no login: anyone who knows a `userId` can read and delete its alerts, including the webhook secret and bot token. `python3 -c "import secrets; print(secrets.token_urlsafe(24))"` makes a good one.
+    - **Trigger the check yourself.** Alerts are compared with the news when someone calls `GET /api/alerts?action=check`. Call it from your own scheduler, for example every 10 minutes: `*/10 * * * * curl -s "https://cryptocurrency.cv/api/alerts?action=check" > /dev/null`. Without a key you have 20 requests an hour.
 
 ---
 
@@ -27,12 +29,9 @@ Every delivery gets a **5 second timeout**, **3 retries** with exponential back-
 curl -sS -X POST https://cryptocurrency.cv/api/alerts \
   -H 'Content-Type: application/json' \
   -d '{
-    "type": "price",
-    "userId": "demo-user",
-    "coin": "Bitcoin",
-    "coinId": "bitcoin",
-    "condition": "above",
-    "threshold": 100000,
+    "type": "keyword",
+    "userId": "replace-with-a-long-random-id",
+    "keywords": ["etf", "lawsuit"],
     "notificationChannel": "webhook",
     "delivery": {
       "webhookUrl": "https://hooks.example.com/crypto-alerts"
@@ -40,50 +39,46 @@ curl -sS -X POST https://cryptocurrency.cv/api/alerts \
   }'
 ```
 
-Response:
+Keywords are matched anywhere in the headline and summary, so `sec` would also match "second". Add `"sources": ["coindesk"]` to watch only some sources, using `key` values from [`/api/sources`](utility-endpoints.md#news-sources).
+
+Response, shortened:
 
 ```json
 {
   "success": true,
   "alert": {
-    "id": "pa_9f2c1b",
-    "userId": "demo-user",
-    "coinId": "bitcoin",
-    "condition": "above",
-    "threshold": 100000,
+    "id": "ka_mk2x9a1b_4f7c2d1e",
+    "keywords": ["etf", "lawsuit"],
     "notifyVia": ["webhook"],
     "active": true,
-    "triggered": false,
-    "createdAt": "2026-08-28T00:00:00.000Z"
+    "createdAt": "2026-12-28T09:00:00.000Z"
   },
-  "webhookSecret": "3f8c…64 hex characters…a91d"
+  "webhookSecret": "3f8c0e5b7a..."
 }
 ```
 
-`webhookSecret` is returned **once**, at creation, and never again. Store it: it is the key you verify signatures with. Supply your own instead by adding `"webhookSecret": "…"` (16 characters minimum) inside `delivery`.
+Store `webhookSecret`: it is the key you verify signatures with. Supply your own instead by adding `"webhookSecret": "…"` (16 characters minimum) inside `delivery`.
 
 ---
 
 ## What we POST
 
-When the alert fires we send this JSON body, and only this body, to your URL:
+For every new article that matches, we send one request with this JSON body:
 
 ```json
 {
   "event": "alert.triggered",
-  "alertId": "pa_9f2c1b",
-  "type": "price_above",
-  "title": "Bitcoin (BTC)",
-  "message": "Bitcoin is now $100,412 (above $100,000)",
-  "triggeredAt": "2026-08-28T14:03:11.482Z",
-  "url": "https://cryptocurrency.cv/coin/bitcoin",
-  "coin": { "id": "bitcoin", "symbol": "btc", "name": "Bitcoin" },
-  "threshold": 100000,
-  "price": 100412
+  "alertId": "ka_mk2x9a1b_4f7c2d1e",
+  "type": "keyword",
+  "title": "Lawsuit filed over new ETF",
+  "message": "Matched etf, lawsuit in \"Lawsuit filed over new ETF\" (CoinDesk)",
+  "triggeredAt": "2026-12-28T09:10:02.482Z",
+  "url": "https://www.coindesk.com/example-article",
+  "keywords": ["etf", "lawsuit"]
 }
 ```
 
-Keyword alerts send `"type": "keyword"`, the article headline as `title`, the article link as `url`, and a `keywords` array instead of `coin` / `threshold` / `price`.
+`title` is the headline, `url` the article, and `keywords` the words that matched.
 
 Headers:
 
@@ -160,7 +155,7 @@ if __name__ == "__main__":
     app.run(port=8080)
 ```
 
-Return any 2xx status. A non-2xx response is retried up to three times, then recorded on the alert as `lastDelivery` with the status and error so you can see the failure without reading our logs.
+Return any 2xx status. Any other answer is retried up to three times, then dropped.
 
 ---
 
@@ -173,8 +168,8 @@ curl -sS -X POST https://cryptocurrency.cv/api/alerts \
   -H 'Content-Type: application/json' \
   -d '{
     "type": "keyword",
-    "userId": "demo-user",
-    "keywords": ["etf", "sec"],
+    "userId": "replace-with-a-long-random-id",
+    "keywords": ["etf", "lawsuit"],
     "notificationChannel": "telegram",
     "delivery": {
       "telegramBotToken": "123456789:AA-your-bot-token",
@@ -195,12 +190,9 @@ Create a channel webhook in **Server Settings → Integrations → Webhooks**, t
 curl -sS -X POST https://cryptocurrency.cv/api/alerts \
   -H 'Content-Type: application/json' \
   -d '{
-    "type": "price",
-    "userId": "demo-user",
-    "coin": "Ethereum",
-    "coinId": "ethereum",
-    "condition": "below",
-    "threshold": 2000,
+    "type": "keyword",
+    "userId": "replace-with-a-long-random-id",
+    "keywords": ["ethereum"],
     "notificationChannel": "discord",
     "delivery": {
       "discordWebhookUrl": "https://discord.com/api/webhooks/123456789/abcdef"
@@ -208,25 +200,22 @@ curl -sS -X POST https://cryptocurrency.cv/api/alerts \
   }'
 ```
 
-The alert arrives as a single embed: coin name and ticker as the title, the alert message as the description, and trigger / threshold / price as inline fields. Green when the price rose through the threshold, red when it fell.
+The alert arrives as a single embed with the headline as its title.
 
 ---
 
 ## Several channels at once
 
-Send `notifyVia` instead of `notificationChannel` to fan one alert out:
+Send `notifyVia` instead of `notificationChannel`:
 
 ```bash
 curl -sS -X POST https://cryptocurrency.cv/api/alerts \
   -H 'Content-Type: application/json' \
   -d '{
-    "type": "price",
-    "userId": "demo-user",
-    "coin": "Solana",
-    "coinId": "solana",
-    "condition": "above",
-    "threshold": 300,
-    "notifyVia": ["push", "webhook", "discord"],
+    "type": "keyword",
+    "userId": "replace-with-a-long-random-id",
+    "keywords": ["solana"],
+    "notifyVia": ["webhook", "discord"],
     "delivery": {
       "webhookUrl": "https://hooks.example.com/crypto-alerts",
       "discordWebhookUrl": "https://discord.com/api/webhooks/123456789/abcdef"
@@ -234,7 +223,19 @@ curl -sS -X POST https://cryptocurrency.cv/api/alerts \
   }'
 ```
 
-Channels are delivered in parallel, and one failing channel does not stop the others.
+One failing channel does not stop the others.
+
+---
+
+## List and delete your alerts
+
+```bash
+USER_ID=replace-with-a-long-random-id
+ALERT_ID=ka_your_alert_id
+
+curl -s "https://cryptocurrency.cv/api/alerts?userId=$USER_ID" | jq '.alerts.keywordAlerts'
+curl -s -X DELETE "https://cryptocurrency.cv/api/alerts?alertId=$ALERT_ID"
+```
 
 ---
 
@@ -246,7 +247,7 @@ Channels are delivered in parallel, and one failing channel does not stop the ot
 curl -sS -X PATCH https://cryptocurrency.cv/api/alerts \
   -H 'Content-Type: application/json' \
   -d '{
-    "alertId": "pa_9f2c1b",
+    "alertId": "ka_your_alert_id",
     "notificationChannel": "telegram",
     "delivery": {
       "telegramBotToken": "123456789:AA-your-bot-token",
@@ -285,6 +286,6 @@ Rules worth knowing:
 
 ## Related
 
-- [User Alerts Tutorial](user-alerts.md) — alert rules, conditions, and the polling API
-- [Real-Time SSE](realtime-sse.md) — stream alerts over `/api/alerts/stream` instead of receiving pushes
+- [Alert rules](user-alerts.md): price, volume and news conditions
+- [Real-time streams](realtime-sse.md)
 - [API Reference](../API.md)

@@ -8,449 +8,105 @@
 # Unauthorized copying, modification, or distribution is strictly prohibited.
 # For licensing inquiries: nirholas@users.noreply.github.com
 
-"""
-Portfolio & Alerts API Examples - Python
-Free Crypto News API - https://github.com/nirholas/cryptocurrency.cv
+"""Portfolio: news and figures for your coins, watchlist and alerts.
 
-Examples for portfolio management and alert endpoints.
+Run: python portfolio.py
 """
+
+import os
 
 import requests
-import json
-from typing import Optional, List
 
-BASE_URL = "https://cryptocurrency.cv"
-
-
-# =============================================================================
-# GET /api/portfolio - Get Portfolio
-# =============================================================================
-
-def get_portfolio(api_key: str) -> dict:
-    """
-    Get user's portfolio.
-    
-    Args:
-        api_key: Your API key
-    
-    Returns:
-        Portfolio holdings and value
-    """
-    headers = {"X-API-Key": api_key}
-    response = requests.get(f"{BASE_URL}/api/portfolio", headers=headers)
-    return response.json()
+BASE_URL = os.environ.get("CRYPTO_NEWS_URL", "https://cryptocurrency.cv")
+# Optional. Raises the limits; sold at https://cryptocurrency.cv/keys
+API_KEY = os.environ.get("CRYPTO_NEWS_API_KEY")
 
 
-# =============================================================================
-# POST /api/portfolio - Create/Update Portfolio
-# =============================================================================
-
-def create_portfolio(api_key: str, name: str, holdings: List[dict]) -> dict:
-    """
-    Create or update portfolio.
-    
-    Args:
-        api_key: Your API key
-        name: Portfolio name
-        holdings: List of holdings [{symbol, amount, price}]
-    
-    Returns:
-        Created portfolio
-    """
-    headers = {
-        "X-API-Key": api_key,
-        "Content-Type": "application/json"
+def request(method, path, **values):
+    """Call the API. Returns parsed JSON, or text for feeds and files."""
+    values = {name: value for name, value in values.items() if value is not None}
+    kwargs = {"json": values} if method == "POST" else {
+        "params": {k: str(v).lower() if isinstance(v, bool) else v for k, v in values.items()}
     }
-    payload = {
-        "name": name,
-        "holdings": holdings
-    }
-    response = requests.post(f"{BASE_URL}/api/portfolio", 
-                            headers=headers, json=payload)
-    return response.json()
+    headers = {"X-API-Key": API_KEY} if API_KEY else {}
+    response = requests.request(method, BASE_URL + path, headers=headers, timeout=60, **kwargs)
+    response.raise_for_status()
+    if "json" in response.headers.get("content-type", ""):
+        return response.json()
+    return response.text
 
 
-# =============================================================================
-# POST /api/portfolio/add - Add Holding
-# =============================================================================
-
-def add_holding(api_key: str, symbol: str, amount: float, price: float) -> dict:
-    """
-    Add a holding to portfolio.
-    
-    Args:
-        api_key: Your API key
-        symbol: Asset symbol (BTC, ETH, etc.)
-        amount: Amount of asset
-        price: Purchase price
-    
-    Returns:
-        Updated portfolio
-    """
-    headers = {
-        "X-API-Key": api_key,
-        "Content-Type": "application/json"
-    }
-    payload = {
-        "symbol": symbol,
-        "amount": amount,
-        "price": price
-    }
-    response = requests.post(f"{BASE_URL}/api/portfolio/add",
-                            headers=headers, json=payload)
-    return response.json()
+def get_portfolio_news(coins, limit=None, prices=None):
+    """News for a set of coins, comma-separated."""
+    return request("GET", "/api/portfolio", coins=coins, limit=limit, prices=prices)
 
 
-# =============================================================================
-# GET /api/portfolio/performance - Portfolio Performance
-# =============================================================================
-
-def get_portfolio_performance(api_key: str, period: str = "30d") -> dict:
-    """
-    Get portfolio performance over time.
-    
-    Args:
-        api_key: Your API key
-        period: Time period (7d, 30d, 90d, 1y)
-    
-    Returns:
-        Performance metrics
-    """
-    headers = {"X-API-Key": api_key}
-    params = {"period": period}
-    response = requests.get(f"{BASE_URL}/api/portfolio/performance",
-                           headers=headers, params=params)
-    return response.json()
+def get_performance(holdings, timeframe=None):
+    """Value over time. holdings: [{coinId, symbol, amount, buyPrice, buyDate}]."""
+    return request("POST", "/api/portfolio/performance", holdings=holdings, timeframe=timeframe)
 
 
-# =============================================================================
-# GET /api/portfolio/news - Portfolio-Related News
-# =============================================================================
-
-def get_portfolio_news(api_key: str, limit: int = 20) -> dict:
-    """
-    Get news related to portfolio holdings.
-    
-    Args:
-        api_key: Your API key
-        limit: Number of articles
-    
-    Returns:
-        News for portfolio assets
-    """
-    headers = {"X-API-Key": api_key}
-    params = {"limit": limit}
-    response = requests.get(f"{BASE_URL}/api/portfolio/news",
-                           headers=headers, params=params)
-    return response.json()
+def get_benchmark(coins, weights, days=None):
+    """Your mix against BTC and ETH. weights add up to 1."""
+    return request("GET", "/api/portfolio/benchmark", coins=coins, weights=weights, days=days)
 
 
-# =============================================================================
-# GET /api/alerts - Get Alerts
-# =============================================================================
-
-def get_alerts(api_key: str) -> dict:
-    """
-    Get all configured alerts.
-    
-    Args:
-        api_key: Your API key
-    
-    Returns:
-        List of alerts
-    """
-    headers = {"X-API-Key": api_key}
-    response = requests.get(f"{BASE_URL}/api/alerts", headers=headers)
-    return response.json()
+def get_correlation(coins, days=None):
+    """How your coins move together."""
+    return request("GET", "/api/portfolio/correlation", coins=coins, days=days)
 
 
-# =============================================================================
-# POST /api/alerts - Create Alert
-# =============================================================================
-
-def create_alert(api_key: str, type: str, asset: str, 
-                 condition: str, value: float,
-                 notification: str = "email") -> dict:
-    """
-    Create a new alert.
-    
-    Args:
-        api_key: Your API key
-        type: Alert type (price, sentiment, volume, news)
-        asset: Asset symbol
-        condition: Condition (above, below, change)
-        value: Trigger value
-        notification: Notification method (email, webhook, push)
-    
-    Returns:
-        Created alert
-    """
-    headers = {
-        "X-API-Key": api_key,
-        "Content-Type": "application/json"
-    }
-    payload = {
-        "type": type,
-        "asset": asset,
-        "condition": condition,
-        "value": value,
-        "notification": notification
-    }
-    response = requests.post(f"{BASE_URL}/api/alerts",
-                            headers=headers, json=payload)
-    return response.json()
+def get_tax_report(transactions, year=None, method=None):
+    """Gains and losses. transactions: [{date, type, asset, amount, price, fee}]."""
+    return request("POST", "/api/portfolio/tax-report",
+        transactions=transactions, year=year, method=method)
 
 
-# =============================================================================
-# DELETE /api/alerts/[id] - Delete Alert
-# =============================================================================
-
-def delete_alert(api_key: str, alert_id: str) -> dict:
-    """
-    Delete an alert.
-    
-    Args:
-        api_key: Your API key
-        alert_id: Alert ID
-    
-    Returns:
-        Deletion result
-    """
-    headers = {"X-API-Key": api_key}
-    response = requests.delete(f"{BASE_URL}/api/alerts/{alert_id}",
-                              headers=headers)
-    return response.json()
+def get_watchlist(prices=None):
+    """Your watchlist. Needs a key."""
+    return request("GET", "/api/watchlist", prices=prices)
 
 
-# =============================================================================
-# GET /api/watchlist - Get Watchlist
-# =============================================================================
-
-def get_watchlist(api_key: str) -> dict:
-    """
-    Get user's watchlist.
-    
-    Args:
-        api_key: Your API key
-    
-    Returns:
-        Watchlist assets
-    """
-    headers = {"X-API-Key": api_key}
-    response = requests.get(f"{BASE_URL}/api/watchlist", headers=headers)
-    return response.json()
+def add_to_watchlist(coin_id, symbol, name):
+    """Add a coin."""
+    return request("POST", "/api/watchlist", coinId=coin_id, symbol=symbol, name=name)
 
 
-# =============================================================================
-# POST /api/watchlist - Add to Watchlist
-# =============================================================================
-
-def add_to_watchlist(api_key: str, symbol: str) -> dict:
-    """
-    Add asset to watchlist.
-    
-    Args:
-        api_key: Your API key
-        symbol: Asset symbol
-    
-    Returns:
-        Updated watchlist
-    """
-    headers = {
-        "X-API-Key": api_key,
-        "Content-Type": "application/json"
-    }
-    response = requests.post(f"{BASE_URL}/api/watchlist",
-                            headers=headers, json={"symbol": symbol})
-    return response.json()
+def remove_from_watchlist(coin_id):
+    """Remove a coin."""
+    return request("DELETE", "/api/watchlist", coinId=coin_id)
 
 
-# =============================================================================
-# DELETE /api/watchlist/[symbol] - Remove from Watchlist
-# =============================================================================
-
-def remove_from_watchlist(api_key: str, symbol: str) -> dict:
-    """
-    Remove asset from watchlist.
-    
-    Args:
-        api_key: Your API key
-        symbol: Asset symbol
-    
-    Returns:
-        Updated watchlist
-    """
-    headers = {"X-API-Key": api_key}
-    response = requests.delete(f"{BASE_URL}/api/watchlist/{symbol}",
-                              headers=headers)
-    return response.json()
+def get_alerts(user_id=None):
+    """Current price moves and breaking news, or your rules."""
+    return request("GET", "/api/alerts", userId=user_id)
 
 
-# =============================================================================
-# GET /api/notifications - Get Notifications
-# =============================================================================
-
-def get_notifications(api_key: str, unread_only: bool = False) -> dict:
-    """
-    Get user notifications.
-    
-    Args:
-        api_key: Your API key
-        unread_only: Only unread notifications
-    
-    Returns:
-        Notifications list
-    """
-    headers = {"X-API-Key": api_key}
-    params = {"unread": str(unread_only).lower()}
-    response = requests.get(f"{BASE_URL}/api/notifications",
-                           headers=headers, params=params)
-    return response.json()
+def create_price_alert(user_id, coin_id, condition, threshold):
+    """Alert on a price. condition: above, below, percent_up, percent_down."""
+    return request("POST", "/api/alerts",
+        type="price", userId=user_id, coinId=coin_id, condition=condition, threshold=threshold)
 
 
-# =============================================================================
-# POST /api/notifications/read - Mark as Read
-# =============================================================================
-
-def mark_notifications_read(api_key: str, notification_ids: List[str]) -> dict:
-    """
-    Mark notifications as read.
-    
-    Args:
-        api_key: Your API key
-        notification_ids: List of notification IDs
-    
-    Returns:
-        Result
-    """
-    headers = {
-        "X-API-Key": api_key,
-        "Content-Type": "application/json"
-    }
-    response = requests.post(f"{BASE_URL}/api/notifications/read",
-                            headers=headers, json={"ids": notification_ids})
-    return response.json()
+def create_keyword_alert(user_id, keywords):
+    """Alert on words in the news."""
+    return request("POST", "/api/alerts", type="keyword", userId=user_id, keywords=keywords)
 
 
-# =============================================================================
-# GET /api/preferences - Get Preferences
-# =============================================================================
-
-def get_preferences(api_key: str) -> dict:
-    """
-    Get user preferences.
-    
-    Args:
-        api_key: Your API key
-    
-    Returns:
-        User preferences
-    """
-    headers = {"X-API-Key": api_key}
-    response = requests.get(f"{BASE_URL}/api/preferences", headers=headers)
-    return response.json()
+def delete_alert(alert_id):
+    """Delete an alert."""
+    return request("DELETE", "/api/alerts", alertId=alert_id)
 
 
-# =============================================================================
-# PUT /api/preferences - Update Preferences
-# =============================================================================
+def main():
+    for coin in get_portfolio_news("btc,eth", limit=5)["portfolio"]:
+        if coin["token"]:
+            print(f"{coin['token']['symbol']}: ${coin['token']['priceUsd']}, "
+                  f"{coin['newsCount']} articles")
 
-def update_preferences(api_key: str, preferences: dict) -> dict:
-    """
-    Update user preferences.
-    
-    Args:
-        api_key: Your API key
-        preferences: Preference settings
-    
-    Returns:
-        Updated preferences
-    """
-    headers = {
-        "X-API-Key": api_key,
-        "Content-Type": "application/json"
-    }
-    response = requests.put(f"{BASE_URL}/api/preferences",
-                           headers=headers, json=preferences)
-    return response.json()
+    for a in get_alerts()["alerts"][:5]:
+        print(a.get("title") or a.get("name"))
 
-
-# =============================================================================
-# COMPLETE EXAMPLES
-# =============================================================================
 
 if __name__ == "__main__":
-    print("\n" + "="*60)
-    print("FREE CRYPTO NEWS API - PORTFOLIO & ALERTS EXAMPLES")
-    print("="*60)
-    
-    # Note: These require an API key
-    API_KEY = "your-api-key-here"
-    
-    print("\n⚠️ These endpoints require authentication.")
-    print("   Replace 'your-api-key-here' with your actual API key.")
-    
-    # Example 1: Create Portfolio
-    print("\n📊 1. Create Portfolio")
-    portfolio = create_portfolio(
-        api_key=API_KEY,
-        name="My Crypto Portfolio",
-        holdings=[
-            {"symbol": "BTC", "amount": 0.5, "price": 45000},
-            {"symbol": "ETH", "amount": 5.0, "price": 2500},
-            {"symbol": "SOL", "amount": 50, "price": 100}
-        ]
-    )
-    print(f"   Portfolio: {portfolio}")
-    
-    # Example 2: Create Price Alert
-    print("\n🔔 2. Create Price Alert")
-    alert = create_alert(
-        api_key=API_KEY,
-        type="price",
-        asset="BTC",
-        condition="above",
-        value=100000,
-        notification="email"
-    )
-    print(f"   Alert: {alert}")
-    
-    # Example 3: Create Sentiment Alert
-    print("\n📈 3. Create Sentiment Alert")
-    sentiment_alert = create_alert(
-        api_key=API_KEY,
-        type="sentiment",
-        asset="ETH",
-        condition="below",
-        value=0.3,  # Sentiment drops below 0.3
-        notification="webhook"
-    )
-    print(f"   Sentiment Alert: {sentiment_alert}")
-    
-    # Example 4: Add to Watchlist
-    print("\n👀 4. Add to Watchlist")
-    watchlist = add_to_watchlist(API_KEY, "AVAX")
-    print(f"   Watchlist: {watchlist}")
-    
-    # Example 5: Get Portfolio News
-    print("\n📰 5. Get Portfolio News")
-    news = get_portfolio_news(API_KEY, limit=5)
-    print(f"   News: {news}")
-    
-    # Example 6: Update Preferences
-    print("\n⚙️ 6. Update Preferences")
-    prefs = update_preferences(API_KEY, {
-        "language": "en",
-        "timezone": "UTC",
-        "notifications": {
-            "email": True,
-            "push": True,
-            "digest": "daily"
-        },
-        "categories": ["bitcoin", "ethereum", "defi"]
-    })
-    print(f"   Preferences: {prefs}")
-    
-    print("\n" + "="*60)
-    print("Portfolio & alerts examples completed!")
-    print("="*60)
+    main()

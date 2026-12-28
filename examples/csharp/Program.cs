@@ -1,475 +1,166 @@
-/**
- * Free Crypto News - C# Examples
- * 
- * Comprehensive examples for all API endpoints.
- * 
- * Requirements:
- *   dotnet add package System.Net.Http.Json
- *   dotnet add package System.Text.Json
- */
+// Copyright 2024-2026 nirholas. All rights reserved.
+// SPDX-License-Identifier: SEE LICENSE IN LICENSE
+// https://github.com/nirholas/cryptocurrency.cv
+//
+// This file is part of free-crypto-news.
+// Unauthorized copying, modification, or distribution is strictly prohibited.
+// For licensing inquiries: nirholas@users.noreply.github.com
 
-using System;
-using System.Collections.Generic;
-using System.Net.Http;
+// A small client for the cryptocurrency.cv API and a short demo. Run: dotnet run
+
+using System.Net.Http.Headers;
 using System.Net.Http.Json;
+using System.Net.ServerSentEvents;
 using System.Text.Json;
 using System.Text.Json.Serialization;
-using System.Threading.Tasks;
-using System.Net.WebSockets;
-using System.Text;
-using System.Threading;
 
 namespace FreeCryptoNews;
 
-// ═══════════════════════════════════════════════════════════════
-// Models
-// ═══════════════════════════════════════════════════════════════
-
-public record NewsArticle(
+public record Article(
     string Title,
     string Link,
     string Source,
-    string? Description,
+    string Category,
+    string PubDate,
     string TimeAgo,
-    DateTime PubDate,
-    List<string>? Tickers
-);
+    string? Description = null);
 
-public record NewsResponse(
-    List<NewsArticle> Data,
-    int Total,
-    bool Success
-);
+public record Topic([property: JsonPropertyName("topic")] string Name, int Count, string Sentiment);
 
-public record FearGreedResponse(
-    int Value,
-    string Classification,
-    DateTime Timestamp
-);
+public record Price(
+    [property: JsonPropertyName("usd")] decimal Usd,
+    [property: JsonPropertyName("usd_24h_change")] double? Change24h,
+    [property: JsonPropertyName("usd_market_cap")] double? MarketCap);
 
-public record SentimentResponse(
-    string Asset,
-    string Label,
-    double Score,
+public record FearGreed(int Value, string ValueClassification);
+
+public record Signal(
+    string Ticker,
+    [property: JsonPropertyName("signal")] string Direction,
     double Confidence,
-    int ArticlesAnalyzed
-);
+    string Timeframe,
+    string Reasoning);
 
-public record TrendingTopic(
-    string Topic,
-    int Count,
-    string? Sentiment,
-    double? Change
-);
+public record Party(string Address, string? OwnerType);
 
-public record WhaleAlert(
-    string Symbol,
-    double Amount,
-    double UsdValue,
-    string FromLabel,
-    string ToLabel,
-    string Type,
-    string Blockchain,
-    string TimeAgo
-);
+public record WhaleAlert(string Symbol, double Amount, double AmountUsd, Party From, Party To);
 
-public record TradingSignal(
-    string Symbol,
-    string Action,
-    double Price,
-    double Confidence,
-    string? Reason,
-    SignalTargets? Targets
-);
+public record Answer(string Question, [property: JsonPropertyName("answer")] string Text);
 
-public record SignalTargets(
-    double TakeProfit,
-    double StopLoss
-);
-
-public record CoinPrice(
-    string Symbol,
-    string Name,
-    double Price,
-    double Change24h,
-    double MarketCap,
-    double Volume24h
-);
-
-// ═══════════════════════════════════════════════════════════════
-// Client
-// ═══════════════════════════════════════════════════════════════
-
-public class CryptoNewsClient : IDisposable
+/// <summary>
+/// Every endpoint without its own method is reachable with GetAsync. The full list is at
+/// https://cryptocurrency.cv/llms-full.txt
+/// </summary>
+public sealed class CryptoNewsClient : IDisposable
 {
+    private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
     private readonly HttpClient _http;
-    private readonly string _baseUrl;
-    private readonly JsonSerializerOptions _jsonOptions;
 
+    /// <param name="apiKey">Optional. Keys are sold at https://cryptocurrency.cv/keys</param>
+    /// <param name="baseUrl">Your own server, if you run one.</param>
     public CryptoNewsClient(string? apiKey = null, string baseUrl = "https://cryptocurrency.cv")
     {
-        _baseUrl = baseUrl;
-        _http = new HttpClient();
-        _http.DefaultRequestHeaders.Add("User-Agent", "FCN-CSharp/1.0");
-        
-        if (!string.IsNullOrEmpty(apiKey))
+        _http = new HttpClient { BaseAddress = new Uri(baseUrl), Timeout = TimeSpan.FromSeconds(60) };
+        if (!string.IsNullOrEmpty(apiKey)) _http.DefaultRequestHeaders.Add("X-API-Key", apiKey);
+    }
+
+    /// <summary>GET any endpoint, for example GetAsync&lt;JsonElement&gt;("/api/gas").</summary>
+    public async Task<T> GetAsync<T>(string path, CancellationToken cancel = default)
+    {
+        using var response = await _http.GetAsync(path, cancel);
+        if (!response.IsSuccessStatusCode)
         {
-            _http.DefaultRequestHeaders.Add("Authorization", $"Bearer {apiKey}");
+            var body = await response.Content.ReadAsStringAsync(cancel);
+            throw new HttpRequestException($"{(int)response.StatusCode} {path}: {body}", null, response.StatusCode);
         }
+        return (await response.Content.ReadFromJsonAsync<T>(Json, cancel))!;
+    }
 
-        _jsonOptions = new JsonSerializerOptions
+    private async Task<T> GetFieldAsync<T>(string path, string field) =>
+        (await GetAsync<JsonElement>(path)).GetProperty(field).Deserialize<T>(Json)!;
+
+    /// <summary>Latest articles. At most 3 without a key.</summary>
+    public Task<Article[]> GetNewsAsync(int limit = 10, string? category = null) =>
+        GetFieldAsync<Article[]>(
+            $"/api/news?limit={limit}" + (category is null ? "" : $"&category={Uri.EscapeDataString(category)}"),
+            "articles");
+
+    public Task<Article[]> SearchAsync(string query, int limit = 10) =>
+        GetFieldAsync<Article[]>($"/api/search?q={Uri.EscapeDataString(query)}&limit={limit}", "articles");
+
+    public Task<Topic[]> GetTrendingAsync(int limit = 10, int hours = 24) =>
+        GetFieldAsync<Topic[]>($"/api/trending?limit={limit}&hours={hours}", "trending");
+
+    /// <summary>Prices by CoinGecko id, for example "bitcoin". At most 3 without a key.</summary>
+    public Task<Dictionary<string, Price>> GetPricesAsync(params string[] coins) =>
+        GetAsync<Dictionary<string, Price>>($"/api/prices?coins={string.Join(',', coins)}");
+
+    public Task<FearGreed> GetFearGreedAsync() => GetFieldAsync<FearGreed>("/api/fear-greed?days=1", "current");
+
+    /// <summary>Signals read from recent news. Not financial advice.</summary>
+    public Task<Signal[]> GetSignalsAsync(int limit = 10) =>
+        GetFieldAsync<Signal[]>($"/api/signals?limit={limit}", "signals");
+
+    /// <summary>Large transfers.</summary>
+    public Task<WhaleAlert[]> GetWhaleAlertsAsync(long minUsd = 1_000_000, int limit = 20) =>
+        GetFieldAsync<WhaleAlert[]>($"/api/whale-alerts?minValue={minUsd}&limit={limit}", "alerts");
+
+    public Task<Answer> AskAsync(string question) =>
+        GetAsync<Answer>($"/api/ask?q={Uri.EscapeDataString(question)}");
+
+    /// <summary>
+    /// New articles over Server-Sent Events. The server checks every 60 seconds and closes long
+    /// connections, so call this again when it ends. There is no WebSocket endpoint.
+    /// </summary>
+    public async IAsyncEnumerable<Article> StreamNewsAsync(
+        [System.Runtime.CompilerServices.EnumeratorCancellation] CancellationToken cancel = default)
+    {
+        using var request = new HttpRequestMessage(HttpMethod.Get, "/api/sse");
+        request.Headers.Accept.Add(new MediaTypeWithQualityHeaderValue("text/event-stream"));
+        using var response = await _http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, cancel);
+        response.EnsureSuccessStatusCode();
+        await using var body = await response.Content.ReadAsStreamAsync(cancel);
+
+        await foreach (var item in SseParser.Create(body).EnumerateAsync(cancel))
         {
-            PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
-            PropertyNameCaseInsensitive = true
-        };
+            if (item.EventType is not ("news" or "breaking")) continue;
+            using var data = JsonDocument.Parse(item.Data);
+            foreach (var article in data.RootElement.GetProperty("articles").Deserialize<Article[]>(Json)!)
+                yield return article;
+        }
     }
 
-    // ─────────────────────────────────────────────────────────────
-    // News Endpoints
-    // ─────────────────────────────────────────────────────────────
-
-    public async Task<NewsResponse> GetNewsAsync(int limit = 20, string? source = null)
-    {
-        var url = $"{_baseUrl}/api/news?limit={limit}";
-        if (!string.IsNullOrEmpty(source)) url += $"&source={source}";
-        
-        return await _http.GetFromJsonAsync<NewsResponse>(url, _jsonOptions) 
-            ?? throw new Exception("Failed to fetch news");
-    }
-
-    public async Task<NewsResponse> SearchNewsAsync(string query, int limit = 20)
-    {
-        var url = $"{_baseUrl}/api/search?q={Uri.EscapeDataString(query)}&limit={limit}";
-        return await _http.GetFromJsonAsync<NewsResponse>(url, _jsonOptions)
-            ?? throw new Exception("Failed to search news");
-    }
-
-    public async Task<NewsResponse> GetBitcoinNewsAsync(int limit = 20)
-    {
-        return await _http.GetFromJsonAsync<NewsResponse>(
-            $"{_baseUrl}/api/bitcoin?limit={limit}", _jsonOptions)
-            ?? throw new Exception("Failed to fetch Bitcoin news");
-    }
-
-    public async Task<NewsResponse> GetBreakingNewsAsync()
-    {
-        return await _http.GetFromJsonAsync<NewsResponse>(
-            $"{_baseUrl}/api/breaking", _jsonOptions)
-            ?? throw new Exception("Failed to fetch breaking news");
-    }
-
-    public async Task<List<TrendingTopic>> GetTrendingAsync(int hours = 24)
-    {
-        var response = await _http.GetFromJsonAsync<JsonElement>(
-            $"{_baseUrl}/api/trending?hours={hours}", _jsonOptions);
-        return response.GetProperty("data").Deserialize<List<TrendingTopic>>(_jsonOptions)
-            ?? new List<TrendingTopic>();
-    }
-
-    // ─────────────────────────────────────────────────────────────
-    // Market Endpoints
-    // ─────────────────────────────────────────────────────────────
-
-    public async Task<FearGreedResponse> GetFearGreedAsync()
-    {
-        var response = await _http.GetFromJsonAsync<JsonElement>(
-            $"{_baseUrl}/api/market/fear-greed", _jsonOptions);
-        return response.GetProperty("data").Deserialize<FearGreedResponse>(_jsonOptions)
-            ?? throw new Exception("Failed to fetch Fear & Greed");
-    }
-
-    public async Task<List<CoinPrice>> GetPricesAsync(string[] symbols)
-    {
-        var symbolsParam = string.Join(",", symbols);
-        var response = await _http.GetFromJsonAsync<JsonElement>(
-            $"{_baseUrl}/api/prices?symbols={symbolsParam}", _jsonOptions);
-        return response.GetProperty("data").Deserialize<List<CoinPrice>>(_jsonOptions)
-            ?? new List<CoinPrice>();
-    }
-
-    public async Task<CoinPrice> GetCoinAsync(string symbol)
-    {
-        return await _http.GetFromJsonAsync<CoinPrice>(
-            $"{_baseUrl}/api/coins/{symbol.ToLower()}", _jsonOptions)
-            ?? throw new Exception($"Failed to fetch coin {symbol}");
-    }
-
-    // ─────────────────────────────────────────────────────────────
-    // AI Endpoints
-    // ─────────────────────────────────────────────────────────────
-
-    public async Task<SentimentResponse> GetSentimentAsync(string asset)
-    {
-        return await _http.GetFromJsonAsync<SentimentResponse>(
-            $"{_baseUrl}/api/ai/sentiment?asset={asset}", _jsonOptions)
-            ?? throw new Exception("Failed to fetch sentiment");
-    }
-
-    public async Task<string> GetDailyDigestAsync()
-    {
-        var response = await _http.GetFromJsonAsync<JsonElement>(
-            $"{_baseUrl}/api/ai/digest", _jsonOptions);
-        return response.GetProperty("digest").GetString() ?? "";
-    }
-
-    public async Task<string> AskQuestionAsync(string question)
-    {
-        var response = await _http.GetFromJsonAsync<JsonElement>(
-            $"{_baseUrl}/api/ai/ask?q={Uri.EscapeDataString(question)}", _jsonOptions);
-        return response.GetProperty("answer").GetString() ?? "";
-    }
-
-    // ─────────────────────────────────────────────────────────────
-    // Trading Endpoints
-    // ─────────────────────────────────────────────────────────────
-
-    public async Task<List<TradingSignal>> GetSignalsAsync(int limit = 10)
-    {
-        var response = await _http.GetFromJsonAsync<JsonElement>(
-            $"{_baseUrl}/api/trading/signals?limit={limit}", _jsonOptions);
-        return response.GetProperty("data").Deserialize<List<TradingSignal>>(_jsonOptions)
-            ?? new List<TradingSignal>();
-    }
-
-    public async Task<List<WhaleAlert>> GetWhaleAlertsAsync(int limit = 20)
-    {
-        var response = await _http.GetFromJsonAsync<JsonElement>(
-            $"{_baseUrl}/api/whales?limit={limit}", _jsonOptions);
-        return response.GetProperty("data").Deserialize<List<WhaleAlert>>(_jsonOptions)
-            ?? new List<WhaleAlert>();
-    }
-
-    public void Dispose()
-    {
-        _http.Dispose();
-    }
+    public void Dispose() => _http.Dispose();
 }
 
-// ═══════════════════════════════════════════════════════════════
-// WebSocket Streaming
-// ═══════════════════════════════════════════════════════════════
-
-public class CryptoNewsStream : IDisposable
-{
-    private ClientWebSocket? _ws;
-    private readonly string _wsUrl;
-    private CancellationTokenSource? _cts;
-
-    public event Action<NewsArticle>? OnNews;
-    public event Action<CoinPrice>? OnPrice;
-    public event Action<WhaleAlert>? OnWhale;
-    public event Action<Exception>? OnError;
-
-    public CryptoNewsStream(string baseUrl = "wss://cryptocurrency.cv")
-    {
-        _wsUrl = $"{baseUrl}/api/ws";
-    }
-
-    public async Task ConnectAsync(CancellationToken cancellationToken = default)
-    {
-        _ws = new ClientWebSocket();
-        _cts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-        
-        await _ws.ConnectAsync(new Uri(_wsUrl), _cts.Token);
-        Console.WriteLine("🔌 Connected to WebSocket");
-
-        _ = ReceiveLoopAsync(_cts.Token);
-    }
-
-    public async Task SubscribeAsync(string channel)
-    {
-        if (_ws?.State != WebSocketState.Open) return;
-
-        var message = JsonSerializer.Serialize(new { action = "subscribe", channel });
-        var bytes = Encoding.UTF8.GetBytes(message);
-        await _ws.SendAsync(bytes, WebSocketMessageType.Text, true, _cts?.Token ?? default);
-    }
-
-    private async Task ReceiveLoopAsync(CancellationToken cancellationToken)
-    {
-        var buffer = new byte[4096];
-        
-        while (!cancellationToken.IsCancellationRequested && _ws?.State == WebSocketState.Open)
-        {
-            try
-            {
-                var result = await _ws.ReceiveAsync(buffer, cancellationToken);
-                
-                if (result.MessageType == WebSocketMessageType.Close)
-                {
-                    await _ws.CloseAsync(WebSocketCloseStatus.NormalClosure, "", cancellationToken);
-                    break;
-                }
-
-                var json = Encoding.UTF8.GetString(buffer, 0, result.Count);
-                var doc = JsonDocument.Parse(json);
-                var type = doc.RootElement.GetProperty("type").GetString();
-
-                switch (type)
-                {
-                    case "news":
-                        var article = doc.RootElement.GetProperty("data")
-                            .Deserialize<NewsArticle>();
-                        if (article != null) OnNews?.Invoke(article);
-                        break;
-                    case "price":
-                        var price = doc.RootElement.GetProperty("data")
-                            .Deserialize<CoinPrice>();
-                        if (price != null) OnPrice?.Invoke(price);
-                        break;
-                    case "whale":
-                        var whale = doc.RootElement.GetProperty("data")
-                            .Deserialize<WhaleAlert>();
-                        if (whale != null) OnWhale?.Invoke(whale);
-                        break;
-                }
-            }
-            catch (Exception ex)
-            {
-                OnError?.Invoke(ex);
-            }
-        }
-    }
-
-    public async Task DisconnectAsync()
-    {
-        _cts?.Cancel();
-        if (_ws?.State == WebSocketState.Open)
-        {
-            await _ws.CloseAsync(WebSocketCloseStatus.NormalClosure, "", CancellationToken.None);
-        }
-    }
-
-    public void Dispose()
-    {
-        _cts?.Cancel();
-        _ws?.Dispose();
-        _cts?.Dispose();
-    }
-}
-
-// ═══════════════════════════════════════════════════════════════
-// Examples
-// ═══════════════════════════════════════════════════════════════
-
-public class Program
+public static class Program
 {
     public static async Task Main(string[] args)
     {
-        Console.WriteLine("═══════════════════════════════════════════════════════");
-        Console.WriteLine("       Free Crypto News - C# Examples");
-        Console.WriteLine("═══════════════════════════════════════════════════════\n");
+        using var client = new CryptoNewsClient(
+            Environment.GetEnvironmentVariable("CRYPTO_NEWS_API_KEY"),
+            Environment.GetEnvironmentVariable("CRYPTO_NEWS_URL") ?? "https://cryptocurrency.cv");
 
-        using var client = new CryptoNewsClient();
-
-        // ─────────────────────────────────────────────────────────
-        // News Examples
-        // ─────────────────────────────────────────────────────────
-        Console.WriteLine("📰 Latest News:");
-        Console.WriteLine("─────────────────────────────────────────────────────────");
-        
-        var news = await client.GetNewsAsync(5);
-        foreach (var article in news.Data)
+        if (args is ["stream"])
         {
-            Console.WriteLine($"  • {article.Title}");
-            Console.WriteLine($"    {article.Source} | {article.TimeAgo}");
+            await foreach (var article in client.StreamNewsAsync())
+                Console.WriteLine($"{article.Source}: {article.Title}");
+            return;
         }
 
-        // ─────────────────────────────────────────────────────────
-        // Search
-        // ─────────────────────────────────────────────────────────
-        Console.WriteLine("\n🔍 Search 'ethereum ETF':");
-        Console.WriteLine("─────────────────────────────────────────────────────────");
-        
-        var search = await client.SearchNewsAsync("ethereum ETF", 3);
-        foreach (var article in search.Data)
-        {
-            Console.WriteLine($"  • {article.Title}");
-        }
+        foreach (var article in await client.GetNewsAsync(3))
+            Console.WriteLine($"{article.Source}: {article.Title}");
 
-        // ─────────────────────────────────────────────────────────
-        // Fear & Greed
-        // ─────────────────────────────────────────────────────────
-        Console.WriteLine("\n😰 Fear & Greed Index:");
-        Console.WriteLine("─────────────────────────────────────────────────────────");
-        
-        var fearGreed = await client.GetFearGreedAsync();
-        Console.WriteLine($"  Value: {fearGreed.Value}");
-        Console.WriteLine($"  Classification: {fearGreed.Classification}");
+        var topics = await client.GetTrendingAsync(5);
+        Console.WriteLine("Trending: " + string.Join(", ", topics.Select(t => $"{t.Name} ({t.Count})")));
 
-        // ─────────────────────────────────────────────────────────
-        // Sentiment
-        // ─────────────────────────────────────────────────────────
-        Console.WriteLine("\n🎯 Bitcoin Sentiment:");
-        Console.WriteLine("─────────────────────────────────────────────────────────");
-        
-        var sentiment = await client.GetSentimentAsync("BTC");
-        Console.WriteLine($"  Label: {sentiment.Label}");
-        Console.WriteLine($"  Score: {sentiment.Score:F2}");
-        Console.WriteLine($"  Confidence: {sentiment.Confidence:P0}");
+        foreach (var (coin, price) in await client.GetPricesAsync("bitcoin", "ethereum"))
+            Console.WriteLine($"{coin}: ${price.Usd} ({price.Change24h:F2}% in 24h)");
 
-        // ─────────────────────────────────────────────────────────
-        // Trending
-        // ─────────────────────────────────────────────────────────
-        Console.WriteLine("\n🔥 Trending Topics:");
-        Console.WriteLine("─────────────────────────────────────────────────────────");
-        
-        var trending = await client.GetTrendingAsync();
-        foreach (var topic in trending.Take(5))
-        {
-            var emoji = topic.Sentiment switch
-            {
-                "bullish" => "🟢",
-                "bearish" => "🔴",
-                _ => "⚪"
-            };
-            Console.WriteLine($"  {emoji} {topic.Topic} ({topic.Count} mentions)");
-        }
+        var mood = await client.GetFearGreedAsync();
+        Console.WriteLine($"Fear and Greed: {mood.Value} ({mood.ValueClassification})");
 
-        // ─────────────────────────────────────────────────────────
-        // Trading Signals
-        // ─────────────────────────────────────────────────────────
-        Console.WriteLine("\n📊 Trading Signals:");
-        Console.WriteLine("─────────────────────────────────────────────────────────");
-        
-        var signals = await client.GetSignalsAsync(3);
-        foreach (var signal in signals)
-        {
-            var emoji = signal.Action is "buy" or "long" ? "🟢" : "🔴";
-            Console.WriteLine($"  {emoji} {signal.Action.ToUpper()} {signal.Symbol} @ ${signal.Price:N2}");
-            Console.WriteLine($"    Confidence: {signal.Confidence:P0}");
-        }
-
-        // ─────────────────────────────────────────────────────────
-        // Whale Alerts
-        // ─────────────────────────────────────────────────────────
-        Console.WriteLine("\n🐋 Whale Alerts:");
-        Console.WriteLine("─────────────────────────────────────────────────────────");
-        
-        var whales = await client.GetWhaleAlertsAsync(5);
-        foreach (var whale in whales)
-        {
-            var emoji = whale.Type switch
-            {
-                "exchange_inflow" => "📥",
-                "exchange_outflow" => "📤",
-                _ => "🔄"
-            };
-            Console.WriteLine($"  {emoji} {whale.Symbol}: ${whale.UsdValue:N0}");
-            Console.WriteLine($"    {whale.FromLabel} → {whale.ToLabel}");
-        }
-
-        // ─────────────────────────────────────────────────────────
-        // AI Question
-        // ─────────────────────────────────────────────────────────
-        Console.WriteLine("\n🤖 AI Question:");
-        Console.WriteLine("─────────────────────────────────────────────────────────");
-        
-        var answer = await client.AskQuestionAsync("What is the latest Bitcoin news?");
-        Console.WriteLine($"  {answer}");
-
-        Console.WriteLine("\n═══════════════════════════════════════════════════════");
-        Console.WriteLine("       Examples Complete!");
-        Console.WriteLine("═══════════════════════════════════════════════════════");
+        foreach (var alert in await client.GetWhaleAlertsAsync(limit: 3))
+            Console.WriteLine($"{alert.Amount:N0} {alert.Symbol} (${alert.AmountUsd:N0})");
     }
 }

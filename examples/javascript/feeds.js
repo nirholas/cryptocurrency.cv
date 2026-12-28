@@ -9,364 +9,106 @@
  */
 
 /**
- * Free Crypto News API - Feeds & Export Examples
- * https://github.com/nirholas/cryptocurrency.cv
- * 
- * RSS, Atom, JSON feeds, exports, and integration formats.
+ * Feeds, archive and export: RSS, Atom, OPML, the archive from 2017 and file exports.
+ *
+ * Run: node feeds.js
  */
 
-const BASE_URL = 'https://cryptocurrency.cv';
+const BASE_URL = process.env.CRYPTO_NEWS_URL || 'https://cryptocurrency.cv';
+// Optional. Raises the limits; sold at https://cryptocurrency.cv/keys
+const API_KEY = process.env.CRYPTO_NEWS_API_KEY;
 
-// =============================================================================
-// RSS FEEDS
-// =============================================================================
-
-/**
- * Get RSS feed (XML format)
- * @param {Object} options - Query options
- * @returns {Promise<string>} RSS XML
- */
-async function getRSSFeed(options = {}) {
-  const params = new URLSearchParams({
-    category: options.category || '',
-    limit: options.limit || 50,
-    ...options
-  });
-  const response = await fetch(`${BASE_URL}/api/rss?${params}`);
-  return response.text();
-}
-
-/**
- * Get RSS feed as JSON
- * @param {Object} options - Query options
- * @returns {Promise<Object>} RSS as JSON
- */
-async function getRSSJSON(options = {}) {
-  const params = new URLSearchParams({
-    category: options.category || '',
-    limit: options.limit || 50,
-    ...options
-  });
-  const response = await fetch(`${BASE_URL}/api/rss/json?${params}`);
-  return response.json();
-}
-
-/**
- * Get OPML file for feed readers
- * @returns {Promise<string>} OPML XML
- */
-async function getOPML() {
-  const response = await fetch(`${BASE_URL}/api/feeds/opml`);
-  return response.text();
-}
-
-// =============================================================================
-// ATOM & JSON FEEDS
-// =============================================================================
-
-/**
- * Get Atom feed
- * @param {Object} options - Query options
- * @returns {Promise<string>} Atom XML
- */
-async function getAtomFeed(options = {}) {
-  const params = new URLSearchParams({
-    category: options.category || '',
-    ...options
-  });
-  const response = await fetch(`${BASE_URL}/api/feeds/atom?${params}`);
-  return response.text();
-}
-
-/**
- * Get JSON Feed (jsonfeed.org format)
- * @param {Object} options - Query options
- * @returns {Promise<Object>} JSON Feed
- */
-async function getJSONFeed(options = {}) {
-  const params = new URLSearchParams({
-    category: options.category || '',
-    limit: options.limit || 50,
-    ...options
-  });
-  const response = await fetch(`${BASE_URL}/api/feeds/json?${params}`);
-  return response.json();
-}
-
-// =============================================================================
-// EXPORTS
-// =============================================================================
-
-/**
- * Export data in specified format
- * @param {string} format - Export format (csv, json, xlsx)
- * @param {Object} options - Query options
- * @returns {Promise<string|Object>} Exported data
- */
-async function exportData(format, options = {}) {
-  const params = new URLSearchParams({
-    format,
-    category: options.category || '',
-    from: options.from || '',
-    to: options.to || '',
-    limit: options.limit || 100,
-    ...options
-  });
-  const response = await fetch(`${BASE_URL}/api/export?${params}`);
-  
-  if (format === 'json') {
-    return response.json();
+async function request(method, path, values = {}) {
+  const url = new URL(path, BASE_URL);
+  const headers = API_KEY ? { 'X-API-Key': API_KEY } : {};
+  let body;
+  if (method === 'POST') {
+    headers['Content-Type'] = 'application/json';
+    body = JSON.stringify(values);
+  } else {
+    for (const [name, value] of Object.entries(values)) {
+      if (value !== undefined) url.searchParams.set(name, value);
+    }
   }
-  return response.text();
+  const response = await fetch(url, { method, headers, body });
+  if (!response.ok) {
+    throw new Error(`${response.status} ${url.pathname}: ${await response.text()}`);
+  }
+  const type = response.headers.get('content-type') || '';
+  return type.includes('json') ? response.json() : response.text();
+}
+
+/** Feed names for getRss and getAtom. */
+function listFeeds() {
+  return request('GET', '/api/feeds');
+}
+
+/** RSS feed (XML text). Options: feed, limit. */
+function getRss(options = {}) {
+  return request('GET', '/api/rss', options);
+}
+
+/** Atom feed (XML text). Options: feed, limit. */
+function getAtom(options = {}) {
+  return request('GET', '/api/atom', options);
+}
+
+/** All feeds as OPML, for a feed reader. */
+function getOpml() {
+  return request('GET', '/api/opml');
 }
 
 /**
- * Export to CSV
- * @param {Object} options - Query options
- * @returns {Promise<string>} CSV data
+ * Archived news. Give both dates (YYYY-MM-DD); it runs from September 2017 to December 2025.
+ * Options: start_date, end_date, q, ticker, source, sentiment, limit, offset.
  */
-async function exportCSV(options = {}) {
-  return exportData('csv', options);
+function getArchive(options = {}) {
+  return request('GET', '/api/archive', options);
 }
 
-/**
- * Export to JSON
- * @param {Object} options - Query options
- * @returns {Promise<Object>} JSON data
- */
-async function exportJSON(options = {}) {
-  return exportData('json', options);
+/** Size and coverage of the archive. */
+function getArchiveStats() {
+  return request('GET', '/api/archive?stats=true');
 }
 
-// =============================================================================
-// LLM & AI INTEGRATIONS
-// =============================================================================
-
-/**
- * Get llms.txt file (AI-readable format)
- * @returns {Promise<string>} llms.txt content
- */
-async function getLLMsTxt() {
-  const response = await fetch(`${BASE_URL}/llms.txt`);
-  return response.text();
+/** News as a file. Formats: json, csv, ndjson. Options: format, from, to, limit. */
+function exportNews(options = {}) {
+  return request('GET', '/api/export?type=news&download=true', options);
 }
 
-/**
- * Get llms-full.txt with complete context
- * @returns {Promise<string>} llms-full.txt content
- */
-async function getLLMsFullTxt() {
-  const response = await fetch(`${BASE_URL}/llms-full.txt`);
-  return response.text();
+/** Short API description for language models. */
+function getLlmsTxt() {
+  return request('GET', '/api/llms.txt');
 }
-
-// =============================================================================
-// SITEMAP & SEO
-// =============================================================================
-
-/**
- * Get sitemap XML
- * @returns {Promise<string>} Sitemap XML
- */
-async function getSitemap() {
-  const response = await fetch(`${BASE_URL}/sitemap.xml`);
-  return response.text();
-}
-
-/**
- * Get sitemap index
- * @returns {Promise<string>} Sitemap index XML
- */
-async function getSitemapIndex() {
-  const response = await fetch(`${BASE_URL}/sitemap-index.xml`);
-  return response.text();
-}
-
-// =============================================================================
-// EMBED & OEMBED
-// =============================================================================
-
-/**
- * Get oEmbed data for an article
- * @param {string} url - Article URL
- * @returns {Promise<Object>} oEmbed data
- */
-async function getOEmbed(url) {
-  const response = await fetch(`${BASE_URL}/api/oembed?url=${encodeURIComponent(url)}`);
-  return response.json();
-}
-
-/**
- * Get embed code for an article
- * @param {string} articleId - Article ID
- * @param {Object} options - Embed options
- * @returns {Promise<Object>} Embed code
- */
-async function getEmbedCode(articleId, options = {}) {
-  const params = new URLSearchParams({
-    id: articleId,
-    theme: options.theme || 'light',
-    width: options.width || '100%',
-    height: options.height || 'auto',
-    ...options
-  });
-  const response = await fetch(`${BASE_URL}/api/embed?${params}`);
-  return response.json();
-}
-
-// =============================================================================
-// ARCHIVE
-// =============================================================================
-
-/**
- * Get archive for a specific date
- * @param {string} date - Date (YYYY-MM-DD)
- * @returns {Promise<Object>} Archive data
- */
-async function getArchive(date) {
-  const response = await fetch(`${BASE_URL}/api/archive?date=${date}`);
-  return response.json();
-}
-
-/**
- * Get archive index
- * @returns {Promise<Object>} Archive index
- */
-async function getArchiveIndex() {
-  const response = await fetch(`${BASE_URL}/api/archive/index`);
-  return response.json();
-}
-
-// =============================================================================
-// WEBHOOKS
-// =============================================================================
-
-/**
- * Create webhook subscription
- * @param {Object} webhook - Webhook configuration
- * @returns {Promise<Object>} Webhook response
- */
-async function createWebhook(webhook) {
-  const response = await fetch(`${BASE_URL}/api/webhooks`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(webhook)
-  });
-  return response.json();
-}
-
-/**
- * List webhooks
- * @param {string} apiKey - API key
- * @returns {Promise<Object>} Webhooks list
- */
-async function listWebhooks(apiKey) {
-  const response = await fetch(`${BASE_URL}/api/webhooks`, {
-    headers: { 'X-API-Key': apiKey }
-  });
-  return response.json();
-}
-
-/**
- * Delete webhook
- * @param {string} webhookId - Webhook ID
- * @param {string} apiKey - API key
- * @returns {Promise<Object>} Delete response
- */
-async function deleteWebhook(webhookId, apiKey) {
-  const response = await fetch(`${BASE_URL}/api/webhooks/${webhookId}`, {
-    method: 'DELETE',
-    headers: { 'X-API-Key': apiKey }
-  });
-  return response.json();
-}
-
-// =============================================================================
-// EXPORTS
-// =============================================================================
 
 module.exports = {
-  // RSS
-  getRSSFeed,
-  getRSSJSON,
-  getOPML,
-  
-  // Atom & JSON Feed
-  getAtomFeed,
-  getJSONFeed,
-  
-  // Exports
-  exportData,
-  exportCSV,
-  exportJSON,
-  
-  // LLM
-  getLLMsTxt,
-  getLLMsFullTxt,
-  
-  // Sitemap
-  getSitemap,
-  getSitemapIndex,
-  
-  // Embed
-  getOEmbed,
-  getEmbedCode,
-  
-  // Archive
+  listFeeds,
+  getRss,
+  getAtom,
+  getOpml,
   getArchive,
-  getArchiveIndex,
-  
-  // Webhooks
-  createWebhook,
-  listWebhooks,
-  deleteWebhook,
+  getArchiveStats,
+  exportNews,
+  getLlmsTxt,
 };
 
-// =============================================================================
-// EXAMPLE USAGE
-// =============================================================================
+async function main() {
+  const rss = await getRss({ feed: 'bitcoin', limit: 5 });
+  console.log(rss.slice(0, 200));
 
-async function runExamples() {
-  console.log('\n=== Feeds & Export API Examples ===\n');
-  
-  try {
-    // RSS JSON
-    console.log('1. Fetching RSS feed as JSON...');
-    const rss = await getRSSJSON({ limit: 5 });
-    console.log(`   Items: ${rss.items?.length || 0}`);
-    
-    // JSON Feed
-    console.log('2. Fetching JSON Feed...');
-    const jsonFeed = await getJSONFeed({ limit: 5 });
-    console.log(`   Items: ${jsonFeed.items?.length || 0}`);
-    
-    // Export JSON
-    console.log('3. Exporting data as JSON...');
-    const exported = await exportJSON({ limit: 5 });
-    console.log(`   Exported: ${exported.data?.length || 0} items`);
-    
-    // LLMs.txt
-    console.log('4. Fetching llms.txt...');
-    const llms = await getLLMsTxt();
-    console.log(`   Length: ${llms.length} characters`);
-    
-    // Archive index
-    console.log('5. Fetching archive index...');
-    const archiveIndex = await getArchiveIndex();
-    console.log(`   Archives: ${archiveIndex.dates?.length || 0}`);
-    
-    // oEmbed
-    console.log('6. Fetching oEmbed data...');
-    const oembed = await getOEmbed('https://cryptocurrency.cv/article/example');
-    console.log(`   Type: ${oembed.type || 'N/A'}`);
-    
-    console.log('\n✅ All feeds & export examples completed!\n');
-  } catch (error) {
-    console.error('Error:', error.message);
-  }
+  const page = await getArchive({
+    start_date: '2024-01-01',
+    end_date: '2024-01-31',
+    ticker: 'BTC',
+    limit: 5,
+  });
+  console.log(`${page.total} archived BTC articles in January 2024`);
+  for (const a of page.articles) console.log(`${a.pub_date.slice(0, 10)} ${a.title}`);
 }
 
-// Run if executed directly
 if (require.main === module) {
-  runExamples();
+  main().catch((error) => {
+    console.error(error.message);
+    process.exitCode = 1;
+  });
 }

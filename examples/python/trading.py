@@ -8,450 +8,114 @@
 # Unauthorized copying, modification, or distribution is strictly prohibited.
 # For licensing inquiries: nirholas@users.noreply.github.com
 
-"""
-Trading API Examples - Python
-Free Crypto News API - https://github.com/nirholas/cryptocurrency.cv
+"""Trading data: signals, funding, options, order books and large transfers.
 
-Examples for trading-related endpoints.
+Run: python trading.py
 """
+
+import os
 
 import requests
-import json
-from typing import Optional, List
 
-BASE_URL = "https://cryptocurrency.cv"
-
-
-# =============================================================================
-# GET /api/arbitrage - Arbitrage Opportunities
-# =============================================================================
-
-def get_arbitrage(min_spread: float = 0.5, limit: int = 20) -> dict:
-    """
-    Find arbitrage opportunities across exchanges.
-    
-    Args:
-        min_spread: Minimum spread percentage
-        limit: Number of opportunities
-    
-    Returns:
-        Arbitrage opportunities with buy/sell exchanges
-    """
-    params = {"min_spread": min_spread, "limit": limit}
-    response = requests.get(f"{BASE_URL}/api/arbitrage", params=params)
-    return response.json()
+BASE_URL = os.environ.get("CRYPTO_NEWS_URL", "https://cryptocurrency.cv")
+# Optional. Raises the limits; sold at https://cryptocurrency.cv/keys
+API_KEY = os.environ.get("CRYPTO_NEWS_API_KEY")
 
 
-# =============================================================================
-# GET /api/signals - Trading Signals
-# =============================================================================
-
-def get_signals(asset: Optional[str] = None, timeframe: str = "1h") -> dict:
-    """
-    Get technical trading signals.
-    
-    Args:
-        asset: Filter by asset (BTC, ETH, etc.)
-        timeframe: Timeframe (1h, 4h, 1d)
-    
-    Returns:
-        Trading signals and indicators
-    """
-    params = {"timeframe": timeframe}
-    if asset:
-        params["asset"] = asset
-    
-    response = requests.get(f"{BASE_URL}/api/signals", params=params)
-    return response.json()
+def request(method, path, **values):
+    """Call the API. Returns parsed JSON, or text for feeds and files."""
+    values = {name: value for name, value in values.items() if value is not None}
+    kwargs = {"json": values} if method == "POST" else {
+        "params": {k: str(v).lower() if isinstance(v, bool) else v for k, v in values.items()}
+    }
+    headers = {"X-API-Key": API_KEY} if API_KEY else {}
+    response = requests.request(method, BASE_URL + path, headers=headers, timeout=60, **kwargs)
+    response.raise_for_status()
+    if "json" in response.headers.get("content-type", ""):
+        return response.json()
+    return response.text
 
 
-# =============================================================================
-# GET /api/funding - Funding Rates
-# =============================================================================
-
-def get_funding_rates(exchange: Optional[str] = None) -> dict:
-    """
-    Get perpetual funding rates.
-    
-    Args:
-        exchange: Filter by exchange
-    
-    Returns:
-        Current funding rates for perpetual contracts
-    """
-    params = {}
-    if exchange:
-        params["exchange"] = exchange
-    
-    response = requests.get(f"{BASE_URL}/api/funding", params=params)
-    return response.json()
+def get_signals(ticker=None, min_confidence=None, limit=None):
+    """Signals read from news. Not financial advice."""
+    return request("GET", "/api/signals",
+        ticker=ticker, min_confidence=min_confidence, limit=limit)
 
 
-# =============================================================================
-# GET /api/options - Options Data
-# =============================================================================
-
-def get_options(asset: str = "BTC") -> dict:
-    """
-    Get crypto options market data.
-    
-    Args:
-        asset: Asset symbol
-    
-    Returns:
-        Options data (calls, puts, Greeks)
-    """
-    response = requests.get(f"{BASE_URL}/api/options", params={"asset": asset})
-    return response.json()
+def get_arbitrage(symbol=None, exchange=None, min_spread=None, min_profit=None, limit=None):
+    """Price gaps between exchanges."""
+    return request("GET", "/api/arbitrage",
+        symbol=symbol, exchange=exchange, minSpread=min_spread, minProfit=min_profit, limit=limit)
 
 
-# =============================================================================
-# GET /api/liquidations - Liquidation Data
-# =============================================================================
-
-def get_liquidations(timeframe: str = "24h", min_value: int = 100000) -> dict:
-    """
-    Get recent liquidations data.
-    
-    Args:
-        timeframe: Time window (1h, 4h, 24h)
-        min_value: Minimum liquidation value in USD
-    
-    Returns:
-        Liquidation events
-    """
-    params = {"timeframe": timeframe, "min_value": min_value}
-    response = requests.get(f"{BASE_URL}/api/liquidations", params=params)
-    return response.json()
+def get_funding(symbol=None, exchange=None, min_spread=None, limit=None):
+    """Perpetual funding rates."""
+    return request("GET", "/api/funding",
+        symbol=symbol, exchange=exchange, minSpread=min_spread, limit=limit)
 
 
-# =============================================================================
-# GET /api/whale-alerts - Whale Transactions
-# =============================================================================
-
-def get_whale_alerts(min_value: int = 1000000, limit: int = 20) -> dict:
-    """
-    Get large whale transactions.
-    
-    Args:
-        min_value: Minimum transaction value in USD
-        limit: Number of alerts
-    
-    Returns:
-        Whale transactions
-    """
-    params = {"min_value": min_value, "limit": limit}
-    response = requests.get(f"{BASE_URL}/api/whale-alerts", params=params)
-    return response.json()
+def get_funding_history(symbol, exchange=None, limit=None):
+    """Funding history of one pair on one exchange."""
+    return request("GET", f"/api/funding/history/{symbol}", exchange=exchange, limit=limit)
 
 
-# =============================================================================
-# GET /api/orderbook - Order Book Data
-# =============================================================================
-
-def get_orderbook(symbol: str = "BTCUSDT", exchange: str = "binance",
-                  depth: int = 20) -> dict:
-    """
-    Get order book data.
-    
-    Args:
-        symbol: Trading pair
-        exchange: Exchange name
-        depth: Order book depth
-    
-    Returns:
-        Order book with bids and asks
-    """
-    params = {"symbol": symbol, "exchange": exchange, "depth": depth}
-    response = requests.get(f"{BASE_URL}/api/orderbook", params=params)
-    return response.json()
+def get_funding_dashboard():
+    """Funding overview."""
+    return request("GET", "/api/funding/dashboard")
 
 
-# =============================================================================
-# GET /api/orderbook/stream - Real-time Order Book (SSE)
-# =============================================================================
-
-def stream_orderbook(symbol: str = "BTCUSDT", callback=None):
-    """
-    Stream order book updates in real-time.
-    
-    Args:
-        symbol: Trading pair
-        callback: Function to call with each update
-    
-    Note: This uses Server-Sent Events (SSE)
-    """
-    import sseclient  # pip install sseclient-py
-    
-    url = f"{BASE_URL}/api/orderbook/stream?symbol={symbol}"
-    response = requests.get(url, stream=True)
-    client = sseclient.SSEClient(response)
-    
-    for event in client.events():
-        data = json.loads(event.data)
-        if callback:
-            callback(data)
-        else:
-            print(f"Update: {data}")
+def get_open_interest(symbol=None):
+    """Open interest across exchanges."""
+    return request("GET", "/api/derivatives/aggregated/open-interest", symbol=symbol)
 
 
-# =============================================================================
-# GET /api/trading/orderbook - Trading Order Book
-# =============================================================================
-
-def get_trading_orderbook(symbol: str = "BTCUSDT") -> dict:
-    """
-    Get trading-focused order book with analysis.
-    
-    Args:
-        symbol: Trading pair
-    
-    Returns:
-        Order book with support/resistance levels
-    """
-    response = requests.get(f"{BASE_URL}/api/trading/orderbook", 
-                           params={"symbol": symbol})
-    return response.json()
+def get_derivatives_opportunities():
+    """Funding and basis opportunities."""
+    return request("GET", "/api/derivatives/opportunities")
 
 
-# =============================================================================
-# GET /api/trading/arbitrage - Advanced Arbitrage
-# =============================================================================
-
-def get_advanced_arbitrage(include_fees: bool = True) -> dict:
-    """
-    Get advanced arbitrage opportunities with fee calculation.
-    
-    Args:
-        include_fees: Account for trading fees
-    
-    Returns:
-        Net profitable arbitrage opportunities
-    """
-    response = requests.get(f"{BASE_URL}/api/trading/arbitrage",
-                           params={"include_fees": str(include_fees).lower()})
-    return response.json()
+def get_liquidations():
+    """Recent forced liquidations."""
+    return request("GET", "/api/liquidations")
 
 
-# =============================================================================
-# GET /api/trading/options - Trading Options Data
-# =============================================================================
-
-def get_trading_options(asset: str = "BTC", 
-                        expiry: Optional[str] = None) -> dict:
-    """
-    Get options data for trading.
-    
-    Args:
-        asset: Asset symbol
-        expiry: Filter by expiry date
-    
-    Returns:
-        Options chain data
-    """
-    params = {"asset": asset}
-    if expiry:
-        params["expiry"] = expiry
-    
-    response = requests.get(f"{BASE_URL}/api/trading/options", params=params)
-    return response.json()
+def get_options(coin=None, view=None, expiry=None, limit=None):
+    """Options for BTC or ETH. Views: summary, dashboard, flow, surface, maxpain, gamma."""
+    return request("GET", "/api/options", coin=coin, view=view, expiry=expiry, limit=limit)
 
 
-# =============================================================================
-# GET /api/funding/dashboard - Funding Dashboard
-# =============================================================================
-
-def get_funding_dashboard() -> dict:
-    """
-    Get funding rates dashboard across exchanges.
-    
-    Returns:
-        Funding dashboard data
-    """
-    response = requests.get(f"{BASE_URL}/api/funding/dashboard")
-    return response.json()
+def get_orderbook(symbol=None, exchanges=None, depth=None, market=None):
+    """Order book merged across exchanges."""
+    return request("GET", "/api/orderbook",
+        symbol=symbol, exchanges=exchanges, depth=depth, market=market)
 
 
-# =============================================================================
-# GET /api/funding/history/[symbol] - Funding Rate History
-# =============================================================================
-
-def get_funding_history(symbol: str, period: str = "7d") -> dict:
-    """
-    Get historical funding rates for a symbol.
-    
-    Args:
-        symbol: Trading pair (e.g., 'BTCUSDT')
-        period: Time period (1d, 7d, 30d)
-    
-    Returns:
-        Historical funding rate data
-    """
-    response = requests.get(
-        f"{BASE_URL}/api/funding/history/{symbol}", 
-        params={"period": period}
-    )
-    return response.json()
+def get_whale_alerts(symbol=None, blockchain=None, min_value=None, limit=None):
+    """Large transfers. minValue is in USD."""
+    return request("GET", "/api/whale-alerts",
+        symbol=symbol, blockchain=blockchain, minValue=min_value, limit=limit)
 
 
-# =============================================================================
-# GET /api/derivatives/opportunities - Trading Opportunities
-# =============================================================================
-
-def get_derivatives_opportunities() -> dict:
-    """
-    Get derivatives trading opportunities (basis trades, funding arb).
-    
-    Returns:
-        Derivatives opportunities
-    """
-    response = requests.get(f"{BASE_URL}/api/derivatives/opportunities")
-    return response.json()
+def get_unlocks(project=None, days=None, limit=None):
+    """Upcoming token unlocks."""
+    return request("GET", "/api/unlocks", project=project, days=days, limit=limit)
 
 
-# =============================================================================
-# GET /api/derivatives/aggregated/funding - Aggregated Funding
-# =============================================================================
-
-def get_aggregated_funding() -> dict:
-    """
-    Get aggregated funding rates across exchanges.
-    
-    Returns:
-        Aggregated funding rate data
-    """
-    response = requests.get(f"{BASE_URL}/api/derivatives/aggregated/funding")
-    return response.json()
+def run_backtest(strategy=None, asset=None, start=None, end=None, capital=None):
+    """News strategy tested against past prices."""
+    return request("GET", "/api/backtest",
+        strategy=strategy, asset=asset, start=start, end=end, capital=capital)
 
 
-# =============================================================================
-# GET /api/derivatives/aggregated/open-interest - Aggregated OI
-# =============================================================================
+def main():
+    for s in get_signals(limit=20)["signals"]:
+        print(f"{s['ticker']}: {s['signal']} ({s['confidence']}%)")
 
-def get_aggregated_open_interest() -> dict:
-    """
-    Get aggregated open interest across exchanges.
-    
-    Returns:
-        Aggregated open interest data
-    """
-    response = requests.get(f"{BASE_URL}/api/derivatives/aggregated/open-interest")
-    return response.json()
+    for r in get_funding(symbol="BTCUSDT")["data"]["rates"]:
+        print(f"{r['exchange']}: {r['fundingRateAnnualized']:.2f}% a year")
 
+    print(f"Liquidated: ${get_liquidations()['totals']['totalUsd']:,.0f}")
 
-# =============================================================================
-# GET /api/whale-alerts/context - Whale Alerts with Context
-# =============================================================================
-
-def get_whale_alerts_context(min_value: int = 5000000) -> dict:
-    """
-    Get whale alerts with market context and analysis.
-    
-    Args:
-        min_value: Minimum transaction value in USD
-    
-    Returns:
-        Whale alerts with context
-    """
-    response = requests.get(
-        f"{BASE_URL}/api/whale-alerts/context", 
-        params={"min_value": min_value}
-    )
-    return response.json()
-
-
-# =============================================================================
-# GET /api/backtest - Strategy Backtesting
-# =============================================================================
-
-def backtest(strategy: str, asset: str = "BTC", 
-             period: str = "90d") -> dict:
-    """
-    Backtest a trading strategy.
-    
-    Args:
-        strategy: Strategy name or parameters
-        asset: Asset to backtest
-        period: Backtest period
-    
-    Returns:
-        Backtest results (returns, drawdown, Sharpe, etc.)
-    """
-    response = requests.get(
-        f"{BASE_URL}/api/backtest",
-        params={"strategy": strategy, "asset": asset, "period": period}
-    )
-    return response.json()
-
-
-# =============================================================================
-# GET /api/signals/narrative - Narrative Signals
-# =============================================================================
-
-def get_narrative_signals() -> dict:
-    """
-    Get trading signals based on market narratives.
-    
-    Returns:
-        Narrative-driven trading signals
-    """
-    response = requests.get(f"{BASE_URL}/api/signals/narrative")
-    return response.json()
-
-
-# =============================================================================
-# COMPLETE EXAMPLES
-# =============================================================================
 
 if __name__ == "__main__":
-    print("\n" + "="*60)
-    print("FREE CRYPTO NEWS API - TRADING EXAMPLES")
-    print("="*60)
-    
-    # 1. Arbitrage
-    print("\n💹 1. Arbitrage Opportunities")
-    arb = get_arbitrage(min_spread=0.3, limit=5)
-    print(f"   Found: {arb}")
-    
-    # 2. Signals
-    print("\n📊 2. Trading Signals (BTC)")
-    signals = get_signals(asset="BTC", timeframe="4h")
-    print(f"   Signals: {signals}")
-    
-    # 3. Funding Rates
-    print("\n💰 3. Funding Rates")
-    funding = get_funding_rates()
-    print(f"   Rates: {funding}")
-    
-    # 4. Options
-    print("\n📈 4. BTC Options Data")
-    options = get_options("BTC")
-    print(f"   Options: {options}")
-    
-    # 5. Liquidations
-    print("\n🔥 5. Recent Liquidations (24h)")
-    liquidations = get_liquidations(timeframe="24h", min_value=500000)
-    print(f"   Liquidations: {liquidations}")
-    
-    # 6. Whale Alerts
-    print("\n🐋 6. Whale Alerts")
-    whales = get_whale_alerts(min_value=5000000, limit=5)
-    print(f"   Whales: {whales}")
-    
-    # 7. Order Book
-    print("\n📖 7. BTC/USDT Order Book")
-    orderbook = get_orderbook("BTCUSDT", depth=10)
-    if isinstance(orderbook, dict):
-        bids = orderbook.get("bids", [])[:3]
-        asks = orderbook.get("asks", [])[:3]
-        print(f"   Top Bids: {bids}")
-        print(f"   Top Asks: {asks}")
-    
-    # 8. Advanced Arbitrage
-    print("\n🔄 8. Advanced Arbitrage (with fees)")
-    adv_arb = get_advanced_arbitrage(include_fees=True)
-    print(f"   Opportunities: {adv_arb}")
-    
-    print("\n" + "="*60)
-    print("All trading examples completed!")
-    print("="*60)
+    main()

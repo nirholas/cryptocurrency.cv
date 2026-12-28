@@ -9,406 +9,128 @@
  */
 
 /**
- * Free Crypto News API - Portfolio & User Examples
- * https://github.com/nirholas/cryptocurrency.cv
- * 
- * Portfolio tracking, alerts, watchlists, and user preferences.
- * Note: These endpoints require authentication (API key).
+ * Portfolio: news and figures for your coins, watchlist and alerts.
+ *
+ * Run: node portfolio.js
  */
 
-const BASE_URL = 'https://cryptocurrency.cv';
+const BASE_URL = process.env.CRYPTO_NEWS_URL || 'https://cryptocurrency.cv';
+// Optional. Raises the limits; sold at https://cryptocurrency.cv/keys
+const API_KEY = process.env.CRYPTO_NEWS_API_KEY;
 
-// =============================================================================
-// HELPER
-// =============================================================================
-
-/**
- * Create authenticated fetch helper
- * @param {string} apiKey - Your API key
- * @returns {Function} Authenticated fetch function
- */
-function createAuthFetch(apiKey) {
-  return async (url, options = {}) => {
-    const response = await fetch(url, {
-      ...options,
-      headers: {
-        ...options.headers,
-        'X-API-Key': apiKey,
-        'Content-Type': 'application/json',
-      },
-    });
-    return response.json();
-  };
+async function request(method, path, values = {}) {
+  const url = new URL(path, BASE_URL);
+  const headers = API_KEY ? { 'X-API-Key': API_KEY } : {};
+  let body;
+  if (method === 'POST') {
+    headers['Content-Type'] = 'application/json';
+    body = JSON.stringify(values);
+  } else {
+    for (const [name, value] of Object.entries(values)) {
+      if (value !== undefined) url.searchParams.set(name, value);
+    }
+  }
+  const response = await fetch(url, { method, headers, body });
+  if (!response.ok) {
+    throw new Error(`${response.status} ${url.pathname}: ${await response.text()}`);
+  }
+  const type = response.headers.get('content-type') || '';
+  return type.includes('json') ? response.json() : response.text();
 }
 
-// =============================================================================
-// PORTFOLIO
-// =============================================================================
-
-/**
- * Get portfolio
- * @param {string} apiKey - API key
- * @returns {Promise<Object>} Portfolio data
- */
-async function getPortfolio(apiKey) {
-  const authFetch = createAuthFetch(apiKey);
-  return authFetch(`${BASE_URL}/api/portfolio`);
+/** News for a set of coins, comma-separated. Options: limit, prices. */
+function getPortfolioNews(coins, options = {}) {
+  return request('GET', '/api/portfolio', { coins, ...options });
 }
 
 /**
- * Create or update portfolio
- * @param {string} apiKey - API key
- * @param {Object} portfolio - Portfolio data
- * @returns {Promise<Object>} Updated portfolio
+ * Value over time. holdings: [{coinId, symbol, amount, buyPrice, buyDate}]. Options: timeframe.
  */
-async function updatePortfolio(apiKey, portfolio) {
-  const authFetch = createAuthFetch(apiKey);
-  return authFetch(`${BASE_URL}/api/portfolio`, {
-    method: 'POST',
-    body: JSON.stringify(portfolio),
-  });
+function getPerformance(holdings, options = {}) {
+  return request('POST', '/api/portfolio/performance', { holdings, ...options });
+}
+
+/** Your mix against BTC and ETH. weights add up to 1. Options: days. */
+function getBenchmark(coins, weights, options = {}) {
+  return request('GET', '/api/portfolio/benchmark', { coins, weights, ...options });
+}
+
+/** How your coins move together. Options: days. */
+function getCorrelation(coins, options = {}) {
+  return request('GET', '/api/portfolio/correlation', { coins, ...options });
 }
 
 /**
- * Add holding to portfolio
- * @param {string} apiKey - API key
- * @param {Object} holding - Holding data
- * @returns {Promise<Object>} Updated portfolio
+ * Gains and losses. transactions: [{date, type, asset, amount, price, fee}]. Options: year,
+ * method.
  */
-async function addHolding(apiKey, holding) {
-  const authFetch = createAuthFetch(apiKey);
-  return authFetch(`${BASE_URL}/api/portfolio/holdings`, {
-    method: 'POST',
-    body: JSON.stringify(holding),
-  });
+function getTaxReport(transactions, options = {}) {
+  return request('POST', '/api/portfolio/tax-report', { transactions, ...options });
 }
 
-/**
- * Remove holding from portfolio
- * @param {string} apiKey - API key
- * @param {string} holdingId - Holding ID
- * @returns {Promise<Object>} Updated portfolio
- */
-async function removeHolding(apiKey, holdingId) {
-  const authFetch = createAuthFetch(apiKey);
-  return authFetch(`${BASE_URL}/api/portfolio/holdings/${holdingId}`, {
-    method: 'DELETE',
-  });
+/** Your watchlist. Needs a key. Options: prices. */
+function getWatchlist(options = {}) {
+  return request('GET', '/api/watchlist', options);
 }
 
-/**
- * Get portfolio performance
- * @param {string} apiKey - API key
- * @param {Object} options - Query options
- * @returns {Promise<Object>} Performance data
- */
-async function getPortfolioPerformance(apiKey, options = {}) {
-  const params = new URLSearchParams({
-    period: options.period || '30d',
-    ...options
-  });
-  const authFetch = createAuthFetch(apiKey);
-  return authFetch(`${BASE_URL}/api/portfolio/performance?${params}`);
+/** Add a coin. */
+function addToWatchlist(coinId, symbol, name) {
+  return request('POST', '/api/watchlist', { coinId, symbol, name });
 }
 
-/**
- * Get news related to portfolio holdings
- * @param {string} apiKey - API key
- * @param {Object} options - Query options
- * @returns {Promise<Object>} Portfolio news
- */
-async function getPortfolioNews(apiKey, options = {}) {
-  const params = new URLSearchParams({
-    limit: options.limit || 20,
-    ...options
-  });
-  const authFetch = createAuthFetch(apiKey);
-  return authFetch(`${BASE_URL}/api/portfolio/news?${params}`);
+/** Remove a coin. */
+function removeFromWatchlist(coinId) {
+  return request('DELETE', '/api/watchlist', { coinId });
 }
 
-// =============================================================================
-// ALERTS
-// =============================================================================
-
-/**
- * Get user alerts
- * @param {string} apiKey - API key
- * @returns {Promise<Object>} Alerts list
- */
-async function getAlerts(apiKey) {
-  const authFetch = createAuthFetch(apiKey);
-  return authFetch(`${BASE_URL}/api/alerts`);
+/** Current price moves and breaking news, or your rules. Options: userId. */
+function getAlerts(options = {}) {
+  return request('GET', '/api/alerts', options);
 }
 
-/**
- * Create alert
- * @param {string} apiKey - API key
- * @param {Object} alert - Alert configuration
- * @returns {Promise<Object>} Created alert
- */
-async function createAlert(apiKey, alert) {
-  const authFetch = createAuthFetch(apiKey);
-  return authFetch(`${BASE_URL}/api/alerts`, {
-    method: 'POST',
-    body: JSON.stringify(alert),
-  });
+/** Alert on a price. condition: above, below, percent_up, percent_down. */
+function createPriceAlert(userId, coinId, condition, threshold) {
+  return request('POST', '/api/alerts', { type: 'price', userId, coinId, condition, threshold });
 }
 
-/**
- * Update alert
- * @param {string} apiKey - API key
- * @param {string} alertId - Alert ID
- * @param {Object} updates - Alert updates
- * @returns {Promise<Object>} Updated alert
- */
-async function updateAlert(apiKey, alertId, updates) {
-  const authFetch = createAuthFetch(apiKey);
-  return authFetch(`${BASE_URL}/api/alerts/${alertId}`, {
-    method: 'PATCH',
-    body: JSON.stringify(updates),
-  });
+/** Alert on words in the news. */
+function createKeywordAlert(userId, keywords) {
+  return request('POST', '/api/alerts', { type: 'keyword', userId, keywords });
 }
 
-/**
- * Delete alert
- * @param {string} apiKey - API key
- * @param {string} alertId - Alert ID
- * @returns {Promise<Object>} Delete response
- */
-async function deleteAlert(apiKey, alertId) {
-  const authFetch = createAuthFetch(apiKey);
-  return authFetch(`${BASE_URL}/api/alerts/${alertId}`, {
-    method: 'DELETE',
-  });
+/** Delete an alert. */
+function deleteAlert(alertId) {
+  return request('DELETE', '/api/alerts', { alertId });
 }
-
-// =============================================================================
-// WATCHLIST
-// =============================================================================
-
-/**
- * Get watchlist
- * @param {string} apiKey - API key
- * @returns {Promise<Object>} Watchlist
- */
-async function getWatchlist(apiKey) {
-  const authFetch = createAuthFetch(apiKey);
-  return authFetch(`${BASE_URL}/api/watchlist`);
-}
-
-/**
- * Add to watchlist
- * @param {string} apiKey - API key
- * @param {string} symbol - Asset symbol
- * @returns {Promise<Object>} Updated watchlist
- */
-async function addToWatchlist(apiKey, symbol) {
-  const authFetch = createAuthFetch(apiKey);
-  return authFetch(`${BASE_URL}/api/watchlist`, {
-    method: 'POST',
-    body: JSON.stringify({ symbol }),
-  });
-}
-
-/**
- * Remove from watchlist
- * @param {string} apiKey - API key
- * @param {string} symbol - Asset symbol
- * @returns {Promise<Object>} Updated watchlist
- */
-async function removeFromWatchlist(apiKey, symbol) {
-  const authFetch = createAuthFetch(apiKey);
-  return authFetch(`${BASE_URL}/api/watchlist/${symbol}`, {
-    method: 'DELETE',
-  });
-}
-
-// =============================================================================
-// NOTIFICATIONS
-// =============================================================================
-
-/**
- * Get notifications
- * @param {string} apiKey - API key
- * @param {Object} options - Query options
- * @returns {Promise<Object>} Notifications
- */
-async function getNotifications(apiKey, options = {}) {
-  const params = new URLSearchParams({
-    unread: options.unread || false,
-    limit: options.limit || 50,
-    ...options
-  });
-  const authFetch = createAuthFetch(apiKey);
-  return authFetch(`${BASE_URL}/api/notifications?${params}`);
-}
-
-/**
- * Mark notifications as read
- * @param {string} apiKey - API key
- * @param {string[]} ids - Notification IDs
- * @returns {Promise<Object>} Update response
- */
-async function markNotificationsRead(apiKey, ids) {
-  const authFetch = createAuthFetch(apiKey);
-  return authFetch(`${BASE_URL}/api/notifications/read`, {
-    method: 'POST',
-    body: JSON.stringify({ ids }),
-  });
-}
-
-/**
- * Mark all notifications as read
- * @param {string} apiKey - API key
- * @returns {Promise<Object>} Update response
- */
-async function markAllRead(apiKey) {
-  const authFetch = createAuthFetch(apiKey);
-  return authFetch(`${BASE_URL}/api/notifications/read-all`, {
-    method: 'POST',
-  });
-}
-
-// =============================================================================
-// PREFERENCES
-// =============================================================================
-
-/**
- * Get user preferences
- * @param {string} apiKey - API key
- * @returns {Promise<Object>} User preferences
- */
-async function getPreferences(apiKey) {
-  const authFetch = createAuthFetch(apiKey);
-  return authFetch(`${BASE_URL}/api/preferences`);
-}
-
-/**
- * Update preferences
- * @param {string} apiKey - API key
- * @param {Object} preferences - Preference updates
- * @returns {Promise<Object>} Updated preferences
- */
-async function updatePreferences(apiKey, preferences) {
-  const authFetch = createAuthFetch(apiKey);
-  return authFetch(`${BASE_URL}/api/preferences`, {
-    method: 'PATCH',
-    body: JSON.stringify(preferences),
-  });
-}
-
-// =============================================================================
-// EXPORTS
-// =============================================================================
 
 module.exports = {
-  // Helper
-  createAuthFetch,
-  
-  // Portfolio
-  getPortfolio,
-  updatePortfolio,
-  addHolding,
-  removeHolding,
-  getPortfolioPerformance,
   getPortfolioNews,
-  
-  // Alerts
-  getAlerts,
-  createAlert,
-  updateAlert,
-  deleteAlert,
-  
-  // Watchlist
+  getPerformance,
+  getBenchmark,
+  getCorrelation,
+  getTaxReport,
   getWatchlist,
   addToWatchlist,
   removeFromWatchlist,
-  
-  // Notifications
-  getNotifications,
-  markNotificationsRead,
-  markAllRead,
-  
-  // Preferences
-  getPreferences,
-  updatePreferences,
+  getAlerts,
+  createPriceAlert,
+  createKeywordAlert,
+  deleteAlert,
 };
 
-// =============================================================================
-// EXAMPLE USAGE
-// =============================================================================
+async function main() {
+  const { portfolio } = await getPortfolioNews('btc,eth', { limit: 5 });
+  for (const { token, newsCount } of portfolio) {
+    if (token) console.log(`${token.symbol}: $${token.priceUsd}, ${newsCount} articles`);
+  }
 
-async function runExamples() {
-  console.log('\n=== Portfolio & User API Examples ===\n');
-  console.log('Note: These examples require a valid API key.\n');
-  
-  const API_KEY = process.env.CRYPTO_NEWS_API_KEY || 'your-api-key';
-  
-  if (API_KEY === 'your-api-key') {
-    console.log('⚠️  Set CRYPTO_NEWS_API_KEY environment variable to run examples.');
-    console.log('   export CRYPTO_NEWS_API_KEY="your-actual-api-key"');
-    return;
-  }
-  
-  try {
-    // Portfolio
-    console.log('1. Fetching portfolio...');
-    const portfolio = await getPortfolio(API_KEY);
-    console.log(`   Holdings: ${portfolio.holdings?.length || 0}`);
-    
-    // Add holding
-    console.log('2. Adding BTC to portfolio...');
-    const added = await addHolding(API_KEY, {
-      symbol: 'BTC',
-      amount: 0.5,
-      purchasePrice: 40000,
-      purchaseDate: '2024-01-15',
-    });
-    console.log(`   Result: ${added.success ? 'Success' : 'Failed'}`);
-    
-    // Performance
-    console.log('3. Fetching portfolio performance...');
-    const performance = await getPortfolioPerformance(API_KEY, { period: '30d' });
-    console.log(`   Return: ${performance.totalReturn || 'N/A'}%`);
-    
-    // Alerts
-    console.log('4. Fetching alerts...');
-    const alerts = await getAlerts(API_KEY);
-    console.log(`   Active alerts: ${alerts.data?.length || 0}`);
-    
-    // Create alert
-    console.log('5. Creating price alert...');
-    const alert = await createAlert(API_KEY, {
-      type: 'price',
-      asset: 'BTC',
-      condition: 'above',
-      value: 100000,
-      channels: ['email', 'push'],
-    });
-    console.log(`   Alert created: ${alert.id || 'N/A'}`);
-    
-    // Watchlist
-    console.log('6. Fetching watchlist...');
-    const watchlist = await getWatchlist(API_KEY);
-    console.log(`   Watching: ${watchlist.assets?.length || 0} assets`);
-    
-    // Notifications
-    console.log('7. Fetching notifications...');
-    const notifications = await getNotifications(API_KEY, { unread: true });
-    console.log(`   Unread: ${notifications.data?.length || 0}`);
-    
-    // Preferences
-    console.log('8. Fetching preferences...');
-    const prefs = await getPreferences(API_KEY);
-    console.log(`   Theme: ${prefs.theme || 'default'}`);
-    
-    console.log('\n✅ All portfolio examples completed!\n');
-  } catch (error) {
-    console.error('Error:', error.message);
-  }
+  const { alerts } = await getAlerts();
+  for (const a of alerts.slice(0, 5)) console.log(a.title || a.name);
 }
 
-// Run if executed directly
 if (require.main === module) {
-  runExamples();
+  main().catch((error) => {
+    console.error(error.message);
+    process.exitCode = 1;
+  });
 }

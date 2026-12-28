@@ -9,238 +9,162 @@
  */
 
 /**
- * Market Data API Examples - JavaScript/Node.js
- * Free Crypto News API - https://github.com/nirholas/cryptocurrency.cv
- * 
- * Examples for all market data endpoints.
+ * Market data: prices, coins, candles and exchanges.
+ *
+ * Run: node market.js
  */
 
-const BASE_URL = 'https://cryptocurrency.cv';
+const BASE_URL = process.env.CRYPTO_NEWS_URL || 'https://cryptocurrency.cv';
+// Optional. Raises the limits; sold at https://cryptocurrency.cv/keys
+const API_KEY = process.env.CRYPTO_NEWS_API_KEY;
 
-// =============================================================================
-// GET /api/market/coins - All Coins Data
-// =============================================================================
-
-async function getCoins({ limit = 100, page = 1, order = 'market_cap_desc' } = {}) {
-  const params = new URLSearchParams({ limit, page, order });
-  const response = await fetch(`${BASE_URL}/api/market/coins?${params}`);
-  return response.json();
+async function request(method, path, values = {}) {
+  const url = new URL(path, BASE_URL);
+  const headers = API_KEY ? { 'X-API-Key': API_KEY } : {};
+  let body;
+  if (method === 'POST') {
+    headers['Content-Type'] = 'application/json';
+    body = JSON.stringify(values);
+  } else {
+    for (const [name, value] of Object.entries(values)) {
+      if (value !== undefined) url.searchParams.set(name, value);
+    }
+  }
+  const response = await fetch(url, { method, headers, body });
+  if (!response.ok) {
+    throw new Error(`${response.status} ${url.pathname}: ${await response.text()}`);
+  }
+  const type = response.headers.get('content-type') || '';
+  return type.includes('json') ? response.json() : response.text();
 }
 
-// =============================================================================
-// GET /api/market/ohlc/[coinId] - OHLC Data
-// =============================================================================
-
-async function getOHLC(coinId, days = 30) {
-  const response = await fetch(`${BASE_URL}/api/market/ohlc/${coinId}?days=${days}`);
-  return response.json();
+/** Prices by CoinGecko id, comma-separated. At most 3 coins without a key. */
+function getPrices(coins) {
+  return request('GET', '/api/prices', { coins });
 }
 
-// =============================================================================
-// GET /api/market/history/[coinId] - Price History
-// =============================================================================
-
-async function getPriceHistory(coinId, days = 30) {
-  const response = await fetch(`${BASE_URL}/api/market/history/${coinId}?days=${days}`);
-  return response.json();
+/** Coins by market cap. Options: limit, type. */
+function getCoins(options = {}) {
+  return request('GET', '/api/market/coins', options);
 }
 
-// =============================================================================
-// GET /api/market/exchanges - Exchange Data
-// =============================================================================
-
-async function getExchanges(limit = 100) {
-  const response = await fetch(`${BASE_URL}/api/market/exchanges?limit=${limit}`);
-  return response.json();
+/** Candles for a coin over 1 to 365 days. Options: days. */
+function getOhlc(coinId, options = {}) {
+  return request('GET', `/api/market/ohlc/${encodeURIComponent(coinId)}`, options);
 }
 
-async function getExchange(exchangeId) {
-  const response = await fetch(`${BASE_URL}/api/market/exchanges/${exchangeId}`);
-  return response.json();
+/** Price, market cap and volume series. Options: days, interval. */
+function getPriceHistory(coinId, options = {}) {
+  return request('GET', `/api/market/history/${encodeURIComponent(coinId)}`, options);
 }
 
-// =============================================================================
-// GET /api/market/derivatives - Derivatives Data
-// =============================================================================
-
-async function getDerivatives() {
-  const response = await fetch(`${BASE_URL}/api/market/derivatives`);
-  return response.json();
+/** A coin on a past date, given as DD-MM-YYYY. */
+function getCoinSnapshot(coinId, date) {
+  return request('GET', `/api/market/snapshot/${encodeURIComponent(coinId)}`, { date });
 }
 
-// =============================================================================
-// GET /api/market/categories - Market Categories
-// =============================================================================
-
-async function getMarketCategories() {
-  const response = await fetch(`${BASE_URL}/api/market/categories`);
-  return response.json();
+/** Exchange tickers for a coin. Options: page. */
+function getCoinTickers(coinId, options = {}) {
+  return request('GET', `/api/market/tickers/${encodeURIComponent(coinId)}`, options);
 }
 
-async function getCategory(categoryId) {
-  const response = await fetch(`${BASE_URL}/api/market/categories/${categoryId}`);
-  return response.json();
+/** Followers, subscribers and developer activity of a coin. */
+function getSocialStats(coinId) {
+  return request('GET', `/api/market/social/${encodeURIComponent(coinId)}`);
 }
 
-// =============================================================================
-// GET /api/market/search - Search Markets
-// =============================================================================
-
-async function searchMarkets(query) {
-  const response = await fetch(`${BASE_URL}/api/market/search?q=${encodeURIComponent(query)}`);
-  return response.json();
+/** Coins side by side. ids is comma-separated. */
+function compareCoins(ids) {
+  return request('GET', '/api/market/compare', { ids });
 }
 
-// =============================================================================
-// GET /api/market/defi - DeFi Market Data
-// =============================================================================
-
-async function getDefiMarket() {
-  const response = await fetch(`${BASE_URL}/api/market/defi`);
-  return response.json();
+/** Coin ids for a name or ticker. */
+function searchCoins(q) {
+  return request('GET', '/api/market/search', { q });
 }
 
-// =============================================================================
-// GET /api/market/compare - Compare Coins
-// =============================================================================
-
-async function compareCoins(coins) {
-  const response = await fetch(`${BASE_URL}/api/market/compare?coins=${coins.join(',')}`);
-  return response.json();
+/** Best performers over 1h, 24h or 7d. Options: timeframe, limit. */
+function getGainers(options = {}) {
+  return request('GET', '/api/market/gainers', options);
 }
 
-// =============================================================================
-// GET /api/market/snapshot/[coinId] - Coin Snapshot
-// =============================================================================
-
-async function getCoinSnapshot(coinId) {
-  const response = await fetch(`${BASE_URL}/api/market/snapshot/${coinId}`);
-  return response.json();
+/** Worst performers over 1h, 24h or 7d. Options: timeframe, limit. */
+function getLosers(options = {}) {
+  return request('GET', '/api/market/losers', options);
 }
 
-// =============================================================================
-// GET /api/market/tickers/[coinId] - Coin Tickers
-// =============================================================================
-
-async function getCoinTickers(coinId) {
-  const response = await fetch(`${BASE_URL}/api/market/tickers/${coinId}`);
-  return response.json();
+/** Share of total market cap per coin. */
+function getDominance() {
+  return request('GET', '/api/market/dominance');
 }
 
-// =============================================================================
-// GET /api/market/social/[coinId] - Social Stats
-// =============================================================================
-
-async function getSocialStats(coinId) {
-  const response = await fetch(`${BASE_URL}/api/market/social/${coinId}`);
-  return response.json();
+/** Coin categories. */
+function getCategories() {
+  return request('GET', '/api/market/categories');
 }
 
-// =============================================================================
-// GET /api/market/orderbook - Order Book
-// =============================================================================
-
-async function getOrderbook({ symbol = 'BTCUSDT', exchange = 'binance' } = {}) {
-  const params = new URLSearchParams({ symbol, exchange });
-  const response = await fetch(`${BASE_URL}/api/market/orderbook?${params}`);
-  return response.json();
+/** Coins in one category. Options: page, per_page. */
+function getCategoryCoins(id, options = {}) {
+  return request('GET', `/api/market/categories/${encodeURIComponent(id)}`, options);
 }
 
-// =============================================================================
-// GET /api/fear-greed - Fear & Greed Index
-// =============================================================================
-
-async function getFearGreed() {
-  const response = await fetch(`${BASE_URL}/api/fear-greed`);
-  return response.json();
+/** Exchanges by volume and trust score. Options: page, per_page. */
+function getExchanges(options = {}) {
+  return request('GET', '/api/market/exchanges', options);
 }
 
-// =============================================================================
-// EXPORTS
-// =============================================================================
+/** One exchange. */
+function getExchange(id) {
+  return request('GET', `/api/market/exchanges/${encodeURIComponent(id)}`);
+}
+
+/** Total market cap, volume and dominance. */
+function getGlobal() {
+  return request('GET', '/api/global');
+}
+
+/** Fear and Greed Index with history. Options: days. */
+function getFearGreed(options = {}) {
+  return request('GET', '/api/fear-greed', options);
+}
 
 module.exports = {
+  getPrices,
   getCoins,
-  getOHLC,
+  getOhlc,
   getPriceHistory,
-  getExchanges,
-  getExchange,
-  getDerivatives,
-  getMarketCategories,
-  getCategory,
-  searchMarkets,
-  getDefiMarket,
-  compareCoins,
   getCoinSnapshot,
   getCoinTickers,
   getSocialStats,
-  getOrderbook,
+  compareCoins,
+  searchCoins,
+  getGainers,
+  getLosers,
+  getDominance,
+  getCategories,
+  getCategoryCoins,
+  getExchanges,
+  getExchange,
+  getGlobal,
   getFearGreed,
-  BASE_URL
 };
 
-// =============================================================================
-// EXAMPLE USAGE
-// =============================================================================
+async function main() {
+  const prices = await getPrices('bitcoin,ethereum');
+  for (const [id, p] of Object.entries(prices)) {
+    console.log(`${id}: $${p.usd} (${p.usd_24h_change.toFixed(2)}% in 24h)`);
+  }
 
-async function runExamples() {
-  console.log('\n' + '='.repeat(60));
-  console.log('FREE CRYPTO NEWS API - MARKET DATA EXAMPLES (JavaScript)');
-  console.log('='.repeat(60));
+  const { current } = await getFearGreed({ days: 7 });
+  console.log(`Fear and Greed: ${current.value} (${current.valueClassification})`);
 
-  // 1. Top Coins
-  console.log('\n💰 1. Top 10 Coins by Market Cap');
-  const coins = await getCoins({ limit: 10 });
-  const coinList = Array.isArray(coins) ? coins : coins.coins || [];
-  coinList.slice(0, 10).forEach(coin => {
-    const price = coin.current_price || coin.price || 'N/A';
-    console.log(`   ${coin.name}: $${price}`);
-  });
-
-  // 2. OHLC Data
-  console.log('\n📊 2. Bitcoin OHLC (7 days)');
-  const ohlc = await getOHLC('bitcoin', 7);
-  console.log(`   Data points: ${Array.isArray(ohlc) ? ohlc.length : 'See response'}`);
-
-  // 3. Exchanges
-  console.log('\n🏦 3. Top Exchanges');
-  const exchanges = await getExchanges(5);
-  const exchangeList = Array.isArray(exchanges) ? exchanges : exchanges.exchanges || [];
-  exchangeList.slice(0, 5).forEach(ex => {
-    console.log(`   ${ex.name}: Vol $${ex.trade_volume_24h_btc || 'N/A'}`);
-  });
-
-  // 4. Fear & Greed
-  console.log('\n😱 4. Fear & Greed Index');
-  const fg = await getFearGreed();
-  console.log(`   Value: ${fg.value || fg}`);
-  console.log(`   Classification: ${fg.classification || 'N/A'}`);
-
-  // 5. Compare Coins
-  console.log('\n⚖️ 5. Compare BTC vs ETH vs SOL');
-  const comparison = await compareCoins(['bitcoin', 'ethereum', 'solana']);
-  console.log(`   Comparison: ${JSON.stringify(comparison).substring(0, 150)}...`);
-
-  // 6. DeFi Market
-  console.log('\n🔗 6. DeFi Market Data');
-  const defi = await getDefiMarket();
-  console.log(`   DeFi TVL: ${JSON.stringify(defi).substring(0, 100)}`);
-
-  // 7. Derivatives
-  console.log('\n📈 7. Derivatives Markets');
-  const derivs = await getDerivatives();
-  console.log(`   Open Interest: ${JSON.stringify(derivs).substring(0, 100)}`);
-
-  // 8. Search
-  console.log('\n🔍 8. Search for "Layer 2"');
-  const results = await searchMarkets('layer 2');
-  console.log(`   Results: ${JSON.stringify(results).substring(0, 100)}`);
-
-  console.log('\n' + '='.repeat(60));
-  console.log('All market data examples completed!');
-  console.log('='.repeat(60));
+  const candles = await getOhlc('bitcoin', { days: 7 });
+  console.log('Last candle:', candles.at(-1));
 }
 
 if (require.main === module) {
-  runExamples().catch(console.error);
+  main().catch((error) => {
+    console.error(error.message);
+    process.exitCode = 1;
+  });
 }

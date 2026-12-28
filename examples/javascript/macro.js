@@ -9,195 +9,119 @@
  */
 
 /**
- * Macro & Economic API Examples - JavaScript/Node.js
- * Free Crypto News API - https://github.com/nirholas/cryptocurrency.cv
+ * Macro: rates, currencies, global figures and predictions.
  *
- * Examples for macroeconomic endpoints: Fed data, DXY, correlations,
- * exchange rates, predictions, and global market data.
+ * Run: node macro.js
  */
 
-const BASE_URL = 'https://cryptocurrency.cv';
+const BASE_URL = process.env.CRYPTO_NEWS_URL || 'https://cryptocurrency.cv';
+// Optional. Raises the limits; sold at https://cryptocurrency.cv/keys
+const API_KEY = process.env.CRYPTO_NEWS_API_KEY;
 
-async function fetchJSON(url) {
-  const response = await fetch(url);
-  if (!response.ok) throw new Error(`HTTP ${response.status}: ${response.statusText}`);
-  return response.json();
+async function request(method, path, values = {}) {
+  const url = new URL(path, BASE_URL);
+  const headers = API_KEY ? { 'X-API-Key': API_KEY } : {};
+  let body;
+  if (method === 'POST') {
+    headers['Content-Type'] = 'application/json';
+    body = JSON.stringify(values);
+  } else {
+    for (const [name, value] of Object.entries(values)) {
+      if (value !== undefined) url.searchParams.set(name, value);
+    }
+  }
+  const response = await fetch(url, { method, headers, body });
+  if (!response.ok) {
+    throw new Error(`${response.status} ${url.pathname}: ${await response.text()}`);
+  }
+  const type = response.headers.get('content-type') || '';
+  return type.includes('json') ? response.json() : response.text();
 }
 
-// =============================================================================
-// Macro Endpoints
-// =============================================================================
-
-async function getMacro() {
-  return fetchJSON(`${BASE_URL}/api/macro`);
+/** Headline indicators with a risk-appetite reading. */
+function getMacro() {
+  return request('GET', '/api/macro');
 }
 
-async function getMacroIndicators(indicator) {
-  const url = new URL(`${BASE_URL}/api/macro/indicators`);
-  if (indicator) url.searchParams.set('indicator', indicator);
-  return fetchJSON(url.toString());
+/** Selected indicators, comma-separated. Options: indicators, period. */
+function getIndicators(options = {}) {
+  return request('GET', '/api/macro/indicators', options);
 }
 
-async function getFedData() {
-  return fetchJSON(`${BASE_URL}/api/macro/fed`);
+/** Federal Reserve data. */
+function getFedData() {
+  return request('GET', '/api/macro/fed');
 }
 
-async function getDXY() {
-  return fetchJSON(`${BASE_URL}/api/macro/dxy`);
+/** US dollar index. Options: days. */
+function getDxy(options = {}) {
+  return request('GET', '/api/macro/dxy', options);
 }
 
-async function getMacroCorrelations(asset = 'BTC') {
-  return fetchJSON(`${BASE_URL}/api/macro/correlations?asset=${asset}`);
+/** How crypto moves with other markets. */
+function getMacroCorrelations() {
+  return request('GET', '/api/macro/correlations');
 }
 
-async function getRiskAppetite() {
-  return fetchJSON(`${BASE_URL}/api/macro/risk-appetite`);
+/** Risk-on or risk-off reading. */
+function getRiskAppetite() {
+  return request('GET', '/api/macro/risk-appetite');
 }
 
-// =============================================================================
-// Exchange Rates
-// =============================================================================
-
-async function getExchangeRates() {
-  return fetchJSON(`${BASE_URL}/api/exchange-rates`);
+/** Exchange rates against BTC. */
+function getExchangeRates() {
+  return request('GET', '/api/exchange-rates');
 }
 
-async function convertCurrency(from, to, amount) {
-  return fetchJSON(
-    `${BASE_URL}/api/exchange-rates/convert?from=${from}&to=${to}&amount=${amount}`
-  );
+/** Convert an amount. Options: amount. */
+function convertCurrency(from, to, options = {}) {
+  return request('GET', '/api/exchange-rates/convert', { from, to, ...options });
 }
 
-// =============================================================================
-// Global & Market Data
-// =============================================================================
-
-async function getGlobalData() {
-  return fetchJSON(`${BASE_URL}/api/global`);
+/**
+ * Upcoming events. Categories: conference, upgrade, macro, halving, unlock. Options: days,
+ * category, importance, limit.
+ */
+function getEvents(options = {}) {
+  return request('GET', '/api/events', options);
 }
 
-async function getFearGreed() {
-  return fetchJSON(`${BASE_URL}/api/fear-greed`);
+/** Prediction market questions about a coin. Options: coin, timeframe. */
+function getPredictions(options = {}) {
+  return request('GET', '/api/predictions', options);
 }
 
-async function getGainers(limit = 20) {
-  return fetchJSON(`${BASE_URL}/api/market/gainers?limit=${limit}`);
+/** Forecast for a coin. Horizons: 1h, 4h, 1d, 3d, 1w, 2w, 1m. Options: horizon. */
+function getForecast(asset, options = {}) {
+  return request('GET', '/api/forecast', { asset, ...options });
 }
 
-async function getLosers(limit = 20) {
-  return fetchJSON(`${BASE_URL}/api/market/losers?limit=${limit}`);
-}
+module.exports = {
+  getMacro,
+  getIndicators,
+  getFedData,
+  getDxy,
+  getMacroCorrelations,
+  getRiskAppetite,
+  getExchangeRates,
+  convertCurrency,
+  getEvents,
+  getPredictions,
+  getForecast,
+};
 
-async function getMovers() {
-  return fetchJSON(`${BASE_URL}/api/market/movers`);
-}
+async function main() {
+  const { indicators, riskAppetite } = await getMacro();
+  for (const i of indicators) console.log(`${i.name}: ${i.value} ${i.unit}`);
+  console.log(`Risk appetite: ${riskAppetite.label} (${riskAppetite.score})`);
 
-async function getDominance() {
-  return fetchJSON(`${BASE_URL}/api/market/dominance`);
-}
-
-async function getHeatmap() {
-  return fetchJSON(`${BASE_URL}/api/market/heatmap`);
-}
-
-// =============================================================================
-// Predictions & Forecasts
-// =============================================================================
-
-async function getPredictions(asset) {
-  const url = new URL(`${BASE_URL}/api/predictions`);
-  if (asset) url.searchParams.set('asset', asset);
-  return fetchJSON(url.toString());
-}
-
-async function getPredictionHistory(asset) {
-  const url = new URL(`${BASE_URL}/api/predictions/history`);
-  if (asset) url.searchParams.set('asset', asset);
-  return fetchJSON(url.toString());
-}
-
-async function getPredictionMarkets() {
-  return fetchJSON(`${BASE_URL}/api/predictions/markets`);
-}
-
-async function getForecast(asset = 'BTC', horizon = '7d') {
-  return fetchJSON(`${BASE_URL}/api/forecast?asset=${asset}&horizon=${horizon}`);
-}
-
-// =============================================================================
-// Run Examples
-// =============================================================================
-
-async function runExamples() {
-  console.log('\n' + '='.repeat(60));
-  console.log('FREE CRYPTO NEWS API - MACRO & ECONOMIC EXAMPLES (JavaScript)');
-  console.log('='.repeat(60));
-
-  console.log('\n🌍 1. Macro Overview');
-  const macro = await getMacro();
-  console.log('   Macro:', JSON.stringify(macro).slice(0, 200));
-
-  console.log('\n🏛️ 2. Fed Data');
-  const fed = await getFedData();
-  console.log('   Fed:', JSON.stringify(fed).slice(0, 200));
-
-  console.log('\n💲 3. Dollar Index');
-  const dxy = await getDXY();
-  console.log('   DXY:', JSON.stringify(dxy).slice(0, 200));
-
-  console.log('\n📊 4. Correlations');
-  const corr = await getMacroCorrelations('BTC');
-  console.log('   Correlations:', JSON.stringify(corr).slice(0, 200));
-
-  console.log('\n💱 5. Exchange Rates');
-  const rates = await getExchangeRates();
-  console.log('   Rates:', JSON.stringify(rates).slice(0, 200));
-
-  console.log('\n🔄 6. Convert 1 BTC to USD');
-  const conversion = await convertCurrency('BTC', 'USD', 1);
-  console.log('   Result:', JSON.stringify(conversion).slice(0, 200));
-
-  console.log('\n🌐 7. Global Data');
-  const global = await getGlobalData();
-  console.log('   Global:', JSON.stringify(global).slice(0, 200));
-
-  console.log('\n🔮 8. Predictions');
-  const predictions = await getPredictions('BTC');
-  console.log('   Predictions:', JSON.stringify(predictions).slice(0, 200));
-
-  console.log('\n📈 9. Gainers');
-  const gainers = await getGainers(5);
-  console.log('   Gainers:', JSON.stringify(gainers).slice(0, 200));
-
-  console.log('\n' + '='.repeat(60));
-  console.log('All macro examples completed!');
-}
-
-if (typeof module !== 'undefined' && module.exports) {
-  module.exports = {
-    getMacro,
-    getMacroIndicators,
-    getFedData,
-    getDXY,
-    getMacroCorrelations,
-    getRiskAppetite,
-    getExchangeRates,
-    convertCurrency,
-    getGlobalData,
-    getFearGreed,
-    getGainers,
-    getLosers,
-    getMovers,
-    getDominance,
-    getHeatmap,
-    getPredictions,
-    getPredictionHistory,
-    getPredictionMarkets,
-    getForecast,
-    runExamples,
-  };
+  const { events } = await getEvents({ days: 60, limit: 5 });
+  for (const e of events) console.log(`${e.date.slice(0, 10)} ${e.title}`);
 }
 
 if (require.main === module) {
-  runExamples().catch(console.error);
+  main().catch((error) => {
+    console.error(error.message);
+    process.exitCode = 1;
+  });
 }

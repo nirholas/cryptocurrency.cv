@@ -9,377 +9,180 @@
  */
 
 /**
- * Free Crypto News API - Blockchain & On-Chain Examples
- * https://github.com/nirholas/cryptocurrency.cv
- * 
- * On-chain data, DeFi TVL, NFTs, security, and more.
+ * Blockchain data: fees, Bitcoin, layer 2, Solana, NFTs and airdrops.
+ *
+ * Run: node blockchain.js
  */
 
-const BASE_URL = 'https://cryptocurrency.cv';
+const BASE_URL = process.env.CRYPTO_NEWS_URL || 'https://cryptocurrency.cv';
+// Optional. Raises the limits; sold at https://cryptocurrency.cv/keys
+const API_KEY = process.env.CRYPTO_NEWS_API_KEY;
 
-// =============================================================================
-// ON-CHAIN DATA
-// =============================================================================
-
-/**
- * Get on-chain data for a blockchain
- * @param {string} chain - Blockchain name (ethereum, bitcoin, etc.)
- * @returns {Promise<Object>} On-chain metrics
- */
-async function getOnChainData(chain) {
-  const response = await fetch(`${BASE_URL}/api/blockchain/onchain?chain=${chain}`);
-  return response.json();
+async function request(method, path, values = {}) {
+  const url = new URL(path, BASE_URL);
+  const headers = API_KEY ? { 'X-API-Key': API_KEY } : {};
+  let body;
+  if (method === 'POST') {
+    headers['Content-Type'] = 'application/json';
+    body = JSON.stringify(values);
+  } else {
+    for (const [name, value] of Object.entries(values)) {
+      if (value !== undefined) url.searchParams.set(name, value);
+    }
+  }
+  const response = await fetch(url, { method, headers, body });
+  if (!response.ok) {
+    throw new Error(`${response.status} ${url.pathname}: ${await response.text()}`);
+  }
+  const type = response.headers.get('content-type') || '';
+  return type.includes('json') ? response.json() : response.text();
 }
 
-/**
- * Get current gas prices
- * @param {string} chain - Blockchain (default: ethereum)
- * @returns {Promise<Object>} Gas price data
- */
-async function getGasPrices(chain = 'ethereum') {
-  const response = await fetch(`${BASE_URL}/api/blockchain/gas?chain=${chain}`);
-  return response.json();
+/** Ethereum gas prices. */
+function getGas() {
+  return request('GET', '/api/gas');
 }
 
-/**
- * Get token holder distribution
- * @param {string} token - Token address or symbol
- * @param {string} chain - Blockchain
- * @returns {Promise<Object>} Holder distribution
- */
-async function getTokenHolders(token, chain = 'ethereum') {
-  const response = await fetch(
-    `${BASE_URL}/api/blockchain/holders?token=${token}&chain=${chain}`
-  );
-  return response.json();
+/** Cost of common transactions. Options: network. */
+function getGasEstimate(options = {}) {
+  return request('GET', '/api/gas/estimate', options);
 }
 
-/**
- * Get whale movements (large transactions)
- * @param {Object} options - Query options
- * @returns {Promise<Object>} Whale alerts
- */
-async function getWhaleMovements(options = {}) {
-  const params = new URLSearchParams({
-    chain: options.chain || 'all',
-    minValue: options.minValue || 1000000,
-    limit: options.limit || 50,
-    ...options
-  });
-  const response = await fetch(`${BASE_URL}/api/blockchain/whales?${params}`);
-  return response.json();
+/** Past gas prices. Options: network. */
+function getGasHistory(options = {}) {
+  return request('GET', '/api/gas/history', options);
 }
 
-// =============================================================================
-// DEFI DATA
-// =============================================================================
-
-/**
- * Get DeFi Total Value Locked (TVL)
- * @param {Object} options - Query options
- * @returns {Promise<Object>} TVL data
- */
-async function getDefiTVL(options = {}) {
-  const params = new URLSearchParams({
-    protocol: options.protocol || '',
-    chain: options.chain || 'all',
-    ...options
-  });
-  const response = await fetch(`${BASE_URL}/api/blockchain/defi/tvl?${params}`);
-  return response.json();
+/** Bitcoin network statistics. */
+function getBitcoinStats() {
+  return request('GET', '/api/bitcoin/stats');
 }
 
-/**
- * Get yield farming opportunities
- * @param {Object} options - Query options
- * @returns {Promise<Object>} Yield data
- */
-async function getYields(options = {}) {
-  const params = new URLSearchParams({
-    chain: options.chain || 'all',
-    minApy: options.minApy || 0,
-    limit: options.limit || 50,
-    ...options
-  });
-  const response = await fetch(`${BASE_URL}/api/blockchain/defi/yields?${params}`);
-  return response.json();
+/** Recent blocks, or those before a height. Options: start_height. */
+function getBitcoinBlocks(options = {}) {
+  return request('GET', '/api/bitcoin/blocks', options);
 }
 
-/**
- * Get staking information
- * @param {string} asset - Asset symbol
- * @returns {Promise<Object>} Staking data
- */
-async function getStaking(asset) {
-  const response = await fetch(`${BASE_URL}/api/blockchain/staking?asset=${asset}`);
-  return response.json();
+/** Recommended fees. */
+function getBitcoinFees() {
+  return request('GET', '/api/bitcoin/mempool/fees');
 }
 
-// =============================================================================
-// TOKENS
-// =============================================================================
-
-/**
- * Get token list for a chain
- * @param {string} chain - Blockchain
- * @param {Object} options - Query options
- * @returns {Promise<Object>} Token list
- */
-async function getTokens(chain, options = {}) {
-  const params = new URLSearchParams({
-    chain,
-    limit: options.limit || 100,
-    ...options
-  });
-  const response = await fetch(`${BASE_URL}/api/blockchain/tokens?${params}`);
-  return response.json();
+/** State of the mempool. */
+function getMempoolInfo() {
+  return request('GET', '/api/bitcoin/mempool/info');
 }
 
-/**
- * Get token details
- * @param {string} address - Token address
- * @param {string} chain - Blockchain
- * @returns {Promise<Object>} Token details
- */
-async function getToken(address, chain = 'ethereum') {
-  const response = await fetch(
-    `${BASE_URL}/api/blockchain/token?address=${address}&chain=${chain}`
-  );
-  return response.json();
+/** Mining difficulty and next adjustment. */
+function getDifficulty() {
+  return request('GET', '/api/bitcoin/difficulty');
 }
 
-// =============================================================================
-// LAYER 2 & BRIDGES
-// =============================================================================
-
-/**
- * Get Layer 2 data
- * @param {Object} options - Query options
- * @returns {Promise<Object>} L2 data
- */
-async function getLayer2Data(options = {}) {
-  const params = new URLSearchParams({
-    network: options.network || 'all',
-    ...options
-  });
-  const response = await fetch(`${BASE_URL}/api/blockchain/l2?${params}`);
-  return response.json();
+/** Coins moving in and out of exchanges, for btc or eth. Options: coin. */
+function getExchangeFlows(options = {}) {
+  return request('GET', '/api/onchain/exchange-flows', options);
 }
 
-/**
- * Get bridge statistics
- * @param {Object} options - Query options
- * @returns {Promise<Object>} Bridge data
- */
-async function getBridges(options = {}) {
-  const params = new URLSearchParams({
-    sourceChain: options.sourceChain || 'all',
-    destChain: options.destChain || 'all',
-    ...options
-  });
-  const response = await fetch(`${BASE_URL}/api/blockchain/bridges?${params}`);
-  return response.json();
+/** Large transfers. min_usd is in USD. Options: coin, min_usd, limit. */
+function getWhales(options = {}) {
+  return request('GET', '/api/whales', options);
 }
 
-// =============================================================================
-// NFT DATA
-// =============================================================================
-
-/**
- * Get NFT news and trends
- * @param {Object} options - Query options
- * @returns {Promise<Object>} NFT news
- */
-async function getNFTNews(options = {}) {
-  const params = new URLSearchParams({
-    limit: options.limit || 20,
-    category: options.category || 'all',
-    ...options
-  });
-  const response = await fetch(`${BASE_URL}/api/blockchain/nft/news?${params}`);
-  return response.json();
+/** Layer 2 totals. */
+function getLayer2() {
+  return request('GET', '/api/l2');
 }
 
-/**
- * Get NFT collection data
- * @param {string} collection - Collection slug or address
- * @returns {Promise<Object>} Collection data
- */
-async function getNFTCollection(collection) {
-  const response = await fetch(`${BASE_URL}/api/blockchain/nft/collection?id=${collection}`);
-  return response.json();
+/** Layer 2 projects. Options: limit. */
+function getLayer2Projects(options = {}) {
+  return request('GET', '/api/l2/projects', options);
 }
 
-// =============================================================================
-// AIRDROPS
-// =============================================================================
-
-/**
- * Get upcoming airdrops
- * @param {Object} options - Query options
- * @returns {Promise<Object>} Airdrop list
- */
-async function getAirdrops(options = {}) {
-  const params = new URLSearchParams({
-    status: options.status || 'upcoming',
-    chain: options.chain || 'all',
-    limit: options.limit || 20,
-    ...options
-  });
-  const response = await fetch(`${BASE_URL}/api/blockchain/airdrops?${params}`);
-  return response.json();
+/** Layer 2 risk ratings. Options: sort. */
+function getLayer2Risk(options = {}) {
+  return request('GET', '/api/l2/risk', options);
 }
 
-// =============================================================================
-// SECURITY
-// =============================================================================
-
-/**
- * Get security alerts for the crypto ecosystem
- * @param {Object} options - Query options
- * @returns {Promise<Object>} Security alerts
- */
-async function getSecurityAlerts(options = {}) {
-  const params = new URLSearchParams({
-    severity: options.severity || 'all',
-    limit: options.limit || 20,
-    ...options
-  });
-  const response = await fetch(`${BASE_URL}/api/blockchain/security/alerts?${params}`);
-  return response.json();
+/** Tokens held by a Solana address. */
+function getSolanaTokens(owner) {
+  return request('GET', '/api/solana/tokens', { owner });
 }
 
-/**
- * Get recent hacks and exploits
- * @param {Object} options - Query options
- * @returns {Promise<Object>} Hacks data
- */
-async function getHacks(options = {}) {
-  const params = new URLSearchParams({
-    limit: options.limit || 20,
-    year: options.year || new Date().getFullYear(),
-    ...options
-  });
-  const response = await fetch(`${BASE_URL}/api/blockchain/security/hacks?${params}`);
-  return response.json();
+/** NFTs held by a Solana address. */
+function getSolanaNfts(address) {
+  return request('GET', '/api/solana/nfts', { address });
 }
 
-/**
- * Check rug pull risk for a token
- * @param {string} address - Token address
- * @param {string} chain - Blockchain
- * @returns {Promise<Object>} Risk analysis
- */
-async function checkRugPullRisk(address, chain = 'ethereum') {
-  const response = await fetch(
-    `${BASE_URL}/api/blockchain/security/rugcheck?address=${address}&chain=${chain}`
-  );
-  return response.json();
+/** NFT market totals. */
+function getNftMarket() {
+  return request('GET', '/api/nft/market');
 }
 
-/**
- * Get audit information for a project
- * @param {string} project - Project name or contract address
- * @returns {Promise<Object>} Audit data
- */
-async function getAudits(project) {
-  const response = await fetch(`${BASE_URL}/api/blockchain/security/audits?project=${project}`);
-  return response.json();
+/** Trending NFT collections. */
+function getNftTrending() {
+  return request('GET', '/api/nft/collections/trending');
 }
 
-// =============================================================================
-// EXPORTS
-// =============================================================================
+/** One NFT collection. */
+function getNftCollection(slug) {
+  return request('GET', `/api/nft/collections/${encodeURIComponent(slug)}`);
+}
+
+/** Recent NFT sales. */
+function getNftSales() {
+  return request('GET', '/api/nft/sales/recent');
+}
+
+/** Airdrops. Status: upcoming, active, ended. Options: status, limit. */
+function getAirdrops(options = {}) {
+  return request('GET', '/api/airdrops', options);
+}
+
+/** Validator statistics. Options: view. */
+function getValidators(options = {}) {
+  return request('GET', '/api/validators', options);
+}
 
 module.exports = {
-  // On-chain
-  getOnChainData,
-  getGasPrices,
-  getTokenHolders,
-  getWhaleMovements,
-  
-  // DeFi
-  getDefiTVL,
-  getYields,
-  getStaking,
-  
-  // Tokens
-  getTokens,
-  getToken,
-  
-  // L2 & Bridges
-  getLayer2Data,
-  getBridges,
-  
-  // NFT
-  getNFTNews,
-  getNFTCollection,
-  
-  // Airdrops
+  getGas,
+  getGasEstimate,
+  getGasHistory,
+  getBitcoinStats,
+  getBitcoinBlocks,
+  getBitcoinFees,
+  getMempoolInfo,
+  getDifficulty,
+  getExchangeFlows,
+  getWhales,
+  getLayer2,
+  getLayer2Projects,
+  getLayer2Risk,
+  getSolanaTokens,
+  getSolanaNfts,
+  getNftMarket,
+  getNftTrending,
+  getNftCollection,
+  getNftSales,
   getAirdrops,
-  
-  // Security
-  getSecurityAlerts,
-  getHacks,
-  checkRugPullRisk,
-  getAudits,
+  getValidators,
 };
 
-// =============================================================================
-// EXAMPLE USAGE
-// =============================================================================
+async function main() {
+  const gas = await getGas();
+  console.log(`Gas: ${gas.low.gwei} / ${gas.medium.gwei} / ${gas.high.gwei} gwei`);
 
-async function runExamples() {
-  console.log('\n=== Blockchain & On-Chain API Examples ===\n');
-  
-  try {
-    // Gas prices
-    console.log('1. Fetching Ethereum gas prices...');
-    const gas = await getGasPrices('ethereum');
-    console.log(`   Fast: ${gas.fast || 'N/A'} gwei`);
-    
-    // DeFi TVL
-    console.log('2. Fetching DeFi TVL...');
-    const tvl = await getDefiTVL({ chain: 'ethereum' });
-    console.log(`   Total TVL: $${tvl.totalTvl?.toLocaleString() || 'N/A'}`);
-    
-    // Whale movements
-    console.log('3. Fetching whale movements...');
-    const whales = await getWhaleMovements({ minValue: 10000000, limit: 5 });
-    console.log(`   Found ${whales.data?.length || 0} whale transactions`);
-    
-    // Yields
-    console.log('4. Fetching yield farming opportunities...');
-    const yields = await getYields({ chain: 'ethereum', limit: 5 });
-    console.log(`   Found ${yields.data?.length || 0} yield opportunities`);
-    
-    // L2 data
-    console.log('5. Fetching Layer 2 data...');
-    const l2 = await getLayer2Data();
-    console.log(`   L2 networks: ${l2.networks?.length || 0}`);
-    
-    // Security alerts
-    console.log('6. Fetching security alerts...');
-    const alerts = await getSecurityAlerts({ limit: 5 });
-    console.log(`   Found ${alerts.data?.length || 0} security alerts`);
-    
-    // Recent hacks
-    console.log('7. Fetching recent hacks...');
-    const hacks = await getHacks({ limit: 5 });
-    console.log(`   Found ${hacks.data?.length || 0} recent exploits`);
-    
-    // Airdrops
-    console.log('8. Fetching upcoming airdrops...');
-    const airdrops = await getAirdrops({ limit: 5 });
-    console.log(`   Found ${airdrops.data?.length || 0} upcoming airdrops`);
-    
-    console.log('\n✅ All blockchain examples completed!\n');
-  } catch (error) {
-    console.error('Error:', error.message);
+  const l2 = await getLayer2();
+  for (const p of l2.topProjects.slice(0, 5)) {
+    console.log(`${p.name}: $${(p.tvl / 1e9).toFixed(1)}B`);
   }
+
+  const flow = await getExchangeFlows({ coin: 'btc' });
+  console.log(`BTC exchange net flow: ${flow.exchangeNetflow}`);
 }
 
-// Run if executed directly
 if (require.main === module) {
-  runExamples();
+  main().catch((error) => {
+    console.error(error.message);
+    process.exitCode = 1;
+  });
 }
