@@ -47,7 +47,9 @@ describe('SqliteBackend', () => {
 
   it('is readable by its owner only', () => {
     connect();
-    expect(statSync(file).mode & 0o777).toBe(0o600);
+    for (const suffix of ['', '-wal', '-shm']) {
+      expect(statSync(file + suffix).mode & 0o777, suffix).toBe(0o600);
+    }
   });
 
   it('forgets a value when its time is up, and keeps the expiry on updates', async () => {

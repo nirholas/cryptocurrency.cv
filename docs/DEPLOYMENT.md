@@ -36,7 +36,7 @@ Use the button in [Deploy your own copy](DEPLOY-BUTTONS.md). `vercel.json` sched
 |----------|----------|-------------|
 | `KV_REST_API_URL` | Optional | Upstash Redis URL for distributed caching |
 | `KV_REST_API_TOKEN` | Optional | Upstash Redis token |
-| `DATABASE_FILE` | Optional | SQLite file for alerts, newsletter and push subscriptions when there is no KV. Without either they are lost on restart |
+| `DATABASE_FILE` | Optional | SQLite file for alerts, watchlists, newsletter and push subscriptions when there is no KV. Without either they are lost on restart |
 | `UPSTASH_REDIS_REST_URL` | Optional | Alternative Redis URL (Upstash direct) |
 | `UPSTASH_REDIS_REST_TOKEN` | Optional | Alternative Redis token |
 | `DATABASE_URL` | Optional | Neon Postgres connection string (for Drizzle ORM) |

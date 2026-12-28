@@ -419,6 +419,9 @@ export class SqliteBackend extends MemoryBackend {
 
     mkdirSync(dirname(filePath), { recursive: true, mode: 0o700 });
     this.database = new DatabaseSync(filePath);
+    // It holds e-mail addresses and delivery credentials. SQLite gives its -wal
+    // and -shm files the same mode, so this comes before they exist.
+    chmodSync(filePath, 0o600);
     this.database.exec(`
       PRAGMA busy_timeout = 5000;
       PRAGMA journal_mode = WAL;
@@ -429,8 +432,6 @@ export class SqliteBackend extends MemoryBackend {
         expires_at INTEGER
       ) WITHOUT ROWID;
     `);
-    // It holds e-mail addresses and delivery credentials
-    chmodSync(filePath, 0o600);
     this.sweep();
   }
 

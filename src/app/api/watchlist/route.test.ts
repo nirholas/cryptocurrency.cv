@@ -15,8 +15,8 @@ vi.mock('next/headers', () => ({
     set: (name: string, value: string) => void state.jar.set(name, value),
   }),
 }));
-vi.mock('@vercel/kv', () => ({
-  kv: {
+vi.mock('@/lib/database', () => ({
+  db: {
     get: async (key: string) => state.kv.get(key) ?? null,
     set: async (key: string, value: unknown) => void state.kv.set(key, value),
   },

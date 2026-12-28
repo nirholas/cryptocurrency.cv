@@ -32,7 +32,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Alerts fire** - nothing ever checked them. `/api/cron/alerts` does so once a minute.
 - **`/api/alerts` always lists market alerts** - one saved rule used to replace them for every visitor and for the `get_alerts` tool.
 - **Price alerts can be created, and invalid rules are refused** - both answered with an error or an empty success.
-- **Alerts, newsletter and push subscriptions survive restarts** - without KV they were kept in the memory of one replica. `DATABASE_FILE` stores them in a SQLite file.
+- **Alerts, watchlists, newsletter and push subscriptions survive restarts** - without KV they were kept in the memory of one replica. `DATABASE_FILE` stores them in a SQLite file.
 - **Every caller has their own watchlist** - callers without a key shared one, and so did keys with the same first characters. Lists saved under a key before this version start empty.
 
 ### Fear & Greed, whales and digest

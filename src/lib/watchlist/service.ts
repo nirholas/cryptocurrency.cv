@@ -11,7 +11,7 @@
 /**
  * Watchlist Service
  * 
- * Handles user watchlist management with Vercel KV storage.
+ * Keeps each user's watchlist in the site database, which all replicas share.
  * Features:
  * - Add/remove coins from watchlist
  * - Get user's watchlist
@@ -19,7 +19,7 @@
  * - Bulk operations
  */
 
-import { kv } from '@vercel/kv';
+import { db } from '@/lib/database';
 
 // =============================================================================
 // Types
@@ -51,14 +51,9 @@ export interface WatchlistStats {
 // =============================================================================
 
 const getWatchlistKey = (userId: string) => `watchlist:${userId}`;
-const getWatchlistIndexKey = () => `watchlist:index`;
 
-// =============================================================================
-// In-Memory Fallback (Development)
-// =============================================================================
-
-const inMemoryWatchlists = new Map<string, Watchlist>();
-const MAX_IN_MEMORY_WATCHLISTS = 10_000;
+/** A list nobody has changed for this long is dropped. */
+const WATCHLIST_TTL_SECONDS = 365 * 24 * 60 * 60;
 
 // =============================================================================
 // Watchlist Operations
@@ -68,18 +63,8 @@ const MAX_IN_MEMORY_WATCHLISTS = 10_000;
  * Get user's watchlist
  */
 export async function getWatchlist(userId: string): Promise<Watchlist> {
-  try {
-    const key = getWatchlistKey(userId);
-    const watchlist = await kv.get<Watchlist>(key);
-    
-    if (watchlist) {
-      return watchlist;
-    }
-  } catch (error) {
-    console.warn('KV not available, using in-memory storage:', error);
-    const cached = inMemoryWatchlists.get(userId);
-    if (cached) return cached;
-  }
+  const watchlist = await db.get<Watchlist>(getWatchlistKey(userId));
+  if (watchlist) return watchlist;
   
   // Return empty watchlist
   return {
@@ -266,26 +251,5 @@ export async function getWatchlistWithPrices(
 // =============================================================================
 
 async function saveWatchlist(userId: string, watchlist: Watchlist): Promise<void> {
-  const key = getWatchlistKey(userId);
-  
-  try {
-    await kv.set(key, watchlist);
-    
-    // Update index of all users with watchlists
-    const indexKey = getWatchlistIndexKey();
-    const index = await kv.get<string[]>(indexKey) || [];
-    if (!index.includes(userId)) {
-      index.push(userId);
-      await kv.set(indexKey, index);
-    }
-  } catch (error) {
-    console.warn('KV not available, using in-memory storage:', error);
-    // Re-inserted, so the list that went longest without a change is the first to go
-    inMemoryWatchlists.delete(userId);
-    inMemoryWatchlists.set(userId, watchlist);
-    if (inMemoryWatchlists.size > MAX_IN_MEMORY_WATCHLISTS) {
-      const [oldest] = inMemoryWatchlists.keys();
-      inMemoryWatchlists.delete(oldest);
-    }
-  }
+  await db.set(getWatchlistKey(userId), watchlist, WATCHLIST_TTL_SECONDS);
 }
