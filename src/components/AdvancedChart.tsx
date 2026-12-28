@@ -7,7 +7,7 @@
 "use client";
 
 import { useState, useEffect, useRef, useCallback } from "react";
-import { createChart, type IChartApi, type ISeriesApi, ColorType, type CandlestickData, type LineData, type HistogramData, type Time, CandlestickSeries, LineSeries, HistogramSeries } from "lightweight-charts";
+import { createChart, type IChartApi, type ISeriesApi, ColorType, type CandlestickData, type LineData, type Time, CandlestickSeries, LineSeries } from "lightweight-charts";
 import { cn } from "@/lib/utils";
 import { useTheme } from "@/components/ThemeProvider";
 import { Button } from "@/components/ui";
@@ -17,12 +17,13 @@ import { CandlestickChart, LineChart as LineChartIcon, ChevronDown } from "lucid
 
 type ChartType = "candlestick" | "line";
 
+/** A candle as /api/ohlc returns it; `timestamp` is in milliseconds */
 interface OHLCCandle {
-  0: number; // timestamp
-  1: number; // open
-  2: number; // high
-  3: number; // low
-  4: number; // close
+  timestamp: number;
+  open: number;
+  high: number;
+  low: number;
+  close: number;
 }
 
 const COINS = [
@@ -131,8 +132,6 @@ export default function AdvancedChart({
   const candleSeriesRef = useRef<ISeriesApi<any> | null>(null);
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const lineSeriesRef = useRef<ISeriesApi<any> | null>(null);
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  const volumeSeriesRef = useRef<ISeriesApi<any> | null>(null);
 
   const [coinId, setCoinId] = useState(initialCoinId);
   const [days, setDays] = useState(30);
@@ -180,7 +179,6 @@ export default function AdvancedChart({
       chartRef.current = null;
       candleSeriesRef.current = null;
       lineSeriesRef.current = null;
-      volumeSeriesRef.current = null;
     };
   }, []);
 
@@ -225,13 +223,9 @@ export default function AdvancedChart({
         chart.removeSeries(lineSeriesRef.current);
         lineSeriesRef.current = null;
       }
-      if (volumeSeriesRef.current) {
-        chart.removeSeries(volumeSeriesRef.current);
-        volumeSeriesRef.current = null;
-      }
 
       // Prepare data
-      const sortedCandles = [...candles].sort((a, b) => a[0] - b[0]);
+      const sortedCandles = [...candles].sort((a, b) => a.timestamp - b.timestamp);
 
       if (chartType === "candlestick") {
         const candleSeries = chart.addSeries(CandlestickSeries, {
@@ -244,11 +238,11 @@ export default function AdvancedChart({
         });
 
         const candleData: CandlestickData[] = sortedCandles.map((c) => ({
-          time: (Math.floor(c[0] / 1000)) as Time,
-          open: c[1],
-          high: c[2],
-          low: c[3],
-          close: c[4],
+          time: (Math.floor(c.timestamp / 1000)) as Time,
+          open: c.open,
+          high: c.high,
+          low: c.low,
+          close: c.close,
         }));
 
         candleSeries.setData(candleData);
@@ -260,35 +254,13 @@ export default function AdvancedChart({
         });
 
         const lineData: LineData[] = sortedCandles.map((c) => ({
-          time: (Math.floor(c[0] / 1000)) as Time,
-          value: c[4], // close price
+          time: (Math.floor(c.timestamp / 1000)) as Time,
+          value: c.close,
         }));
 
         lineSeries.setData(lineData);
         lineSeriesRef.current = lineSeries;
       }
-
-      // Volume bars
-      const volumeSeries = chart.addSeries(HistogramSeries, {
-        priceFormat: { type: "volume" },
-        priceScaleId: "volume",
-      });
-
-      chart.priceScale("volume").applyOptions({
-        scaleMargins: { top: 0.8, bottom: 0 },
-      });
-
-      const volumeData: HistogramData[] = sortedCandles.map((c) => {
-        const isBullish = c[4] >= c[1];
-        return {
-          time: (Math.floor(c[0] / 1000)) as Time,
-          value: Math.abs(c[4] - c[1]) * 1000, // simulated volume from price range
-          color: isBullish ? "rgba(34,197,94,0.3)" : "rgba(239,68,68,0.3)",
-        };
-      });
-
-      volumeSeries.setData(volumeData);
-      volumeSeriesRef.current = volumeSeries;
 
       // Update time scale
       chart.applyOptions({

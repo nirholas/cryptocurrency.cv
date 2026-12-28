@@ -60,9 +60,13 @@ describe('shared CoinGecko back-off', () => {
     const { getCoinsList } = await import('./market-data');
 
     expect(await fetchCoinGecko('https://api.coingecko.com/api/v3/coins/list', { skipCache: true })).toBeNull();
-    const callsAfter429 = fetchSpy.mock.calls.length;
+    // The fallback providers are asked instead, so count CoinGecko calls only
+    const coinGeckoCalls = () =>
+      fetchSpy.mock.calls.filter(([url]) => new URL(String(url)).hostname === 'api.coingecko.com');
+    expect(coinGeckoCalls()).toHaveLength(1);
 
     expect(await getCoinsList()).toEqual([]);
-    expect(fetchSpy.mock.calls.length).toBe(callsAfter429);
+    expect(coinGeckoCalls()).toHaveLength(1);
+    expect(fetchSpy.mock.calls.length).toBeGreaterThan(1);
   });
 });
