@@ -1096,11 +1096,11 @@
           "request": {
             "method": "GET",
             "url": {
-              "raw": "{{baseUrl}}/api/backtest?strategy=fear_greed_momentum&asset=BTC&capital=10000",
+              "raw": "{{baseUrl}}/api/backtest?strategy=fear_greed_contrarian&asset=BTC&capital=10000",
               "host": ["{{baseUrl}}"],
               "path": ["api", "backtest"],
               "query": [
-                { "key": "strategy", "value": "fear_greed_momentum", "description": "See ?action=strategies for the list" },
+                { "key": "strategy", "value": "fear_greed_contrarian", "description": "See ?action=strategies for the list" },
                 { "key": "asset", "value": "BTC", "description": "Ticker symbol" },
                 { "key": "capital", "value": "10000", "description": "Starting amount in USD. start and end (YYYY-MM-DD) narrow the period" }
               ]
