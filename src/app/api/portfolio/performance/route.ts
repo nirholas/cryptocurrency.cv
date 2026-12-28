@@ -15,7 +15,7 @@
 
 import { type NextRequest, NextResponse } from 'next/server';
 
-import { resilientFetchResponse } from '@/lib/resilient-fetch';
+import { loadMarketChart } from '@/lib/market-data';
 import { readJsonBody } from '@/lib/json-body';
 
 interface Holding {
@@ -58,6 +58,18 @@ interface PerformanceData {
   worstPerformers: { symbol: string; change: number }[];
 }
 
+type PriceHistory = Record<string, Record<string, number>>;
+
+/** Some holdings have no price. A total without them would read as a loss. */
+class MissingPricesError extends Error {
+  constructor(
+    readonly unknown: string[],
+    readonly unavailable: string[],
+  ) {
+    super(`No price history for ${[...unknown, ...unavailable].join(', ')}`);
+  }
+}
+
 // Color palette for allocation chart
 const COLORS = [
   '#f59e0b', // amber
@@ -87,6 +99,14 @@ export async function POST(request: NextRequest) {
 
     return NextResponse.json(performance);
   } catch (error) {
+    if (error instanceof MissingPricesError) {
+      return error.unknown.length > 0
+        ? NextResponse.json({ error: 'Unknown coinId', coins: error.unknown }, { status: 400 })
+        : NextResponse.json(
+            { error: 'Price history is temporarily unavailable', coins: error.unavailable },
+            { status: 503, headers: { 'Retry-After': '60' } },
+          );
+    }
     console.error('portfolio/performance route error:', error);
     return NextResponse.json(
       {
@@ -135,7 +155,11 @@ async function calculatePerformance(
 
   // Fetch historical prices for all coins
   const coinIds = [...new Set(holdings.map((h) => h.coinId))];
-  const priceHistory = await fetchPriceHistory(coinIds, startDate, endDate);
+  const { history: priceHistory, latest: currentPrices } = await fetchPriceHistory(
+    coinIds,
+    startDate,
+    endDate,
+  );
 
   // Generate daily portfolio values
   const points: PerformancePoint[] = [];
@@ -191,12 +215,11 @@ async function calculatePerformance(
   const sharpeRatio = volatility > 0 ? (annualizedReturn - riskFreeRate) / volatility : 0;
 
   // Calculate current allocation
-  const currentPrices = await fetchCurrentPrices(coinIds);
   const allocation: AssetAllocation[] = [];
   let totalPortfolioValue = 0;
 
   for (const holding of holdings) {
-    const price = currentPrices[holding.coinId] || holding.buyPrice;
+    const price = currentPrices[holding.coinId];
     const value = holding.amount * price;
     totalPortfolioValue += value;
 
@@ -226,7 +249,7 @@ async function calculatePerformance(
   // Calculate individual coin performance
   const coinPerformance: { symbol: string; change: number }[] = [];
   for (const holding of holdings) {
-    const currentPrice = currentPrices[holding.coinId] || holding.buyPrice;
+    const currentPrice = currentPrices[holding.coinId];
     const change = ((currentPrice - holding.buyPrice) / holding.buyPrice) * 100;
 
     const existing = coinPerformance.find((c) => c.symbol === holding.symbol);
@@ -259,93 +282,48 @@ async function calculatePerformance(
   };
 }
 
+/** Daily prices and the latest price per coin. Throws when any coin has none. */
 async function fetchPriceHistory(
   coinIds: string[],
   startDate: Date,
   endDate: Date,
-): Promise<Record<string, Record<string, number>>> {
-  const history: Record<string, Record<string, number>> = {};
+): Promise<{ history: PriceHistory; latest: Record<string, number> }> {
+  const days = Math.max(
+    1,
+    Math.ceil((endDate.getTime() - startDate.getTime()) / (1000 * 60 * 60 * 24)),
+  );
+  const charts = await Promise.all(
+    coinIds.map((coinId) => loadMarketChart(coinId, days, 'daily')),
+  );
 
-  // Calculate days for CoinGecko API (determines data granularity)
-  const days = Math.ceil((endDate.getTime() - startDate.getTime()) / (1000 * 60 * 60 * 24));
+  const history: PriceHistory = {};
+  const latest: Record<string, number> = {};
+  const unknown: string[] = [];
+  const unavailable: string[] = [];
 
-  // Fetch historical data for each coin from CoinGecko
-  const fetchPromises = coinIds.map(async (coinId) => {
-    try {
-      // CoinGecko market_chart API - returns prices for the specified range
-      // For 1-90 days: hourly data, 90+ days: daily data
-      const response = await resilientFetchResponse(
-        `https://api.coingecko.com/api/v3/coins/${coinId}/market_chart?vs_currency=usd&days=${days}&interval=daily`,
-        {
-          service: 'coingecko',
-          timeoutMs: 8000,
-          retries: 1,
-          next: { revalidate: 300 }, // Cache for 5 minutes
-          headers: {
-            Accept: 'application/json',
-          },
-        },
+  charts.forEach(({ status, data }, i) => {
+    const coinId = coinIds[i];
+    const last = data.prices.at(-1);
+    if (status === 'not_found') {
+      unknown.push(coinId);
+    } else if (!last) {
+      unavailable.push(coinId);
+    } else {
+      latest[coinId] = last[1];
+      history[coinId] = Object.fromEntries(
+        data.prices.map(([time, price]) => [new Date(time).toISOString().split('T')[0], price]),
       );
-
-      if (!response.ok) {
-        console.error(`CoinGecko API error for ${coinId}: ${response.status}`);
-        return { coinId, data: null };
-      }
-
-      const data = await response.json();
-      return { coinId, data };
-    } catch (error) {
-      console.error(`Failed to fetch history for ${coinId}:`, error);
-      return { coinId, data: null };
     }
   });
 
-  // Process all responses
-  const results = await Promise.all(fetchPromises);
-
-  for (const { coinId, data } of results) {
-    history[coinId] = {};
-
-    if (data?.prices && Array.isArray(data.prices)) {
-      // CoinGecko returns [timestamp, price] pairs
-      for (const [timestamp, price] of data.prices) {
-        const date = new Date(timestamp);
-        const dateStr = date.toISOString().split('T')[0];
-        history[coinId][dateStr] = price;
-      }
-    } else {
-      // If API fails, fetch current price and extrapolate back
-      // This is a fallback for rate limiting, not mock data
-      console.warn(`Using fallback price data for ${coinId}`);
-      try {
-        const priceResponse = await resilientFetchResponse(
-          `https://api.coingecko.com/api/v3/simple/price?ids=${coinId}&vs_currencies=usd`,
-          { service: 'coingecko', timeoutMs: 8000, retries: 1, next: { revalidate: 60 } },
-        );
-
-        if (priceResponse.ok) {
-          const priceData = await priceResponse.json();
-          const currentPrice = priceData[coinId]?.usd || 0;
-
-          // Fill history with current price (no false returns shown)
-          for (let i = 0; i <= days; i++) {
-            const date = new Date(startDate);
-            date.setDate(startDate.getDate() + i);
-            const dateStr = date.toISOString().split('T')[0];
-            history[coinId][dateStr] = currentPrice;
-          }
-        }
-      } catch (fallbackError) {
-        console.error(`Fallback also failed for ${coinId}:`, fallbackError);
-      }
-    }
+  if (unknown.length > 0 || unavailable.length > 0) {
+    throw new MissingPricesError(unknown, unavailable);
   }
-
-  return history;
+  return { history, latest };
 }
 
 function getPriceForDate(
-  priceHistory: Record<string, Record<string, number>>,
+  priceHistory: PriceHistory,
   coinId: string,
   date: string,
 ): number {
@@ -363,36 +341,4 @@ function getPriceForDate(
   }
 
   return Object.values(coinHistory)[0] || 0;
-}
-
-async function fetchCurrentPrices(coinIds: string[]): Promise<Record<string, number>> {
-  try {
-    const response = await resilientFetchResponse(
-      `https://api.coingecko.com/api/v3/simple/price?ids=${coinIds.join(',')}&vs_currencies=usd`,
-      { service: 'coingecko', timeoutMs: 8000, retries: 1, next: { revalidate: 60 } },
-    );
-
-    if (!response.ok) {
-      throw new Error('Failed to fetch prices');
-    }
-
-    const data = await response.json();
-    const prices: Record<string, number> = {};
-
-    for (const coinId of coinIds) {
-      prices[coinId] = data[coinId]?.usd || 0;
-    }
-
-    return prices;
-  } catch (error) {
-    console.error('Failed to fetch prices from CoinGecko:', error);
-    // Return zeros on error - no fake data
-    return coinIds.reduce(
-      (acc, id) => {
-        acc[id] = 0;
-        return acc;
-      },
-      {} as Record<string, number>,
-    );
-  }
 }
