@@ -857,7 +857,7 @@ export const myJob = inngest.createFunction(
 ### Project documentation
 
 - [Architecture](ARCHITECTURE.md) — System design, data flow, storage
-- [API Reference](API.md) — Complete endpoint catalogue (394 endpoints)
+- [API Reference](API.md) — Complete endpoint catalogue (398 endpoints)
 - [Testing Guide](TESTING.md) — Unit, component, and E2E testing
 - [Database](DATABASE.md) — Storage backends, Drizzle ORM, migrations
 - [Deployment](DEPLOYMENT.md) — Vercel, Docker, Railway

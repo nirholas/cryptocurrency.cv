@@ -6,7 +6,7 @@
 | ---- | ------ |
 | [Historical Archive](archive.md) | The 662,047-article dataset, archive API parameters, Archive v2 pipeline, JSONL layout, enriched schema |
 | [News Sources](international-sources.md) | English and international outlets, source tiers, homepage feed, translation endpoints |
-| [API Endpoints](endpoints.md) | The 394-route catalog grouped by area, response format, AI endpoint examples |
+| [API Endpoints](endpoints.md) | The 398-route catalog grouped by area, response format, AI endpoint examples |
 | [Web App Pages](pages.md) | Every page of the web app, grouped by area |
 | [Progressive Web App](pwa.md) | Install, offline mode, keyboard shortcuts |
 | [SDKs, Components and Query Parameters](sdks-and-components.md) | Component inventory, SDK table, full query-parameter reference |

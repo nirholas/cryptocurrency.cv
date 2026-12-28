@@ -1,131 +1,18 @@
 # Crypto Vision API Reference
 
-> The per-endpoint sections below are generated from endpoint metadata by
-> `node scripts/generate-api-docs.js`. The Overview section, and the notes
-> attached to `/api/sources`, `/api/version`, `/api/sentiment`,
-> `/api/news/stream`, `/api/whales` and `/api/l2/projects/{projectId}`, are maintained by hand: re-run the
-> generator only after porting them across.
+> Auto-generated from endpoint metadata. Do not edit manually.
+> Run: `node scripts/generate-api-docs.js`
 >
-> Generated: 2026-08-27T13:49:47.421Z
-> Total endpoints: 394
+> Generated: 2026-12-28T05:30:07.102Z
+> Total endpoints: 398
 
 ## Overview
 
-This API provides 394 endpoints across 30 categories covering cryptocurrency news, market data, DeFi, derivatives, on-chain analytics, AI analysis, social intelligence, NFTs, multi-chain data, and premium features.
+This API provides 398 endpoints across 30 categories covering cryptocurrency news, market data, DeFi, derivatives, on-chain analytics, AI analysis, social intelligence, NFTs, multi-chain data, and premium features.
 
 **Base URL:** `https://cryptocurrency.cv`
 
-### Access model
-
-The `Price` line printed under each endpoint below is generated from endpoint metadata and describes the **x402 tariff for paid routes**. It does not mean every route is paid. Three tiers exist, and which one applies is decided in `src/middleware/config.ts`:
-
-| Tier | Who it covers | Cost |
-|------|---------------|------|
-| **Exempt** | `/api/health`, `/api/version`, `/api/openapi.json`, `/api/mcp`, `/api/docs`, `/api/llms.txt`, `/api/llms-full.txt`, `/api/.well-known/*`, `/api/well-known/*`, `/api/sample`, `/api/sse`, `/api/ws`, `/api/register`, `/api/keys/*` | Free, no rate limit, no payment |
-| **Free tier** | `/api/news*`, `/api/prices*`, `/api/sources*`, `/api/market*`, `/api/coins*`, `/api/archive*`, `/api/article*`, `/api/articles*`, `/api/signals*`, `/api/exchanges*`, `/api/rss*`, `/api/atom*`, `/api/fear-greed`, `/api/trending`, `/api/unlocks` | Free, no key, 120 requests/hour per IP |
-| **Paid** | Everything else | API key (`X-API-Key`) or x402 micropayment (`X-PAYMENT`) |
-
-**No user-agent games required.** cURL, wget, HTTPie, SDK clients, search-engine crawlers and AI agents (GPTBot, ClaudeBot, PerplexityBot, and the rest of the allowlist in `src/middleware/bot-detection.ts`) are all first-class callers. Only vulnerability scanners and named content scrapers are blocked. A plain `curl https://cryptocurrency.cv/api/news` is the intended way to use this API; there is no need to send a browser `User-Agent`.
-
-### Free-tier article cap
-
-Anonymous free-tier requests to `/api/news` are capped at **3 articles**, and the response says so rather than pretending otherwise:
-
-```json
-{
-  "articles": [ "…at most 3…" ],
-  "pagination": { "page": 1, "perPage": 3, "totalPages": 1, "hasMore": true },
-  "free_tier": true,
-  "total": 3,
-  "limited": true,
-  "maxResults": 3,
-  "upgrade": "https://cryptocurrency.cv/pricing"
-}
-```
-
-`limited` is `true` only when articles were actually withheld, and `pagination` describes what you received rather than the uncapped result set, so a paginating client is not misled into requesting pages that do not exist. Full article bodies are stripped and summaries truncated to 120 characters at this tier. Send an `X-API-Key` to lift the cap.
-
-The site feeds at `/feed.xml` and `/feed.json` are **not** subject to this cap: each publishes 50 items.
-
-### Rate limits
-
-| Caller | Limit |
-|--------|-------|
-| Anonymous, free-tier routes | 120 requests/hour per IP |
-| Anonymous programmatic client, other routes | 20 requests/hour per IP |
-| Anonymous browser, other routes | 10 requests/hour per IP |
-| API key registration (`/api/register`) | 5 requests/hour per IP |
-| With an API key | Per-tier limits, see [Premium Tiers](PREMIUM.md) |
-
-### Operations endpoints
-
-Two routes exist for checking what is running. Both are exempt: no key, no payment, no rate limit.
-
-#### `GET /api/version`
-
-Returns the git commit, build time and Cloud Run revision serving the response. This is the deploy-verification endpoint: it proves which commit is live instead of leaving you to guess from behaviour.
-
-```bash
-curl https://cryptocurrency.cv/api/version
-```
-
-```json
-{
-  "name": "free-crypto-news",
-  "version": "1.0.10",
-  "commit": "da46f180",
-  "builtAt": "2026-08-28T02:40:11Z",
-  "revision": "cryptocurrency-cv-00219-abc",
-  "service": "cryptocurrency-cv",
-  "region": "us-central1",
-  "nodeVersion": "v20.19.0",
-  "uptimeSeconds": 2588,
-  "timestamp": "2026-08-28T03:14:52.656Z"
-}
-```
-
-`commit`, `builtAt`, `revision`, `service` and `region` come from `src/lib/build-info.ts` and are baked in at image build time. A locally-run dev server reports `"unknown"` and `null` for them, which is expected.
-
-#### `GET /api/health`
-
-Reports overall status plus a per-subsystem breakdown, and the build identity alongside it.
-
-```bash
-curl https://cryptocurrency.cv/api/health
-```
-
-```json
-{
-  "status": "healthy",
-  "timestamp": "2026-08-28T03:14:52.656Z",
-  "version": "1.0.10",
-  "build": {
-    "commit": "da46f180",
-    "builtAt": "2026-08-28T02:40:11Z",
-    "revision": "cryptocurrency-cv-00219-abc"
-  },
-  "uptime": 2588,
-  "checks": {
-    "api": { "status": "healthy", "responseTime": 74 },
-    "cache": { "status": "healthy", "message": "In-memory cache (no Redis or Vercel KV configured)" },
-    "externalAPIs": { "status": "healthy", "responseTime": 74 },
-    "feeds": {
-      "status": "healthy",
-      "articleCount": 1842,
-      "newestPublishedAt": "2026-08-28T03:02:00.000Z",
-      "newestAgeMinutes": 12,
-      "responseTime": 0
-    }
-  }
-}
-```
-
-Two things worth knowing about these checks:
-
-- **`feeds`** reports how many articles this instance has cached and how old the newest one is. It is `degraded` when the instance has not aggregated anything yet (a cold start, before the first `/api/news` call fills the cache) or when the newest cached article is more than 3 hours old. Otherwise `healthy`.
-- **`cache`** reports the in-memory cache as **healthy**, not degraded. Running without Redis or Vercel KV is the designed single-instance mode, not a fault. A `degraded` or `unhealthy` cache means a Redis or Vercel KV that *is* configured is misbehaving.
-
-An `x402Facilitator` check is added only when `X402_FACILITATOR_URL` or `X402_PAYMENT_ADDRESS` is configured.
+**Authentication:** All endpoints require either an API key (`X-API-Key` header) or x402 micropayment (`X-PAYMENT` header).
 
 ---
 
@@ -143,10 +30,10 @@ An `x402Facilitator` check is added only when `X402_FACILITATOR_URL` or `X402_PA
 - [Macro & Traditional](#macro-traditional) (6 endpoints)
 - [Market Data](#market-data) (62 endpoints)
 - [NFTs](#nfts) (7 endpoints)
-- [News & Content](#news-content) (35 endpoints)
+- [News & Content](#news-content) (36 endpoints)
 - [On-Chain & Whales](#on-chain-whales) (23 endpoints)
 - [Oracles](#oracles) (3 endpoints)
-- [Other](#other) (28 endpoints)
+- [Other](#other) (31 endpoints)
 - [Portfolio & Alerts](#portfolio-alerts) (16 endpoints)
 - [Premium](#premium) (1 endpoints)
 - [Premium AI](#premium-ai) (5 endpoints)
@@ -175,9 +62,9 @@ AI blog post generator from clustered crypto news topics
 
 | Parameter | Type | Required | Default | Description |
 |-----------|------|----------|---------|-------------|
+| `commit` | string | No | — | Commit changes (true/false) |
 | `topics` | number | No | `3` | Number of topics or comma-separated topic list |
 | `days` | number | No | `7` | Number of days of historical data |
-| `commit` | string | No | — | Commit changes (true/false) |
 
 ---
 
@@ -392,7 +279,7 @@ AI-powered article summarization
 
 | Parameter | Type | Required | Default | Description |
 |-----------|------|----------|---------|-------------|
-| `url` | string | No | — | Filter by url |
+| `url` | string | No | — | Page address (URL) |
 | `text` | string | No | — | Filter by text |
 | `type` | string | No | — | Data or content type |
 
@@ -430,9 +317,9 @@ General-purpose crypto analysis endpoint
 
 | Parameter | Type | Required | Default | Description |
 |-----------|------|----------|---------|-------------|
-| `limit` | number | No | `20` | Maximum number of results to return |
 | `topic` | string | No | — | Topic or subject to analyze |
 | `sentiment` | string | No | — | Filter by sentiment |
+| `limit` | number | No | `20` | Maximum number of results to return |
 
 ---
 
@@ -448,6 +335,8 @@ Ask natural language questions about crypto markets
 |-----------|------|----------|---------|-------------|
 | `q` | string | No | — | Search query string |
 | `stream` | string | No | — | Filter by stream |
+| `question` | string | Yes | — | Filter by question |
+| `context` | string | Yes | — | Filter by context |
 
 ---
 
@@ -503,9 +392,9 @@ AI fact-checking of crypto claims and news
 
 | Parameter | Type | Required | Default | Description |
 |-----------|------|----------|---------|-------------|
-| `limit` | number | No | `15` | Maximum number of results to return |
 | `type` | string | No | — | Data or content type |
 | `confidence` | string | No | — | Filter by confidence |
+| `limit` | number | No | `15` | Maximum number of results to return |
 
 ---
 
@@ -532,7 +421,7 @@ Current market narratives and trending themes
 
 | Parameter | Type | Required | Default | Description |
 |-----------|------|----------|---------|-------------|
-| `limit` | number | No | `40` | Maximum number of results to return |
+| `limit` | number | No | — | Maximum number of results to return |
 | `emerging` | string | No | — | Filter by emerging |
 
 ---
@@ -577,8 +466,8 @@ Submit feedback on RAG response quality
 | `compare` | string | No | — | Filter by compare |
 | `export` | string | No | — | Filter by export |
 | `includeNegatives` | string | No | — | Filter by includeNegatives |
-| `limit` | number | No | `5000` | Maximum number of results to return |
 | `ack` | string | No | — | Filter by ack |
+| `limit` | number | No | `5000` | Maximum number of results to return |
 
 ---
 
@@ -656,27 +545,8 @@ Market sentiment analysis and indicators
 
 | Parameter | Type | Required | Default | Description |
 |-----------|------|----------|---------|-------------|
-| `limit` | number | No | `20` | Maximum number of results to return |
+| `limit` | number | No | — | Maximum number of results to return |
 | `asset` | string | No | — | Asset identifier (e.g., BTC, ETH) |
-
-One AI analysis of the latest news is shared by every caller for five
-minutes; `asset` filters that analysis to articles tagged with exactly that
-ticker symbol. An `asset` that is not 1-15 letters or digits answers `400`.
-
-When no AI provider can answer (quota spent, billing refusal), the endpoint
-serves the last good analysis for up to an hour, then falls back to a keyword
-reading of the same headlines instead of failing. Check `meta` to tell them
-apart:
-
-| Field | Meaning |
-|-------|---------|
-| `meta.method` | `ai` for the model's analysis, `keyword` for the headline-lexicon fallback |
-| `meta.analyzedAt` | When the analysis being served was produced |
-| `meta.degraded` | Present and `true` only on a keyword answer |
-| `meta.degradedReason` | `ai_unavailable` or `ai_not_configured` |
-
-A keyword answer caps every confidence at 40 and is cached for 60 seconds, so
-AI output returns as soon as a provider recovers.
 
 ---
 
@@ -718,9 +588,9 @@ Summarize crypto news articles
 
 | Parameter | Type | Required | Default | Description |
 |-----------|------|----------|---------|-------------|
-| `limit` | number | No | `5` | Maximum number of results to return |
 | `source` | string | No | — | Filter by news source |
 | `style` | string | No | `brief` | Output style or format |
+| `limit` | number | No | `5` | Maximum number of results to return |
 
 ---
 
@@ -774,8 +644,8 @@ Classify text or articles by crypto topic
 
 | Parameter | Type | Required | Default | Description |
 |-----------|------|----------|---------|-------------|
-| `limit` | number | No | `10` | Maximum number of results to return |
 | `source` | string | No | — | Filter by news source |
+| `limit` | number | No | `10` | Maximum number of results to return |
 
 ---
 
@@ -813,8 +683,8 @@ AI-identified market narratives
 
 | Parameter | Type | Required | Default | Description |
 |-----------|------|----------|---------|-------------|
-| `limit` | number | No | `40` | Maximum number of results to return |
 | `emerging` | string | No | — | Filter by emerging |
+| `limit` | number | No | `40` | Maximum number of results to return |
 
 ---
 
@@ -826,8 +696,8 @@ AI sentiment analysis for crypto assets
 
 | Parameter | Type | Required | Default | Description |
 |-----------|------|----------|---------|-------------|
-| `limit` | number | No | `20` | Maximum number of results to return |
 | `asset` | string | No | — | Asset identifier (e.g., BTC, ETH) |
+| `limit` | number | No | `20` | Maximum number of results to return |
 
 ---
 
@@ -839,9 +709,9 @@ AI article summarization
 
 | Parameter | Type | Required | Default | Description |
 |-----------|------|----------|---------|-------------|
-| `limit` | number | No | `10` | Maximum number of results to return |
 | `source` | string | No | — | Filter by news source |
 | `style` | string | No | `brief` | Output style or format |
+| `limit` | number | No | `10` | Maximum number of results to return |
 
 ---
 
@@ -918,8 +788,8 @@ Detect anomalies in news and market data patterns
 
 | Parameter | Type | Required | Default | Description |
 |-----------|------|----------|---------|-------------|
-| `hours` | number | No | `24` | Filter by hours |
 | `severity` | string | No | — | Filter by severity |
+| `hours` | number | No | `24` | Filter by hours |
 
 ---
 
@@ -992,8 +862,8 @@ Headline analytics and trend detection
 
 | Parameter | Type | Required | Default | Description |
 |-----------|------|----------|---------|-------------|
-| `hours` | number | No | `24` | Filter by hours |
 | `changesOnly` | string | No | — | Filter by changesOnly |
+| `hours` | number | No | `24` | Filter by hours |
 
 ---
 
@@ -1005,10 +875,9 @@ API usage analytics and statistics
 
 | Parameter | Type | Required | Default | Description |
 |-----------|------|----------|---------|-------------|
-| `key_prefix` | string | No | — | Filter by key prefix |
 | `key_id` | string | No | — | Filter by key id |
-| `days` | number | No | `30` | Number of days of historical data |
 | `api_key` | string | No | — | Filter by api key |
+| `days` | number | No | `30` | Number of days of historical data |
 
 ---
 
@@ -1022,10 +891,10 @@ Anomaly detection across market and news data
 | Parameter | Type | Required | Default | Description |
 |-----------|------|----------|---------|-------------|
 | `action` | string | No | — | API action to perform |
-| `limit` | number | No | `50` | Maximum number of results to return |
 | `signal` | string | No | — | Filter by signal |
 | `severity` | string | No | — | Filter by severity |
 | `since` | string | No | — | Start timestamp or date |
+| `limit` | number | No | `50` | Maximum number of results to return |
 
 ---
 
@@ -1042,15 +911,15 @@ Citation verification and source attribution
 | `year` | number | No | — | Filter by year |
 | `keyword` | string | No | — | Filter by keyword |
 | `author` | string | No | — | Filter by author |
-| `limit` | number | No | `50` | Maximum number of results to return |
 | `id` | string | No | — | Unique identifier |
 | `name` | string | No | — | Filter by name |
-| `min` | number | No | `2` | Filter by min |
-| `window` | number | No | `3` | Filter by window |
 | `from` | string | No | — | Start date (ISO 8601 or YYYY-MM-DD) |
 | `to` | string | No | — | End date (ISO 8601 or YYYY-MM-DD) |
 | `format` | string | No | `bibtex` | Response format |
 | `ids` | string | No | — | Comma-separated IDs |
+| `limit` | number | No | `50` | Maximum number of results to return |
+| `min` | number | No | `2` | Filter by min |
+| `window` | number | No | `3` | Filter by window |
 
 ---
 
@@ -1086,8 +955,8 @@ Named entity database for crypto organizations and people
 
 | Parameter | Type | Required | Default | Description |
 |-----------|------|----------|---------|-------------|
-| `limit` | number | No | `30` | Maximum number of results to return |
 | `type` | string | No | — | Data or content type |
+| `limit` | number | No | `30` | Maximum number of results to return |
 | `min_mentions` | number | No | `1` | Filter by min mentions |
 
 ---
@@ -1103,7 +972,8 @@ Crypto market events and calendar
 | `category` | string | No | — | Filter by category |
 | `importance` | string | No | — | Filter by importance |
 | `includePast` | string | No | — | Filter by includePast |
-| `limit` | number | No | `50` | Maximum number of results to return |
+| `days` | number | No | — | Number of days of historical data |
+| `limit` | number | No | `100` | Maximum number of results to return |
 
 ---
 
@@ -1132,10 +1002,10 @@ Entity relationship mapping in crypto ecosystem
 
 | Parameter | Type | Required | Default | Description |
 |-----------|------|----------|---------|-------------|
-| `limit` | number | No | `20` | Maximum number of results to return |
 | `actor_type` | string | No | — | Filter by actor type |
 | `action` | string | No | — | API action to perform |
 | `sentiment` | string | No | — | Filter by sentiment |
+| `limit` | number | No | `20` | Maximum number of results to return |
 
 ---
 
@@ -1152,10 +1022,10 @@ Crypto entity knowledge graph
 | `to` | string | No | — | End date (ISO 8601 or YYYY-MM-DD) |
 | `entity` | string | No | — | Filter by entity |
 | `impact` | string | No | — | Filter by impact |
-| `hops` | number | No | `2` | Filter by hops |
 | `q` | string | No | — | Search query string |
-| `search` | number | No | — | Filter by search |
+| `search` | string | No | — | Filter by search |
 | `format` | string | No | `d3` | Response format |
+| `hops` | number | No | `2` | Filter by hops |
 
 ---
 
@@ -1174,8 +1044,8 @@ Aptos blockchain overview and statistics
 | `block` | string | No | — | Filter by block |
 | `view` | string | No | — | Filter by view |
 | `with_transactions` | string | No | — | Filter by with transactions |
-| `limit` | number | No | `25` | Maximum number of results to return |
 | `start` | string | No | — | Start position for pagination |
+| `limit` | number | No | `25` | Maximum number of results to return |
 
 ---
 
@@ -1188,11 +1058,11 @@ Aptos blockchain event data
 | Parameter | Type | Required | Default | Description |
 |-----------|------|----------|---------|-------------|
 | `address` | number | No | — | Wallet or contract address |
-| `limit` | number | No | `25` | Maximum number of results to return |
 | `start` | number | No | — | Start position for pagination |
 | `handle` | string | No | — | Filter by handle |
 | `field` | string | No | — | Filter by field |
 | `creation_number` | string | No | — | Filter by creation number |
+| `limit` | number | No | `25` | Maximum number of results to return |
 
 ---
 
@@ -1219,8 +1089,8 @@ Aptos transaction history and details
 |-----------|------|----------|---------|-------------|
 | `address` | string | No | — | Wallet or contract address |
 | `hash` | string | No | — | Transaction hash |
-| `limit` | number | No | `25` | Maximum number of results to return |
 | `start` | string | No | — | Start position for pagination |
+| `limit` | number | No | `25` | Maximum number of results to return |
 
 ---
 
@@ -1234,8 +1104,9 @@ Bitcoin network overview and market data
 
 | Parameter | Type | Required | Default | Description |
 |-----------|------|----------|---------|-------------|
-| `limit` | number | No | `10` | Maximum number of results to return |
 | `lang` | string | No | `en` | Language code (e.g., en, es, zh) |
+| `includeSynthetic` | string | No | — | Set to true to include chart ideas and metric tickers |
+| `limit` | number | No | `10` | Maximum number of results to return |
 
 ---
 
@@ -1327,8 +1198,8 @@ Bitcoin network data and statistics
 
 | Parameter | Type | Required | Default | Description |
 |-----------|------|----------|---------|-------------|
-| `limit` | number | No | `10` | Maximum number of results to return |
 | `lang` | string | No | `en` | Language code (e.g., en, es, zh) |
+| `limit` | number | No | `10` | Maximum number of results to return |
 
 ---
 
@@ -1345,10 +1216,10 @@ Export market, news, and analytics data
 |-----------|------|----------|---------|-------------|
 | `type` | string | No | `news` | Data or content type |
 | `format` | string | No | `json` | Response format |
-| `limit` | number | No | `100` | Maximum number of results to return |
 | `from` | string | No | — | Start date (ISO 8601 or YYYY-MM-DD) |
 | `to` | string | No | — | End date (ISO 8601 or YYYY-MM-DD) |
 | `download` | string | No | — | Set to true for file download response |
+| `limit` | number | No | `100` | Maximum number of results to return |
 
 ---
 
@@ -1411,7 +1282,7 @@ Bulk data export in JSON or CSV format
 |-----------|------|----------|---------|-------------|
 | `format` | string | No | `json` | Response format |
 | `type` | string | No | `coins` | Data or content type |
-| `limit` | number | No | `100` | Maximum number of results to return |
+| `limit` | number | No | — | Maximum number of results to return |
 
 ---
 
@@ -1423,8 +1294,8 @@ V1 - Historical - {CoinId} - Data Export
 
 | Parameter | Type | Required | Default | Description |
 |-----------|------|----------|---------|-------------|
-| `days` | number | No | `30` | Number of days of historical data |
 | `interval` | string | No | — | Data interval (e.g., hourly, daily) |
+| `days` | number | No | `30` | Number of days of historical data |
 
 ---
 
@@ -1450,8 +1321,9 @@ DeFi protocol overview and aggregate statistics
 
 | Parameter | Type | Required | Default | Description |
 |-----------|------|----------|---------|-------------|
-| `limit` | number | No | `10` | Maximum number of results to return |
 | `lang` | string | No | `en` | Language code (e.g., en, es, zh) |
+| `includeSynthetic` | string | No | — | Set to true to include chart ideas and metric tickers |
+| `limit` | number | No | `10` | Maximum number of results to return |
 
 ---
 
@@ -1496,10 +1368,10 @@ DeFi yield farming opportunities with filtering
 | Parameter | Type | Required | Default | Description |
 |-----------|------|----------|---------|-------------|
 | `type` | string | No | — | Data or content type |
-| `limit` | number | No | `20` | Maximum number of results to return |
 | `chain` | string | No | — | Blockchain network (e.g., ethereum, solana) |
 | `project` | string | No | — | DeFi project or protocol name |
 | `stable` | string | No | — | Filter for stablecoin pools only |
+| `limit` | number | No | `20` | Maximum number of results to return |
 | `min_tvl` | number | No | — | Minimum total value locked in USD |
 | `min_apy` | number | No | — | Minimum annual percentage yield |
 | `max_apy` | number | No | — | Maximum annual percentage yield |
@@ -1618,9 +1490,10 @@ Token unlock events and vesting schedules
 
 | Parameter | Type | Required | Default | Description |
 |-----------|------|----------|---------|-------------|
-| `limit` | number | No | `10` | Maximum number of results to return |
 | `project` | string | No | — | DeFi project or protocol name |
 | `calendar` | string | No | — | Filter by calendar |
+| `limit` | number | No | `10` | Maximum number of results to return |
+| `days` | number | No | — | Number of days of historical data |
 
 ---
 
@@ -1632,9 +1505,9 @@ DeFi protocol data and statistics
 
 | Parameter | Type | Required | Default | Description |
 |-----------|------|----------|---------|-------------|
-| `limit` | number | No | `50` | Maximum number of results to return |
 | `chain` | string | No | — | Blockchain network (e.g., ethereum, solana) |
 | `category` | string | No | — | Filter by category |
+| `limit` | number | No | `50` | Maximum number of results to return |
 
 ---
 
@@ -1663,7 +1536,7 @@ DeFi yield farming opportunities
 
 ### `GET /api/gaming`
 
-Blockchain gaming ecosystem overview. Games are ranked by daily active users when `FOOTPRINT_API_KEY` is set and by value locked (DefiLlama) otherwise; `rankedBy` says which. Metrics a provider does not report are `null`, not `0`.
+Blockchain gaming ecosystem overview
 
 **Price:** `$0.001/request`
 
@@ -1685,9 +1558,9 @@ Top blockchain games by activity and volume
 
 | Parameter | Type | Required | Default | Description |
 |-----------|------|----------|---------|-------------|
-| `limit` | number | No | `25` | Maximum number of results to return |
-| `sort` | string | No | — | Sort field: `dau`, `players`, `volume` or `tvl`. Defaults to the provider ranking (`sortBy` in the response). Games missing the metric are listed last. |
-| `chain` | string | No | — | Blockchain network (e.g., Ronin, Polygon; `all` for every chain) |
+| `limit` | number | No | — | Maximum number of results to return |
+| `sort` | string | No | — | Sort field |
+| `chain` | string | No | — | Blockchain network (e.g., ethereum, solana) |
 
 ---
 
@@ -1723,22 +1596,9 @@ Layer 2 project listings and comparisons
 
 ### `GET /api/l2/projects/{projectId}`
 
-Returns L2Beat's risk assessment for a specific L2 project. `projectId` is an L2Beat project id or slug, case-insensitive (`arbitrum`, `optimism` or `op-mainnet`).
+Returns L2Beat's risk assessment for a specific L2 project (L2Beat id or slug).
 
 **Price:** `$0.001/request`
-
-Each factor (`stateValidation`, `dataAvailability`, `exitWindow`, `sequencerFailure`, `proposerFailure`) is `{ value, sentiment, description }` as L2Beat reports it, or `null` when L2Beat does not report it. `sentiment` is `good`, `warning`, `bad` or `neutral`. `overallRiskScore` runs 0–100, higher is riskier: bad counts 2, warning 1, scaled by the factors reported. Unknown projects return 404; 503 means L2Beat is unreachable and no earlier copy is cached.
-
-```json
-{
-  "projectId": "arbitrum",
-  "projectName": "Arbitrum One",
-  "stage": "Stage 1",
-  "stateValidation": { "value": "Fraud proofs (INT)", "sentiment": "good", "description": "Fraud proofs allow actors watching the chain to prove that the state is incorrect. ..." },
-  "exitWindow": { "value": "None", "sentiment": "bad", "description": "..." },
-  "overallRiskScore": 20
-}
-```
 
 ---
 
@@ -1825,7 +1685,8 @@ Price chart data for cryptocurrencies
 | Parameter | Type | Required | Default | Description |
 |-----------|------|----------|---------|-------------|
 | `coin` | string | No | — | Cryptocurrency ID or symbol |
-| `range` | string | No | `24h` | Filter by range |
+| `days` | number | No | — | Number of days of historical data |
+| `range` | string | No | — | Filter by range |
 
 ---
 
@@ -1837,8 +1698,8 @@ CoinCap market data aggregation
 
 | Parameter | Type | Required | Default | Description |
 |-----------|------|----------|---------|-------------|
+| `search` | string | No | — | Filter by search |
 | `limit` | number | No | `100` | Maximum number of results to return |
-| `search` | number | No | — | Filter by search |
 | `offset` | number | No | `0` | Number of results to skip |
 
 ---
@@ -1865,7 +1726,6 @@ CoinMarketCap market data aggregation
 | Parameter | Type | Required | Default | Description |
 |-----------|------|----------|---------|-------------|
 | `action` | string | No | `summary` | API action to perform |
-| `limit` | number | No | `50` | Maximum number of results to return |
 | `sort` | string | No | — | Sort field |
 | `tag` | string | No | — | Filter by tag |
 | `symbol` | string | Yes | — | Trading symbol (e.g., BTC, ETH) |
@@ -1873,6 +1733,7 @@ CoinMarketCap market data aggregation
 | `category` | string | Yes | — | Filter by category |
 | `period` | string | No | — | Time period for data aggregation |
 | `q` | string | Yes | — | Search query string |
+| `limit` | number | No | `200` | Maximum number of results to return |
 
 ---
 
@@ -1924,7 +1785,7 @@ CoinPaprika ticker data with prices and volume
 
 | Parameter | Type | Required | Default | Description |
 |-----------|------|----------|---------|-------------|
-| `quotes` | string | No | `USD` | Filter by quotes |
+| `quotes` | string | No | — | Filter by quotes |
 
 ---
 
@@ -1936,7 +1797,7 @@ Returns ticker data for a specific coin.
 
 | Parameter | Type | Required | Default | Description |
 |-----------|------|----------|---------|-------------|
-| `quotes` | string | No | `USD` | Filter by quotes |
+| `quotes` | string | No | — | Filter by quotes |
 
 ---
 
@@ -1951,7 +1812,7 @@ Coinpaprika - Tickers - {CoinId} - Ohlcv - Market Data
 | `quote` | string | No | `usd` | Filter by quote |
 | `start` | string | No | — | Start position for pagination |
 | `end` | string | No | — | Filter by end |
-| `limit` | number | No | `365` | Maximum number of results to return |
+| `limit` | number | No | — | Maximum number of results to return |
 
 ---
 
@@ -1981,11 +1842,11 @@ CryptoCompare market data aggregation
 | `fsym` | string | No | `BTC` | Filter by fsym |
 | `tsym` | string | No | `USD` | Filter by tsym |
 | `interval` | string | No | — | Data interval (e.g., hourly, daily) |
-| `limit` | number | No | `100` | Maximum number of results to return |
 | `exchange` | string | No | `coinbase` | Filter by exchange |
 | `categories` | string | No | — | Filter by categories |
 | `feeds` | string | No | — | Filter by feeds |
 | `sort` | string | No | — | Sort field |
+| `limit` | number | No | `30` | Maximum number of results to return |
 | `coinId` | number | No | `1182` | Cryptocurrency ID (e.g., bitcoin, ethereum) |
 
 ---
@@ -2000,13 +1861,13 @@ CryptoPanic news feed aggregation
 |-----------|------|----------|---------|-------------|
 | `action` | string | No | `dashboard` | API action to perform |
 | `currencies` | string | No | — | Filter by currencies |
-| `page` | number | No | `1` | Page number for pagination |
 | `filter` | string | No | — | Filter by filter |
 | `kind` | string | No | — | Filter by kind |
 | `regions` | string | No | — | Filter by regions |
 | `source` | string | No | — | Filter by news source |
-| `limit` | number | No | `10` | Maximum number of results to return |
 | `country` | string | No | — | Filter by country code |
+| `page` | number | No | `1` | Page number for pagination |
+| `limit` | number | No | `20` | Maximum number of results to return |
 
 ---
 
@@ -2118,6 +1979,11 @@ Coin market data with advanced filtering
 
 **Price:** `$0.001/request`
 
+| Parameter | Type | Required | Default | Description |
+|-----------|------|----------|---------|-------------|
+| `type` | string | No | `top` | Data or content type |
+| `limit` | number | No | `100` | Maximum number of results to return |
+
 ---
 
 ### `GET /api/market/coins/{coinId}/community`
@@ -2141,6 +2007,10 @@ Returns developer/GitHub stats for a coin
 Side-by-side coin comparison with market data
 
 **Price:** `$0.001/request`
+
+| Parameter | Type | Required | Default | Description |
+|-----------|------|----------|---------|-------------|
+| `coins` | string | No | — | Comma-separated cryptocurrency IDs |
 
 ---
 
@@ -2181,8 +2051,8 @@ Top gaining cryptocurrencies by timeframe
 
 | Parameter | Type | Required | Default | Description |
 |-----------|------|----------|---------|-------------|
-| `limit` | number | No | `10` | Maximum number of results to return |
 | `timeframe` | string | No | `24h` | Time period (e.g., 1h, 24h, 7d, 30d) |
+| `limit` | number | No | `10` | Maximum number of results to return |
 
 ---
 
@@ -2227,8 +2097,8 @@ Top losing cryptocurrencies by timeframe
 
 | Parameter | Type | Required | Default | Description |
 |-----------|------|----------|---------|-------------|
-| `limit` | number | No | `10` | Maximum number of results to return |
 | `timeframe` | string | No | `24h` | Time period (e.g., 1h, 24h, 7d, 30d) |
+| `limit` | number | No | `10` | Maximum number of results to return |
 
 ---
 
@@ -2240,8 +2110,8 @@ Biggest market movers combining gainers and losers
 
 | Parameter | Type | Required | Default | Description |
 |-----------|------|----------|---------|-------------|
-| `limit` | number | No | `5` | Maximum number of results to return |
 | `timeframe` | string | No | `24h` | Time period (e.g., 1h, 24h, 7d, 30d) |
+| `limit` | number | No | `5` | Maximum number of results to return |
 
 ---
 
@@ -2337,6 +2207,7 @@ OHLC candlestick data for crypto trading pairs
 | Parameter | Type | Required | Default | Description |
 |-----------|------|----------|---------|-------------|
 | `coinId` | string | No | — | Cryptocurrency ID (e.g., bitcoin, ethereum) |
+| `coin` | string | No | — | Cryptocurrency ID or symbol |
 | `days` | number | No | — | Number of days of historical data |
 
 ---
@@ -2405,7 +2276,10 @@ Full-text search across news, articles, and data
 
 | Parameter | Type | Required | Default | Description |
 |-----------|------|----------|---------|-------------|
-| `semantic` | string | No | — | Enable semantic search |
+| `semantic` | string | No | — | Set to true to rank by meaning instead of matching words. Needs no embedding key |
+| `q` | string | Yes | — | Search query string |
+| `type` | string | No | `all` | Data or content type |
+| `limit` | number | No | `10` | Maximum number of results to return |
 
 ---
 
@@ -2436,7 +2310,7 @@ Token Terminal fundamental data
 |-----------|------|----------|---------|-------------|
 | `action` | string | No | `summary` | API action to perform |
 | `protocol` | string | No | — | Filter by protocol |
-| `limit` | number | No | — | Maximum number of results to return |
+| `limit` | number | No | `20` | Maximum number of results to return |
 
 ---
 
@@ -2453,6 +2327,14 @@ V1 - Coin - {CoinId} - Market Data
 List all cryptocurrencies with market data, pagination, and sorting
 
 **Price:** `$0.001/request`
+
+| Parameter | Type | Required | Default | Description |
+|-----------|------|----------|---------|-------------|
+| `page` | number | No | `1` | Page number for pagination |
+| `per_page` | number | No | `100` | Results per page |
+| `order` | string | No | `market_cap_desc` | Sort order (asc or desc) |
+| `ids` | string | No | — | Comma-separated IDs |
+| `sparkline` | string | No | `false` | Filter by sparkline |
 
 ---
 
@@ -2477,7 +2359,7 @@ Fear & Greed Index with historical trend
 
 | Parameter | Type | Required | Default | Description |
 |-----------|------|----------|---------|-------------|
-| `days` | number | No | `30` | Number of days of historical data |
+| `days` | number | No | — | Number of days of historical data |
 
 ---
 
@@ -2546,6 +2428,10 @@ NFT market overview and statistics
 
 **Price:** `$0.001/request`
 
+| Parameter | Type | Required | Default | Description |
+|-----------|------|----------|---------|-------------|
+| `limit` | number | No | `10` | Maximum number of results to return |
+
 ---
 
 ### `GET /api/nft/collections/search`
@@ -2570,9 +2456,6 @@ Trending NFT collections by volume and sales
 | Parameter | Type | Required | Default | Description |
 |-----------|------|----------|---------|-------------|
 | `limit` | number | No | `20` | Maximum number of results to return |
-| `chain` | string | No | — | Blockchain network (e.g., ethereum, solana) |
-| `category` | string | No | — | Filter by category |
-| `sort_by` | string | No | — | Field to sort results by |
 
 ---
 
@@ -2636,8 +2519,8 @@ Academic - News & Content
 | `project` | string | No | — | DeFi project or protocol name |
 | `style` | string | No | `apa` | Output style or format |
 | `status` | string | No | — | Filter by status |
-| `limit` | number | No | `50` | Maximum number of results to return |
 | `endpoint` | string | No | — | Specific endpoint to query |
+| `limit` | number | No | `50` | Maximum number of results to return |
 
 ---
 
@@ -2663,7 +2546,7 @@ News article archive and historical data
 |-----------|------|----------|---------|-------------|
 | `stats` | string | No | — | Filter by stats |
 | `index` | string | No | — | Filter by index |
-| `type` | string | No | — | Data or content type |
+| `type` | string | No | `by-date` | Data or content type |
 | `trending` | string | No | — | Filter by trending |
 | `hours` | number | No | `24` | Filter by hours |
 | `market` | string | No | — | Filter by market |
@@ -2686,23 +2569,12 @@ News article archive and historical data
 
 IPFS-pinned news archive for permanent storage
 
-`GET` is public. `POST` writes to the owner's Pinata / nft.storage account, so it requires the admin key (`Authorization: Bearer $ADMIN_API_KEY` or `X-Admin-Key`). It returns 401 without a valid key and 503 when no admin key is configured.
-
-| `POST` body field | Type | Description |
-|-------------------|------|-------------|
-| `action` | string | `archive`, `snapshot` or `pin` |
-| `url`, `title`, `content`, `source` | string | `archive`: `content` or `url` is required |
-| `date` | string | `snapshot`: `YYYY-MM-DD`, defaults to today (UTC) |
-| `cid` | string | `pin`: a CIDv0 (`Qm…`) or base32 CIDv1 (`b…`) |
-
-`POST` errors: 400 for invalid JSON or fields, 502 when the storage provider fails, 503 when storage is not configured.
-
 **Price:** `$0.001/request`
 
 | Parameter | Type | Required | Default | Description |
 |-----------|------|----------|---------|-------------|
 | `action` | string | No | `list` | API action to perform |
-| `cid` | string | Yes | — | Filter by cid |
+| `cid` | string | No | — | Filter by cid |
 | `storage` | string | No | — | Filter by storage |
 | `type` | string | No | — | Data or content type |
 | `limit` | number | No | `20` | Maximum number of results to return |
@@ -2742,14 +2614,14 @@ Browse and filter crypto news articles
 
 | Parameter | Type | Required | Default | Description |
 |-----------|------|----------|---------|-------------|
-| `slug` | string | No | — | Filter by slug |
+| `slug` | string | No | — | URL slug |
 | `id` | string | No | — | Unique identifier |
 | `stats` | string | No | — | Filter by stats |
-| `limit` | number | No | `50` | Maximum number of results to return |
 | `date` | string | No | — | Date in YYYY-MM-DD format |
 | `ticker` | string | No | — | Filter by ticker |
 | `source` | string | No | — | Filter by news source |
 | `q` | string | No | — | Search query string |
+| `limit` | number | No | `50` | Maximum number of results to return |
 
 ---
 
@@ -2783,6 +2655,10 @@ Breaking crypto news headlines
 | Parameter | Type | Required | Default | Description |
 |-----------|------|----------|---------|-------------|
 | `lang` | string | No | `en` | Language code (e.g., en, es, zh) |
+| `includeSynthetic` | string | No | — | Set to true to include chart ideas and metric tickers |
+| `limit` | number | No | `10` | Maximum number of results to return |
+| `since` | string | No | — | Start timestamp or date |
+| `priority` | string | No | — | Filter by priority |
 
 ---
 
@@ -2827,6 +2703,16 @@ Latest crypto news from 300+ sources
 |-----------|------|----------|---------|-------------|
 | `sort` | string | No | — | Sort field |
 | `sources` | string | No | — | Comma-separated list of sources |
+| `includeSynthetic` | string | No | — | Set to true to include chart ideas and metric tickers |
+| `limit` | number | No | `10` | Maximum number of results to return |
+| `source` | string | No | — | Filter by news source |
+| `category` | string | No | — | Filter by category |
+| `quality` | string | No | — | Content quality filter |
+| `contentType` | string | No | — | Filter by content type |
+| `from` | string | No | — | Start date (ISO 8601 or YYYY-MM-DD) |
+| `to` | string | No | — | End date (ISO 8601 or YYYY-MM-DD) |
+| `page` | number | No | `1` | Page number for pagination |
+| `per_page` | number | No | — | Results per page |
 
 ---
 
@@ -2846,7 +2732,7 @@ Extract structured data from a news URL
 
 | Parameter | Type | Required | Default | Description |
 |-----------|------|----------|---------|-------------|
-| `url` | string | Yes | — | Filter by url |
+| `url` | string | Yes | — | Address of the page to extract |
 
 ---
 
@@ -2860,9 +2746,9 @@ International crypto news with language filtering
 |-----------|------|----------|---------|-------------|
 | `language` | string | No | `all` | Filter by language |
 | `translate` | string | No | — | Filter by translate |
-| `limit` | number | No | `20` | Maximum number of results to return |
 | `region` | string | No | `all` | Filter by region |
 | `sources` | string | No | — | Comma-separated list of sources |
+| `limit` | number | No | `20` | Maximum number of results to return |
 
 ---
 
@@ -2877,16 +2763,7 @@ Real-time news stream via Server-Sent Events
 | Parameter | Type | Required | Default | Description |
 |-----------|------|----------|---------|-------------|
 | `categories` | string | No | — | Filter by categories |
-| `limit` | number | No | `5` | Maximum number of results to return |
-
-Each connection lasts 270 seconds, then the server sends `event: close` (with
-`reason: "max_duration_reached"`) and ends the response cleanly, ahead of the
-hosting platform's 300-second request limit. The first frame is
-`retry: 3000`, so a browser `EventSource` reconnects on its own three seconds
-later. Every `news` event carries an `id:`; on reconnect, `EventSource` sends
-it back as `Last-Event-ID` and the stream skips the batch you already have.
-Non-browser clients should do the same: reconnect on `close` and pass the last
-`id` in a `Last-Event-ID` header.
+| `limit` | number | No | — | Maximum number of results to return |
 
 ---
 
@@ -2921,6 +2798,11 @@ Press Release - {Id} - News & Content
 
 **Price:** `$0.001/request`
 
+| Parameter | Type | Required | Default | Description |
+|-----------|------|----------|---------|-------------|
+| `status` | string | Yes | — | Filter by status |
+| `reviewNote` | string | Yes | — | Filter by reviewNote |
+
 ---
 
 ### `GET /api/regulatory`
@@ -2937,12 +2819,12 @@ Regulatory news and policy updates
 | `actionType` | string | No | — | Filter by actionType |
 | `impact` | string | No | — | Filter by impact |
 | `sector` | string | No | — | Filter by sector |
+| `text` | string | No | — | Filter by text |
+| `title` | string | No | — | Title |
+| `description` | string | No | — | Filter by description |
 | `limit` | number | No | `50` | Maximum number of results to return |
 | `offset` | number | No | `0` | Number of results to skip |
-| `days` | number | No | `7` | Number of days of historical data |
-| `text` | string | No | — | Filter by text |
-| `title` | string | No | — | Filter by title |
-| `description` | string | No | — | Filter by description |
+| `days` | number | No | `90` | Number of days of historical data |
 
 ---
 
@@ -2967,50 +2849,22 @@ RSS feed proxy with CORS support
 
 | Parameter | Type | Required | Default | Description |
 |-----------|------|----------|---------|-------------|
-| `url` | string | No | — | Filter by url |
+| `url` | string | No | — | Page address (URL) |
 
 ---
 
 ### `GET /api/sources`
 
-The full source catalog: every RSS feed the aggregator reads.
+News source listings and metadata
 
-**Price:** free. This endpoint is public and needs no token. Every `/api/news`
-response already carries these source names, so gating the catalog made an
-endpoint advertised as free answer `403`.
-
-Returns all 358 sources, each with `key`, `name`, `url`, `category` and `tier`:
-
-```bash
-curl https://cryptocurrency.cv/api/sources
-```
-
-```json
-{
-  "sources": [
-    {
-      "key": "coindesk",
-      "name": "CoinDesk",
-      "url": "https://www.coindesk.com/arc/outboundfeeds/rss/",
-      "category": "general",
-      "tier": "tier2",
-      "status": "unknown"
-    }
-  ],
-  "count": 358,
-  "statusChecked": false
-}
-```
-
-`status` is `"unknown"` and `statusChecked` is `false` because the catalog is
-returned without probing anything.
+**Price:** `$0.001/request`
 
 | Parameter | Type | Required | Default | Description |
 |-----------|------|----------|---------|-------------|
-| `status` | string | No | — | `status=true` runs a live HEAD probe of every feed. **This variant alone requires the HMAC `token`**, because it is 358 outbound requests. Without it you get a `403 INVALID_TOKEN` telling you to drop the parameter. |
-| `token` | string | No | — | HMAC token, required only alongside `status=true` |
-
-For per-feed availability without a token, use `GET /api/sources/health` instead.
+| `token` | string | No | — | Filter by token |
+| `status` | string | No | — | Filter by status |
+| `limit` | number | No | `50` | Maximum number of results to return |
+| `page` | number | No | `1` | Page number for pagination |
 
 ---
 
@@ -3028,6 +2882,21 @@ Sources - Health - News & Content
 
 ---
 
+### `GET /api/sources/leaderboard`
+
+News sources ranked by how often they publish a story first
+
+**Price:** `$0.001/request`
+
+| Parameter | Type | Required | Default | Description |
+|-----------|------|----------|---------|-------------|
+| `ranked` | string | No | — | Set to 1 to return only sources with a measurable rate |
+| `category` | string | No | — | Filter by category |
+| `limit` | number | No | `300` | Maximum number of results to return |
+| `minStories` | number | No | `0` | Hide sources with fewer stories than this |
+
+---
+
 ### `GET /api/tags`
 
 News tag listings and tag-based browsing
@@ -3036,7 +2905,7 @@ News tag listings and tag-based browsing
 
 | Parameter | Type | Required | Default | Description |
 |-----------|------|----------|---------|-------------|
-| `slug` | string | No | — | Filter by slug |
+| `slug` | string | No | — | URL slug |
 | `category` | string | No | — | Filter by category |
 | `sort` | string | No | — | Sort field |
 
@@ -3066,15 +2935,15 @@ Latest crypto news with filtering and pagination
 
 | Parameter | Type | Required | Default | Description |
 |-----------|------|----------|---------|-------------|
-| `limit` | number | No | `20` | Maximum number of results to return |
 | `source` | string | No | — | Filter by news source |
 | `category` | string | No | — | Filter by category |
 | `from` | string | No | — | Start date (ISO 8601 or YYYY-MM-DD) |
 | `to` | string | No | — | End date (ISO 8601 or YYYY-MM-DD) |
-| `page` | number | No | `1` | Page number for pagination |
-| `per_page` | number | No | `20` | Results per page |
 | `lang` | string | No | `en` | Language code (e.g., en, es, zh) |
 | `sort` | string | No | — | Sort field |
+| `limit` | number | No | `20` | Maximum number of results to return |
+| `page` | number | No | `1` | Page number for pagination |
+| `per_page` | number | No | `20` | Results per page |
 
 ---
 
@@ -3094,7 +2963,7 @@ Tag-based content browsing
 
 | Parameter | Type | Required | Default | Description |
 |-----------|------|----------|---------|-------------|
-| `slug` | string | No | — | Filter by slug |
+| `slug` | string | No | — | URL slug |
 | `category` | string | No | — | Filter by category |
 | `sort` | string | No | — | Sort field |
 
@@ -3152,10 +3021,10 @@ Dune Analytics query results and dashboards
 
 | Parameter | Type | Required | Default | Description |
 |-----------|------|----------|---------|-------------|
-| `query` | number | No | — | Search query string |
-| `queryId` | number | No | — | Filter by queryId |
+| `query` | string | No | — | Search query string |
+| `queryId` | string | No | — | Filter by queryId |
 | `executionId` | string | No | — | Filter by executionId |
-| `execute` | number | No | — | Filter by execute |
+| `execute` | string | No | — | Filter by execute |
 
 ---
 
@@ -3183,8 +3052,8 @@ Nansen on-chain analytics data
 | `chain` | string | No | — | Blockchain network (e.g., ethereum, solana) |
 | `token` | string | No | — | Filter by token |
 | `txAction` | string | No | — | Filter by txAction |
-| `limit` | number | No | — | Maximum number of results to return |
 | `address` | string | No | — | Wallet or contract address |
+| `limit` | number | No | — | Maximum number of results to return |
 
 ---
 
@@ -3193,10 +3062,6 @@ Nansen on-chain analytics data
 Aave lending market data
 
 **Price:** `$0.001/request`
-
-| Parameter | Type | Required | Default | Description |
-|-----------|------|----------|---------|-------------|
-| `limit` | number | No | `20` | Maximum number of results to return |
 
 ---
 
@@ -3252,9 +3117,9 @@ Significant on-chain events and transactions
 
 | Parameter | Type | Required | Default | Description |
 |-----------|------|----------|---------|-------------|
-| `limit` | number | No | `30` | Maximum number of results to return |
 | `chain` | string | No | — | Blockchain network (e.g., ethereum, solana) |
 | `type` | string | No | — | Data or content type |
+| `limit` | number | No | `30` | Maximum number of results to return |
 | `min_value` | number | No | `0` | Filter by min value |
 | `min_confidence` | number | No | `50` | Filter by min confidence |
 
@@ -3268,7 +3133,8 @@ Exchange inflow/outflow data for BTC and ETH
 
 | Parameter | Type | Required | Default | Description |
 |-----------|------|----------|---------|-------------|
-| `asset` | string | No | `BTC` | Asset identifier (e.g., BTC, ETH) |
+| `asset` | string | No | — | Asset identifier (e.g., BTC, ETH) |
+| `coin` | string | No | `BTC` | Cryptocurrency ID or symbol |
 
 ---
 
@@ -3300,10 +3166,8 @@ Uniswap pool data and liquidity metrics
 
 | Parameter | Type | Required | Default | Description |
 |-----------|------|----------|---------|-------------|
-| `limit` | number | No | `20` | Maximum number of results to return |
 | `order_by` | string | No | `totalValueLockedUSD` | Filter by order by |
-| `order_direction` | string | No | `desc` | Filter by order direction |
-| `min_liquidity` | string | No | — | Filter by min liquidity |
+| `limit` | number | No | `20` | Maximum number of results to return |
 
 ---
 
@@ -3315,9 +3179,9 @@ Recent Uniswap swap transactions
 
 | Parameter | Type | Required | Default | Description |
 |-----------|------|----------|---------|-------------|
-| `limit` | number | No | `20` | Maximum number of results to return |
 | `pool` | string | No | — | Filter by pool |
 | `min_usd` | string | No | — | Filter by min usd |
+| `limit` | number | No | `20` | Maximum number of results to return |
 
 ---
 
@@ -3394,14 +3258,8 @@ Whale wallet tracking and analysis
 
 | Parameter | Type | Required | Default | Description |
 |-----------|------|----------|---------|-------------|
-| `limit` | string | No | `10` | Maximum number of results to return |
-| `min_usd` | string | No | `1000000` | Filter by min usd |
-
-`min_usd` is the smallest transfer, in USD, to include; the response echoes
-the value applied as `min_usd`. `limit` is clamped to 1-100. Results are cached
-for 60 seconds, and the last good alerts keep serving while the upstream
-chain sources are down. If they fail with nothing cached, the endpoint answers
-`502` with `Retry-After: 60`.
+| `limit` | number | No | — | Maximum number of results to return |
+| `min_usd` | string | No | — | Filter by min usd |
 
 ---
 
@@ -3509,9 +3367,11 @@ Single article retrieval by ID or URL
 
 | Parameter | Type | Required | Default | Description |
 |-----------|------|----------|---------|-------------|
-| `url` | string | No | — | Filter by url |
-| `title` | string | No | `Untitled` | Filter by title |
-| `source` | string | No | `Unknown` | Filter by news source |
+| `title` | string | No | — | Title to show instead of the page's own. Also waits longer for the AI summary |
+| `source` | string | No | — | Publisher name to show instead of the page's own |
+| `url` | string | No | — | Address of the article to read. Provide one of url, id or slug |
+| `id` | string | No | — | Article id from our feeds or archive |
+| `slug` | string | No | — | Article slug from our feeds or archive |
 
 ---
 
@@ -3559,15 +3419,11 @@ Technical chart pattern analysis
 
 **Price:** `$0.001/request`
 
-`POST` takes a JSON body `{ image, mimeType, symbol?, timeframe? }`. `image` is base64 or a `data:` URL, at most 10 MB, and must be PNG, JPEG, WebP or GIF. `GET` analyzes CoinGecko OHLC candles:
-
 | Parameter | Type | Required | Default | Description |
 |-----------|------|----------|---------|-------------|
-| `symbol` | string | No | `bitcoin` | CoinGecko coin id (letters, digits, hyphens) |
-| `timeframe` | string | No | `1d` | Candle timeframe label |
-| `days` | number | No | `30` | Days of history, clamped to 1-365 |
-
-Errors: `400` invalid input, `404` no candle data, `413` image too large, `502` market data unavailable or malformed model output, `503` no AI provider available.
+| `symbol` | string | No | `bitcoin` | CoinGecko coin id (GET) |
+| `timeframe` | string | No | `1d` | Candle timeframe label (GET) |
+| `days` | number | No | `30` | Days of OHLC history, 1-365 (GET) |
 
 ---
 
@@ -3600,7 +3456,7 @@ Extract structured data from crypto news articles
 
 | Parameter | Type | Required | Default | Description |
 |-----------|------|----------|---------|-------------|
-| `url` | string | No | — | Filter by url |
+| `url` | string | No | — | Page address (URL) |
 
 ---
 
@@ -3634,7 +3490,9 @@ Cryptocurrency glossary and term definitions
 | Parameter | Type | Required | Default | Description |
 |-----------|------|----------|---------|-------------|
 | `category` | string | No | — | Filter by category |
+| `term` | string | No | — | Filter by term |
 | `q` | string | No | — | Search query string |
+| `search` | string | No | — | Filter by search |
 | `limit` | number | No | `100` | Maximum number of results to return |
 
 ---
@@ -3719,6 +3577,29 @@ Server-Sent Events connection for real-time updates
 
 ---
 
+### `GET /api/stories`
+
+News stories covered by several sources, grouped together
+
+**Price:** `$0.001/request`
+
+| Parameter | Type | Required | Default | Description |
+|-----------|------|----------|---------|-------------|
+| `category` | string | No | — | Filter by category |
+| `confidence` | string | No | — | Filter by confidence |
+| `limit` | number | No | `150` | Maximum number of results to return |
+| `threshold` | number | No | — | Filter by threshold |
+
+---
+
+### `GET /api/stories/{id}`
+
+One news story with every article that covers it
+
+**Price:** `$0.001/request`
+
+---
+
 ### `POST /api/translate`
 ### `GET /api/translate`
 
@@ -3765,23 +3646,19 @@ Vector similarity search across crypto content
 | `alpha` | number | No | `0.7` | Filter by alpha |
 | `temporalDecay` | number | No | `0` | Filter by temporalDecay |
 | `minScore` | number | No | `0.3` | Filter by minScore |
-| `numTopics` | number | No | `8` | Filter by numTopics |
 | `dateStart` | string | No | — | Filter by dateStart |
 | `dateEnd` | string | No | — | Filter by dateEnd |
 | `categories` | string | No | — | Filter by categories |
 | `sources` | string | No | — | Comma-separated list of sources |
+| `numTopics` | number | No | `8` | Filter by numTopics |
 
 ---
 
 ### `GET /api/version`
 
-The running git commit, build time and Cloud Run revision. Use it to verify a
-deploy landed.
+Version - Other
 
-**Price:** free. Exempt from rate limiting and from x402 payment.
-
-See [Operations endpoints](#operations-endpoints) above for the full response
-shape.
+**Price:** `$0.001/request`
 
 ---
 
@@ -3796,6 +3673,21 @@ WebSocket connection for real-time data streams
 | Parameter | Type | Required | Default | Description |
 |-----------|------|----------|---------|-------------|
 | `mode` | string | No | — | Filter by mode |
+
+---
+
+### `GET /api/x402/conformance`
+
+Check whether a URL follows the x402 payment protocol
+
+**Price:** `$0.001/request`
+
+| Parameter | Type | Required | Default | Description |
+|-----------|------|----------|---------|-------------|
+| `origin` | string | No | — | Site to audit, e.g. https://example.com. Defaults to this one |
+| `probe` | number | No | — | How many operations to test live (at most 40) |
+| `documentOnly` | string | No | — | Set to 1 to read the discovery document without testing anything live |
+| `format` | string | No | — | Set to sarif for a SARIF 2.1.0 report |
 
 ---
 
@@ -3814,9 +3706,9 @@ Price and event alert management
 |-----------|------|----------|---------|-------------|
 | `action` | string | No | — | API action to perform |
 | `userId` | string | No | — | User identifier |
-| `limit` | number | No | `100` | Maximum number of results to return |
 | `alertId` | string | No | — | Filter by alertId |
 | `id` | string | No | — | Unique identifier |
+| `limit` | number | No | `100` | Maximum number of results to return |
 
 ---
 
@@ -3862,8 +3754,8 @@ Portfolio tracking and management
 | Parameter | Type | Required | Default | Description |
 |-----------|------|----------|---------|-------------|
 | `coins` | string | No | — | Comma-separated cryptocurrency IDs |
-| `limit` | number | No | `10` | Maximum number of results to return |
 | `prices` | string | No | — | Filter by prices |
+| `limit` | number | No | `10` | Maximum number of results to return |
 
 ---
 
@@ -3929,10 +3821,10 @@ Portfolio tax implications calculator
 | Parameter | Type | Required | Default | Description |
 |-----------|------|----------|---------|-------------|
 | `portfolio_id` | string | No | `demo` | Filter by portfolio id |
-| `year` | number | No | — | Filter by year |
 | `jurisdiction` | string | No | `US` | Filter by jurisdiction |
 | `method` | string | No | — | Filter by method |
 | `format` | string | No | `json` | Response format |
+| `year` | number | No | — | Filter by year |
 
 ---
 
@@ -3961,6 +3853,10 @@ Crypto price prediction market data
 |-----------|------|----------|---------|-------------|
 | `userId` | string | No | — | User identifier |
 | `asset` | string | No | — | Asset identifier (e.g., BTC, ETH) |
+| `coin` | string | No | — | Cryptocurrency ID or symbol |
+| `query` | string | No | — | Search query string |
+| `q` | string | No | — | Search query string |
+| `timeframe` | string | No | — | Time period (e.g., 1h, 24h, 7d, 30d) |
 | `status` | string | No | — | Filter by status |
 | `view` | string | No | `list` | Filter by view |
 | `limit` | number | No | `50` | Maximum number of results to return |
@@ -4108,8 +4004,8 @@ Premium whale activity alerts
 | Parameter | Type | Required | Default | Description |
 |-----------|------|----------|---------|-------------|
 | `coins` | string | No | `bitcoin,ethereum` | Comma-separated cryptocurrency IDs |
-| `minThreshold` | number | No | `1000000` | Filter by minThreshold |
 | `concentration` | string | No | — | Filter by concentration |
+| `minThreshold` | number | No | `1000000` | Filter by minThreshold |
 
 ---
 
@@ -4164,10 +4060,10 @@ Premium detailed DeFi protocol analytics
 
 | Parameter | Type | Required | Default | Description |
 |-----------|------|----------|---------|-------------|
-| `limit` | number | No | `500` | Maximum number of results to return |
 | `category` | string | No | — | Filter by category |
 | `chain` | string | No | — | Blockchain network (e.g., ethereum, solana) |
 | `chains` | string | No | — | Filter by chains |
+| `limit` | number | No | `500` | Maximum number of results to return |
 | `minTvl` | number | No | `0` | Filter by minTvl |
 
 ---
@@ -4238,11 +4134,11 @@ Influencer impact and reach analytics
 
 | Parameter | Type | Required | Default | Description |
 |-----------|------|----------|---------|-------------|
-| `limit` | number | No | `30` | Maximum number of results to return |
-| `min_credibility` | number | No | `0` | Filter by min credibility |
 | `category` | string | No | — | Filter by category |
 | `platform` | string | No | — | Filter by platform |
 | `sort` | string | No | `credibility` | Sort field |
+| `limit` | number | No | `30` | Maximum number of results to return |
+| `min_credibility` | number | No | `0` | Filter by min credibility |
 
 ---
 
@@ -4255,10 +4151,10 @@ Social data source status and coverage
 | Parameter | Type | Required | Default | Description |
 |-----------|------|----------|---------|-------------|
 | `view` | string | No | `dashboard` | Filter by view |
-| `days` | number | No | `30` | Number of days of historical data |
-| `limit` | number | No | `20` | Maximum number of results to return |
 | `symbol` | string | No | — | Trading symbol (e.g., BTC, ETH) |
 | `space` | string | No | — | Filter by space |
+| `days` | number | No | `30` | Number of days of historical data |
+| `limit` | number | No | `20` | Maximum number of results to return |
 
 ---
 
@@ -4272,11 +4168,11 @@ Crypto influencer rankings and analysis
 | Parameter | Type | Required | Default | Description |
 |-----------|------|----------|---------|-------------|
 | `sortBy` | string | No | `reliability` | Filter by sortBy |
-| `limit` | number | No | `50` | Maximum number of results to return |
-| `minCalls` | number | No | `0` | Filter by minCalls |
 | `platform` | string | No | — | Filter by platform |
 | `ticker` | string | No | — | Filter by ticker |
 | `view` | string | No | — | Filter by view |
+| `limit` | number | No | `50` | Maximum number of results to return |
+| `minCalls` | number | No | `0` | Filter by minCalls |
 
 ---
 
@@ -4317,9 +4213,9 @@ Social media analytics overview
 |-----------|------|----------|---------|-------------|
 | `view` | string | No | `full` | Filter by view |
 | `symbols` | string | No | — | Comma-separated trading symbols |
-| `limit` | number | No | `20` | Maximum number of results to return |
 | `platform` | string | No | `all` | Filter by platform |
 | `format` | string | No | `json` | Response format |
+| `limit` | number | No | `20` | Maximum number of results to return |
 
 ---
 
@@ -4562,8 +4458,8 @@ Solana transaction history
 | Parameter | Type | Required | Default | Description |
 |-----------|------|----------|---------|-------------|
 | `address` | string | No | — | Wallet or contract address |
-| `limit` | number | No | `20` | Maximum number of results to return |
 | `source` | string | No | — | Filter by news source |
+| `limit` | number | No | `20` | Maximum number of results to return |
 
 ---
 
@@ -4590,7 +4486,7 @@ Stablecoin market overview and supply data
 | Parameter | Type | Required | Default | Description |
 |-----------|------|----------|---------|-------------|
 | `chains` | string | No | — | Filter by chains |
-| `limit` | number | No | `50` | Maximum number of results to return |
+| `limit` | number | No | — | Maximum number of results to return |
 
 ---
 
@@ -4657,8 +4553,8 @@ Sui blockchain overview and statistics
 | `tx` | string | No | — | Filter by tx |
 | `coin` | string | No | — | Cryptocurrency ID or symbol |
 | `view` | string | No | — | Filter by view |
-| `limit` | number | No | `50` | Maximum number of results to return |
 | `cursor` | string | No | — | Filter by cursor |
+| `limit` | number | No | `20` | Maximum number of results to return |
 
 ---
 
@@ -4686,8 +4582,8 @@ Sui object data and state
 | `address` | string | No | — | Wallet or contract address |
 | `id` | string | No | — | Unique identifier |
 | `ids` | string | No | — | Comma-separated IDs |
-| `limit` | number | No | `50` | Maximum number of results to return |
 | `cursor` | string | No | — | Filter by cursor |
+| `limit` | number | No | `50` | Maximum number of results to return |
 
 ---
 
@@ -4701,8 +4597,8 @@ Sui transaction history and details
 |-----------|------|----------|---------|-------------|
 | `address` | string | No | — | Wallet or contract address |
 | `digest` | string | No | — | Filter by digest |
-| `limit` | number | No | `20` | Maximum number of results to return |
 | `cursor` | string | No | — | Filter by cursor |
+| `limit` | number | No | `20` | Maximum number of results to return |
 
 ---
 
@@ -4718,11 +4614,13 @@ Cross-exchange arbitrage opportunity detection
 | Parameter | Type | Required | Default | Description |
 |-----------|------|----------|---------|-------------|
 | `symbol` | string | No | — | Trading symbol (e.g., BTC, ETH) |
-| `minProfit` | number | No | `0.1` | Filter by minProfit |
 | `exchange` | string | No | — | Filter by exchange |
-| `limit` | number | No | `50` | Maximum number of results to return |
 | `includeTriangular` | string | No | — | Filter by includeTriangular |
 | `monitor` | string | No | — | Filter by monitor |
+| `prices` | string | No | — | Filter by prices |
+| `minProfit` | number | No | `0` | Filter by minProfit |
+| `minSpread` | number | No | `0` | Filter by minSpread |
+| `limit` | number | No | `50` | Maximum number of results to return |
 
 ---
 
@@ -4890,11 +4788,11 @@ Venture capital funding rounds in crypto
 |-----------|------|----------|---------|-------------|
 | `exchange` | string | No | — | Filter by exchange |
 | `symbol` | string | No | — | Trading symbol (e.g., BTC, ETH) |
-| `minSpread` | number | No | `0` | Filter by minSpread |
 | `alerts` | string | No | — | Filter by alerts |
 | `history` | string | No | — | Filter by history |
 | `historyExchange` | string | No | `binance` | Filter by historyExchange |
-| `limit` | number | No | `100` | Maximum number of results to return |
+| `minSpread` | number | No | `0` | Filter by minSpread |
+| `limit` | number | No | `20` | Maximum number of results to return |
 
 ---
 
@@ -4903,6 +4801,12 @@ Venture capital funding rounds in crypto
 Perpetual futures funding rates across exchanges
 
 **Price:** `$0.001/request`
+
+| Parameter | Type | Required | Default | Description |
+|-----------|------|----------|---------|-------------|
+| `symbol` | string | No | — | Trading symbol (e.g., BTC, ETH) |
+| `exchange` | string | No | — | Filter by exchange |
+| `limit` | number | No | `200` | Maximum number of results to return |
 
 ---
 
@@ -4947,12 +4851,12 @@ TradingView webhook integration for alerts and signals
 | `type` | string | No | `chart` | Data or content type |
 | `theme` | string | No | `dark` | Filter by theme |
 | `width` | string | No | `100%` | Filter by width |
-| `height` | number | No | `500` | Filter by height |
 | `symbols` | string | No | — | Comma-separated trading symbols |
 | `tags` | string | No | — | Filter by tags |
 | `overlay` | string | No | — | Filter by overlay |
 | `id` | string | No | — | Unique identifier |
 | `enabled` | string | No | — | Filter by enabled |
+| `height` | number | No | `500` | Filter by height |
 | `fast` | number | No | `9` | Filter by fast |
 | `slow` | number | No | `21` | Filter by slow |
 
@@ -4983,9 +4887,10 @@ Crypto options market data and analytics
 | Parameter | Type | Required | Default | Description |
 |-----------|------|----------|---------|-------------|
 | `underlying` | string | No | — | Filter by underlying |
-| `view` | string | No | `dashboard` | Filter by view |
+| `coin` | string | No | `BTC` | Cryptocurrency ID or symbol |
+| `view` | string | No | `summary` | Filter by view |
 | `expiry` | string | No | — | Filter by expiry |
-| `limit` | number | No | `100` | Maximum number of results to return |
+| `limit` | number | No | `25` | Maximum number of results to return |
 
 ---
 
@@ -5006,7 +4911,7 @@ Trading signal generation and analysis
 | Parameter | Type | Required | Default | Description |
 |-----------|------|----------|---------|-------------|
 | `limit` | number | No | `30` | Maximum number of results to return |
-| `min_confidence` | number | No | `50` | Filter by min confidence |
+| `min_confidence` | number | No | — | Filter by min confidence |
 | `ticker` | string | No | — | Filter by ticker |
 
 ---
@@ -5033,12 +4938,12 @@ Trading arbitrage opportunity detection
 |-----------|------|----------|---------|-------------|
 | `type` | string | No | `all` | Data or content type |
 | `symbol` | string | No | — | Trading symbol (e.g., BTC, ETH) |
-| `minSpread` | number | No | `0` | Filter by minSpread |
-| `minProfit` | number | No | `0` | Filter by minProfit |
 | `exchange` | string | No | — | Filter by exchange |
-| `limit` | number | No | `50` | Maximum number of results to return |
 | `sortBy` | string | No | `score` | Filter by sortBy |
 | `view` | string | No | `opportunities` | Filter by view |
+| `minSpread` | number | No | `0` | Filter by minSpread |
+| `minProfit` | number | No | `0` | Filter by minProfit |
+| `limit` | number | No | `50` | Maximum number of results to return |
 
 ---
 
@@ -5053,9 +4958,9 @@ Options trading data and strategies
 | `view` | string | No | `dashboard` | Filter by view |
 | `underlying` | string | No | `BTC` | Filter by underlying |
 | `expiry` | string | No | — | Filter by expiry |
-| `limit` | number | No | `50` | Maximum number of results to return |
 | `unusual` | string | No | — | Filter by unusual |
 | `blocks` | string | No | — | Filter by blocks |
+| `limit` | number | No | `50` | Maximum number of results to return |
 | `minPremium` | number | No | `0` | Filter by minPremium |
 
 ---
@@ -5070,11 +4975,11 @@ Trading order book analysis
 |-----------|------|----------|---------|-------------|
 | `symbol` | string | No | — | Trading symbol (e.g., BTC, ETH) |
 | `view` | string | No | `aggregated` | Filter by view |
-| `depth` | number | No | `25` | Filter by depth |
 | `exchanges` | string | No | — | Filter by exchanges |
 | `market` | string | No | `spot` | Filter by market |
-| `size` | number | No | `10000` | Filter by size |
 | `side` | string | No | `both` | Filter by side |
+| `depth` | number | No | `25` | Filter by depth |
+| `size` | number | No | `10000` | Filter by size |
 
 ---
 
@@ -5091,13 +4996,13 @@ TradingView integration and chart data
 | `query` | string | No | — | Search query string |
 | `type` | string | No | — | Data or content type |
 | `exchange` | string | No | — | Filter by exchange |
-| `limit` | number | No | `30` | Maximum number of results to return |
-| `from` | number | No | `0` | Start date (ISO 8601 or YYYY-MM-DD) |
-| `to` | number | No | — | End date (ISO 8601 or YYYY-MM-DD) |
 | `resolution` | string | No | `D` | Filter by resolution |
 | `countback` | number | No | — | Filter by countback |
 | `symbols` | string | No | — | Comma-separated trading symbols |
 | `theme` | string | No | `dark` | Filter by theme |
+| `limit` | number | No | `30` | Maximum number of results to return |
+| `from` | number | No | `0` | Start date (ISO 8601 or YYYY-MM-DD) |
+| `to` | number | No | — | End date (ISO 8601 or YYYY-MM-DD) |
 
 ---
 
@@ -5152,10 +5057,10 @@ Trading signals with confidence scores
 | Macro & Traditional | 6 |
 | Market Data | 62 |
 | NFTs | 7 |
-| News & Content | 35 |
+| News & Content | 36 |
 | On-Chain & Whales | 23 |
 | Oracles | 3 |
-| Other | 28 |
+| Other | 31 |
 | Portfolio & Alerts | 16 |
 | Premium | 1 |
 | Premium AI | 5 |
@@ -5170,8 +5075,8 @@ Trading signals with confidence scores
 | Stablecoins | 6 |
 | Sui | 4 |
 | Trading & Derivatives | 32 |
-| **Total** | **394** |
+| **Total** | **398** |
 
 ---
 
-*Generated by [scripts/generate-api-docs.js](https://github.com/nirholas/cryptocurrency.cv/blob/main/scripts/generate-api-docs.js) from [endpoint-metadata.generated.ts](https://github.com/nirholas/cryptocurrency.cv/blob/main/src/lib/openapi/endpoint-metadata.generated.ts)*
+*Generated by [scripts/generate-api-docs.js](../scripts/generate-api-docs.js) from [endpoint-metadata.generated.ts](../src/lib/openapi/endpoint-metadata.generated.ts)*

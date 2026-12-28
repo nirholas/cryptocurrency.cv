@@ -2,8 +2,8 @@
 	 * AUTO-GENERATED — Do not edit manually.
 	 * Run: node scripts/generate-route-manifest.js
 	 *
-	 * Generated: 2026-08-27T13:49:46.947Z
-	 * Total routes: 394
+	 * Generated: 2026-12-28T05:28:01.844Z
+	 * Total routes: 398
 	 */
 
 	/** All discoverable API routes with their category. */
@@ -1273,6 +1273,10 @@
     "category": "News & Content"
   },
   {
+    "path": "/api/sources/leaderboard",
+    "category": "News & Content"
+  },
+  {
     "path": "/api/sse",
     "category": "Other"
   },
@@ -1299,6 +1303,14 @@
   {
     "path": "/api/stablecoins/{symbol}",
     "category": "Stablecoins"
+  },
+  {
+    "path": "/api/stories",
+    "category": "Other"
+  },
+  {
+    "path": "/api/stories/{id}",
+    "category": "Other"
   },
   {
     "path": "/api/sui",
@@ -1581,13 +1593,17 @@
     "category": "Other"
   },
   {
+    "path": "/api/x402/conformance",
+    "category": "Other"
+  },
+  {
     "path": "/api/yields",
     "category": "DeFi"
   }
 ];
 
 	/** Total discoverable routes. */
-	export const ROUTE_COUNT = 394;
+	export const ROUTE_COUNT = 398;
 
 	/** All categories. */
 	export const ROUTE_CATEGORIES = [

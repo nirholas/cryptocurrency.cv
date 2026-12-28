@@ -450,7 +450,7 @@ The standalone output (`next.config.js: output: 'standalone'`) produces a minima
 - [Scaling](SCALING.md) — caching tiers, edge runtime, load handling
 - [Database](DATABASE.md) — storage backends, Drizzle ORM, migrations
 - [Developer Guide](DEVELOPER-GUIDE.md) — component reference, extending the app
-- [API Reference](API.md) — endpoint catalogue (394 endpoints)
+- [API Reference](API.md) — endpoint catalogue (398 endpoints)
 - [Deployment](DEPLOYMENT.md) — hosting options and configuration
 - [Real-Time](REALTIME.md) — SSE, WebSocket, push notifications
 - [Security](SECURITY.md) — security policy and reporting

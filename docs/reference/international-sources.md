@@ -104,7 +104,7 @@ const answer = await fetch(`${BASE_URL}/api/ask?q=What's happening with Bitcoin?
 console.log(answer.response);
 ```
 
-📚 **[Full Tutorials & Examples](../tutorials/index.md)** — 19 comprehensive guides covering the 394-endpoint API with complete working code.
+📚 **[Full Tutorials & Examples](../tutorials/index.md)** — 19 comprehensive guides covering the 398-endpoint API with complete working code.
 
 ### Features
 

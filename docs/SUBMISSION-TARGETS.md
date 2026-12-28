@@ -342,7 +342,7 @@ For maximum impact, submit to multiple high-priority targets in the same 24–48
 
 | Audience | Lead With |
 |----------|-----------|
-| **Developers** | Free, no API key, 394 endpoints, SDKs in 13 languages |
+| **Developers** | Free, no API key, 398 endpoints, SDKs in 13 languages |
 | **Self-hosters** | One-click Docker deploy, full control, no vendor lock-in |
 | **AI/ML Engineers** | MCP server, llms.txt, RAG system, 662k article dataset |
 | **Crypto Traders** | Real-time news, sentiment analysis, whale alerts, arbitrage scanner |

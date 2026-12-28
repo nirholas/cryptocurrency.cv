@@ -71,6 +71,15 @@ function extractMethods(content) {
   return methods.length > 0 ? methods : ["GET"];
 }
 
+const SHARED_SCHEMAS = fs.readFileSync(path.join(__dirname, "..", "src", "lib", "schemas", "index.ts"), "utf-8");
+
+/** A numeric literal, or the value of a numeric constant in the same file; null for anything else. */
+function numericValue(content, expression) {
+  const constant = content.match(new RegExp(`\\bconst\\s+${escapeRegex(expression)}\\s*=\\s*([\\d_.]+)\\s*;`));
+  const value = Number((constant ? constant[1] : expression).replace(/_/g, ""));
+  return Number.isFinite(value) ? String(value) : null;
+}
+
 function extractSearchParams(content) {
   const params = new Map(); // name -> { type, default, required }
 
@@ -88,12 +97,42 @@ function extractSearchParams(content) {
     }
   }
 
-  // Pattern 2: Zod schemas used with validateQuery — extract z.object fields
-  const zodSchemaRegex = /(?:const|let)\s+\w+(?:Schema|QuerySchema)\s*=\s*z\.object\(\s*\{([\s\S]*?)\}\s*\)/g;
-  while ((match = zodSchemaRegex.exec(content)) !== null) {
-    const schemaBody = match[1];
+  // Pattern 1b: the helpers in src/lib/query-params.ts, e.g.
+  // intParam(searchParams, 'limit', { fallback: 50, min: 1, max: 200 })
+  const helperRegex = /\b(?:optional)?(?:int|num|Int|Num)Param\(\s*[\w.]+,\s*["']([^"']+)["']\s*(?:,\s*\{([^{}]*)\})?/g;
+  while ((match = helperRegex.exec(content)) !== null) {
+    const fallback = (match[2] || "").match(/\bfallback:\s*([\w.]+)/);
+    params.set(match[1], {
+      type: "number",
+      default: fallback ? numericValue(content, fallback[1]) : null,
+      required: false,
+    });
+  }
+
+  // Pattern 1c: clampInt(searchParams.get('limit'), 50, 1, 200)
+  const clampRegex = /\bclampInt\(\s*[\w.]+\.get\(\s*["']([^"']+)["']\s*\)\s*,\s*([\w.]+)/g;
+  while ((match = clampRegex.exec(content)) !== null) {
+    params.set(match[1], { type: "number", default: numericValue(content, match[2]), required: false });
+  }
+
+  // Counts are numbers however the route parses them
+  for (const name of ["limit", "offset", "page", "per_page", "days", "hours"]) {
+    if (params.has(name)) params.get(name).type = "number";
+  }
+
+  // Pattern 2: Zod schemas used with validateQuery — extract z.object fields,
+  // from the route itself and from the shared schemas it validates against
+  const sharedSchemas = [...content.matchAll(/\bvalidateQuery\(\s*\w+\s*,\s*(\w+)/g)].map((m) => m[1]);
+  const schemaBodies = [
+    ...content.matchAll(/(?:const|let)\s+\w+(?:Schema|QuerySchema)\s*=\s*z\.object\(\s*\{([\s\S]*?)\}\s*\)/g),
+  ].map((m) => m[1]);
+  for (const name of new Set(sharedSchemas)) {
+    const shared = SHARED_SCHEMAS.match(new RegExp(`export const ${name}\\s*=\\s*z\\s*\\.object\\(\\s*\\{([\\s\\S]*?)\\n\\s*\\}\\s*\\)`));
+    if (shared) schemaBodies.push(shared[1]);
+  }
+  for (const schemaBody of schemaBodies) {
     // Match field definitions like: page: z.coerce.number().optional().default(1)
-    const fieldRegex = /(\w+)\s*:\s*z\.(coerce\.)?(string|number|boolean|enum)\b([^,}]*)/g;
+    const fieldRegex = /(\w+)\s*:\s*z\s*\.(coerce\s*\.)?(string|number|boolean|enum)\b((?:\([^()]*\)|[^,}(])*)/g;
     let fieldMatch;
     while ((fieldMatch = fieldRegex.exec(schemaBody)) !== null) {
       const name = fieldMatch[1];
@@ -113,7 +152,8 @@ function extractSearchParams(content) {
 
   // Pattern 3: request.json() destructuring for POST body params
   // e.g., const { query, topK = 10, similarityThreshold = 0.5 } = await request.json()
-  const jsonDestructRegex = /(?:const|let)\s+\{([^}]+)\}\s*=\s*await\s+request\.json\(\)/g;
+  // or, after readJsonBody(request): const { transactions, year } = jsonBody.body
+  const jsonDestructRegex = /(?:const|let)\s+\{([^}]+)\}\s*=\s*(?:await\s+request\.json\(\)|\w+\.body\b)/g;
   while ((match = jsonDestructRegex.exec(content)) !== null) {
     const fields = match[1].split(",").map((f) => f.trim()).filter(Boolean);
     for (const field of fields) {
@@ -645,6 +685,10 @@ function generateDescription(routePath, category) {
     "solana/transactions": "Solana transaction history",
     "solana/wallet": "Solana wallet portfolio and transaction overview",
     sources: "News source listings and metadata",
+    "sources/leaderboard": "News sources ranked by how often they publish a story first",
+    stories: "News stories covered by several sources, grouped together",
+    "stories/{id}": "One news story with every article that covers it",
+    "x402/conformance": "Check whether a URL follows the x402 payment protocol",
     sse: "Server-Sent Events connection for real-time updates",
     stablecoins: "Stablecoin market overview and supply data",
     "stablecoins/chains": "Stablecoin distribution across blockchains",
@@ -812,6 +856,46 @@ const COMMON_PARAM_DESCRIPTIONS = {
   jobId: "Async job identifier",
   articleId: "Article unique identifier",
   sourceId: "News source identifier",
+  slug: "URL slug",
+  url: "Page address (URL)",
+  title: "Title",
+  includeSynthetic: "Set to true to include chart ideas and metric tickers",
+};
+
+// Parameters a route reads in a way the patterns above cannot see
+const EXTRA_PARAMS = {
+  "/api/chart-analysis": {
+    symbol: { type: "string", description: "CoinGecko coin id (GET)", default: "bitcoin" },
+    timeframe: { type: "string", description: "Candle timeframe label (GET)", default: "1d" },
+    days: { type: "number", description: "Days of OHLC history, 1-365 (GET)", default: "30" },
+  },
+  "/api/news/extract": {
+    url: { type: "string", description: "Address of the page to extract", required: true },
+  },
+};
+
+// Parameters that need more than the common wording
+const ROUTE_PARAM_DESCRIPTIONS = {
+  "/api/article": {
+    url: "Address of the article to read. Provide one of url, id or slug",
+    id: "Article id from our feeds or archive",
+    slug: "Article slug from our feeds or archive",
+    title: "Title to show instead of the page's own. Also waits longer for the AI summary",
+    source: "Publisher name to show instead of the page's own",
+  },
+  "/api/search": {
+    semantic: "Set to true to rank by meaning instead of matching words. Needs no embedding key",
+  },
+  "/api/sources/leaderboard": {
+    minStories: "Hide sources with fewer stories than this",
+    ranked: "Set to 1 to return only sources with a measurable rate",
+  },
+  "/api/x402/conformance": {
+    origin: "Site to audit, e.g. https://example.com. Defaults to this one",
+    probe: "How many operations to test live (at most 40)",
+    documentOnly: "Set to 1 to read the discovery document without testing anything live",
+    format: "Set to sarif for a SARIF 2.1.0 report",
+  },
 };
 
 function getParamDescription(paramName) {
@@ -876,13 +960,15 @@ for (const { path: routePath, category } of routeEntries) {
     for (const [name, info] of paramsMap) {
       const param = {
         type: info.type,
-        description: getParamDescription(name),
+        description: ROUTE_PARAM_DESCRIPTIONS[routePath]?.[name] || getParamDescription(name),
       };
       if (info.required) param.required = true;
       if (info.default) param.default = info.default;
       entry.parameters[name] = param;
     }
   }
+
+  if (EXTRA_PARAMS[routePath]) entry.parameters = { ...entry.parameters, ...EXTRA_PARAMS[routePath] };
 
   // Mark streaming
   if (streaming) {

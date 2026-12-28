@@ -8,8 +8,8 @@
  * AUTO-GENERATED — Do not edit manually.
  * Run: node scripts/generate-endpoint-metadata.js
  *
- * Generated: 2026-10-30T22:59:23.728Z
- * Total endpoints: 394
+ * Generated: 2026-12-28T05:30:06.151Z
+ * Total endpoints: 398
  *
  * Comprehensive endpoint metadata for OpenAPI spec generation,
  * x402 Bazaar agent discovery, and API documentation.
@@ -25,7 +25,7 @@ export interface EndpointMetaExtended extends EndpointMeta {
 }
 
 /**
- * Complete endpoint metadata for all 394 discoverable API routes.
+ * Complete endpoint metadata for all 398 discoverable API routes.
  * Used by the OpenAPI generator, documentation tools, and agent discovery.
  */
 export const ENDPOINT_METADATA_FULL: Record<string, EndpointMetaExtended> = {
@@ -45,8 +45,8 @@ export const ENDPOINT_METADATA_FULL: Record<string, EndpointMetaExtended> = {
       project: { type: "string", description: "DeFi project or protocol name" },
       style: { type: "string", description: "Output style or format", default: "apa" },
       status: { type: "string", description: "Filter by status" },
-      limit: { type: "number", description: "Maximum number of results to return", default: "50" },
       endpoint: { type: "string", description: "Specific endpoint to query" },
+      limit: { type: "number", description: "Maximum number of results to return", default: "50" },
     },
     outputSchemas: {"GET":{"type":"object","properties":{"success":{"type":"boolean"},"data":{},"count":{"type":"number"}}},"POST":{"type":"object","properties":{"success":{"type":"boolean"},"data":{}}}},
   },
@@ -71,9 +71,9 @@ export const ENDPOINT_METADATA_FULL: Record<string, EndpointMetaExtended> = {
     description: "AI blog post generator from clustered crypto news topics",
     methods: ["POST", "GET"],
     parameters: {
+      commit: { type: "string", description: "Commit changes (true/false)" },
       topics: { type: "number", description: "Number of topics or comma-separated topic list", default: "3" },
       days: { type: "number", description: "Number of days of historical data", default: "7" },
-      commit: { type: "string", description: "Commit changes (true/false)" },
     },
     outputSchemas: {"POST":{"type":"object","properties":{"success":{"type":"boolean"},"generated":{"type":"number"},"date":{},"articlesAnalysed":{"type":"number"},"posts":{"type":"array"}},"additionalProperties":true},"GET":{"type":"object","properties":{"endpoint":{"type":"string"},"description":{"type":"string"},"params":{"type":"object"},"requires":{"type":"array"},"optional":{"type":"array"},"example":{"type":"string"}}}},
   },
@@ -84,7 +84,7 @@ export const ENDPOINT_METADATA_FULL: Record<string, EndpointMetaExtended> = {
       date: { type: "string", description: "Date in YYYY-MM-DD format" },
       format: { type: "string", description: "Response format", default: "full" },
     },
-    outputSchemas: {"GET":{"type":"object","properties":{"success":{"type":"boolean"},"brief":{}}}},
+    outputSchemas: {"GET":{"type":"object","properties":{"success":{"type":"boolean"},"brief":{}},"additionalProperties":true}},
   },
 
   "/api/ai/correlation": {
@@ -220,7 +220,7 @@ export const ENDPOINT_METADATA_FULL: Record<string, EndpointMetaExtended> = {
     description: "AI-powered article summarization",
     methods: ["POST", "GET"],
     parameters: {
-      url: { type: "string", description: "Filter by url" },
+      url: { type: "string", description: "Page address (URL)" },
       text: { type: "string", description: "Filter by text" },
       type: { type: "string", description: "Data or content type" },
     },
@@ -249,7 +249,7 @@ export const ENDPOINT_METADATA_FULL: Record<string, EndpointMetaExtended> = {
       status: { type: "string", description: "Filter by status" },
       limit: { type: "number", description: "Maximum number of results to return", default: "50" },
     },
-    outputSchemas: {"GET":{"type":"object","properties":{"airdrops":{},"total":{"type":"number"},"active":{"type":"number"},"upcoming":{"type":"number"}}}},
+    outputSchemas: {"GET":{"type":"object","properties":{"airdrops":{},"total":{"type":"number"},"counts":{},"active":{},"upcoming":{},"expired":{}}}},
   },
 
   "/api/alerts": {
@@ -258,11 +258,11 @@ export const ENDPOINT_METADATA_FULL: Record<string, EndpointMetaExtended> = {
     parameters: {
       action: { type: "string", description: "API action to perform" },
       userId: { type: "string", description: "User identifier" },
-      limit: { type: "number", description: "Maximum number of results to return", default: "100" },
       alertId: { type: "string", description: "Filter by alertId" },
       id: { type: "string", description: "Unique identifier" },
+      limit: { type: "number", description: "Maximum number of results to return", default: "100" },
     },
-    outputSchemas: {"GET":{"type":"object","properties":{"checked":{"type":"boolean"},"notifications":{"type":"object"},"results":{},"evaluated":{"type":"boolean"},"eventsTriggered":{"type":"number"},"events":{},"legacy":{},"enhanced":{},"alerts":{},"total":{"type":"number"},"history":{}}},"POST":{"type":"object","properties":{"alert":{},"success":{"type":"boolean"}},"additionalProperties":true},"DELETE":{"type":"object","properties":{"success":{},"message":{}}},"PATCH":{"type":"object","properties":{"success":{},"alert":{},"message":{}},"additionalProperties":true}},
+    outputSchemas: {"GET":{"type":"object","properties":{"checked":{"type":"boolean"},"notifications":{"type":"object"},"results":{},"evaluated":{"type":"boolean"},"eventsTriggered":{"type":"number"},"events":{},"legacy":{},"enhanced":{},"alerts":{},"total":{"type":"number"},"history":{},"source":{"type":"string"}},"additionalProperties":true},"POST":{"type":"object","properties":{"alert":{},"success":{"type":"boolean"}},"additionalProperties":true},"DELETE":{"type":"object","properties":{"success":{},"message":{}}},"PATCH":{"type":"object","properties":{"success":{},"alert":{},"message":{}},"additionalProperties":true}},
   },
 
   "/api/alerts/stream": {
@@ -293,8 +293,8 @@ export const ENDPOINT_METADATA_FULL: Record<string, EndpointMetaExtended> = {
   "/api/analytics/anomalies": {
     description: "Detect anomalies in news and market data patterns",
     parameters: {
-      hours: { type: "number", description: "Filter by hours", default: "24" },
       severity: { type: "string", description: "Filter by severity" },
+      hours: { type: "number", description: "Filter by hours", default: "24" },
     },
   },
 
@@ -343,19 +343,19 @@ export const ENDPOINT_METADATA_FULL: Record<string, EndpointMetaExtended> = {
   "/api/analytics/headlines": {
     description: "Headline analytics and trend detection",
     parameters: {
-      hours: { type: "number", description: "Filter by hours", default: "24" },
       changesOnly: { type: "string", description: "Filter by changesOnly" },
+      hours: { type: "number", description: "Filter by hours", default: "24" },
     },
   },
 
   "/api/analytics/influencers": {
     description: "Influencer impact and reach analytics",
     parameters: {
-      limit: { type: "number", description: "Maximum number of results to return", default: "30" },
-      min_credibility: { type: "number", description: "Filter by min credibility", default: "0" },
       category: { type: "string", description: "Filter by category" },
       platform: { type: "string", description: "Filter by platform" },
       sort: { type: "string", description: "Sort field", default: "credibility" },
+      limit: { type: "number", description: "Maximum number of results to return", default: "30" },
+      min_credibility: { type: "number", description: "Filter by min credibility", default: "0" },
     },
     outputSchemas: {"GET":{"type":"object","properties":{"influencers":{},"message":{"type":"string"},"stats":{},"tiers":{},"filters":{"type":"object"},"generatedAt":{"type":"string"},"disclaimer":{"type":"string"}}}},
   },
@@ -371,19 +371,18 @@ export const ENDPOINT_METADATA_FULL: Record<string, EndpointMetaExtended> = {
   "/api/analytics/usage": {
     description: "API usage analytics and statistics",
     parameters: {
-      key_prefix: { type: "string", description: "Filter by key prefix" },
       key_id: { type: "string", description: "Filter by key id" },
-      days: { type: "number", description: "Number of days of historical data", default: "30" },
       api_key: { type: "string", description: "Filter by api key" },
+      days: { type: "number", description: "Number of days of historical data", default: "30" },
     },
   },
 
   "/api/analyze": {
     description: "General-purpose crypto analysis endpoint",
     parameters: {
-      limit: { type: "number", description: "Maximum number of results to return", default: "20" },
       topic: { type: "string", description: "Topic or subject to analyze" },
       sentiment: { type: "string", description: "Filter by sentiment" },
+      limit: { type: "number", description: "Maximum number of results to return", default: "20" },
     },
     outputSchemas: {"GET":{"type":"object","properties":{"articles":{"type":"array"},"totalCount":{"type":"number"},"analysis":{"type":"object"},"availableTopics":{"type":"array"},"fetchedAt":{"type":"string"}}}},
   },
@@ -393,10 +392,10 @@ export const ENDPOINT_METADATA_FULL: Record<string, EndpointMetaExtended> = {
     methods: ["GET", "POST"],
     parameters: {
       action: { type: "string", description: "API action to perform" },
-      limit: { type: "number", description: "Maximum number of results to return", default: "50" },
       signal: { type: "string", description: "Filter by signal" },
       severity: { type: "string", description: "Filter by severity" },
       since: { type: "string", description: "Start timestamp or date" },
+      limit: { type: "number", description: "Maximum number of results to return", default: "50" },
     },
   },
 
@@ -408,8 +407,8 @@ export const ENDPOINT_METADATA_FULL: Record<string, EndpointMetaExtended> = {
       block: { type: "string", description: "Filter by block" },
       view: { type: "string", description: "Filter by view" },
       with_transactions: { type: "string", description: "Filter by with transactions" },
-      limit: { type: "number", description: "Maximum number of results to return", default: "25" },
       start: { type: "string", description: "Start position for pagination" },
+      limit: { type: "number", description: "Maximum number of results to return", default: "25" },
     },
     outputSchemas: {"GET":{"type":"object","properties":{"data":{},"source":{"type":"string"},"timestamp":{"type":"string"},"address":{},"count":{"type":"number"},"balance":{},"balanceApt":{},"chain":{"type":"string"},"endpoints":{"type":"object"},"subroutes":{"type":"object"}},"additionalProperties":true}},
   },
@@ -418,11 +417,11 @@ export const ENDPOINT_METADATA_FULL: Record<string, EndpointMetaExtended> = {
     description: "Aptos blockchain event data",
     parameters: {
       address: { type: "number", description: "Wallet or contract address" },
-      limit: { type: "number", description: "Maximum number of results to return", default: "25" },
       start: { type: "number", description: "Start position for pagination" },
       handle: { type: "string", description: "Filter by handle" },
       field: { type: "string", description: "Filter by field" },
       creation_number: { type: "string", description: "Filter by creation number" },
+      limit: { type: "number", description: "Maximum number of results to return", default: "25" },
     },
     outputSchemas: {"GET":{"type":"object","properties":{"address":{},"handle":{},"field":{},"count":{"type":"number"},"data":{},"source":{"type":"string"},"timestamp":{"type":"string"},"creationNumber":{}}}},
   },
@@ -441,8 +440,8 @@ export const ENDPOINT_METADATA_FULL: Record<string, EndpointMetaExtended> = {
     parameters: {
       address: { type: "string", description: "Wallet or contract address" },
       hash: { type: "string", description: "Transaction hash" },
-      limit: { type: "number", description: "Maximum number of results to return", default: "25" },
       start: { type: "string", description: "Start position for pagination" },
+      limit: { type: "number", description: "Maximum number of results to return", default: "25" },
     },
     outputSchemas: {"GET":{"type":"object","properties":{"data":{},"source":{"type":"string"},"timestamp":{"type":"string"},"address":{},"count":{"type":"number"}}}},
   },
@@ -452,13 +451,15 @@ export const ENDPOINT_METADATA_FULL: Record<string, EndpointMetaExtended> = {
     methods: ["GET", "POST"],
     parameters: {
       symbol: { type: "string", description: "Trading symbol (e.g., BTC, ETH)" },
-      minProfit: { type: "number", description: "Filter by minProfit", default: "0.1" },
       exchange: { type: "string", description: "Filter by exchange" },
-      limit: { type: "number", description: "Maximum number of results to return", default: "50" },
       includeTriangular: { type: "string", description: "Filter by includeTriangular" },
       monitor: { type: "string", description: "Filter by monitor" },
+      prices: { type: "string", description: "Filter by prices" },
+      minProfit: { type: "number", description: "Filter by minProfit", default: "0" },
+      minSpread: { type: "number", description: "Filter by minSpread", default: "0" },
+      limit: { type: "number", description: "Maximum number of results to return", default: "50" },
     },
-    outputSchemas: {"GET":{"type":"object","properties":{"success":{"type":"boolean"},"data":{}}},"POST":{"type":"object","properties":{"success":{"type":"boolean"},"subscriptionId":{},"message":{"type":"string"},"config":{"type":"object"},"instructions":{"type":"array"},"payload":{}}}},
+    outputSchemas: {"GET":{"type":"object","properties":{"success":{"type":"boolean"},"data":{}}},"POST":{"type":"object","properties":{"success":{},"subscriptionId":{},"message":{},"config":{"type":"object"},"instructions":{"type":"array"},"payload":{}}}},
   },
 
   "/api/archive": {
@@ -466,7 +467,7 @@ export const ENDPOINT_METADATA_FULL: Record<string, EndpointMetaExtended> = {
     parameters: {
       stats: { type: "string", description: "Filter by stats" },
       index: { type: "string", description: "Filter by index" },
-      type: { type: "string", description: "Data or content type" },
+      type: { type: "string", description: "Data or content type", default: "by-date" },
       trending: { type: "string", description: "Filter by trending" },
       hours: { type: "number", description: "Filter by hours", default: "24" },
       market: { type: "string", description: "Filter by market" },
@@ -482,7 +483,7 @@ export const ENDPOINT_METADATA_FULL: Record<string, EndpointMetaExtended> = {
       format: { type: "string", description: "Response format", default: "full" },
       lang: { type: "string", description: "Language code (e.g., en, es, zh)", default: "en" },
     },
-    outputSchemas: {"GET":{"type":"object","properties":{"success":{"type":"boolean"},"stats":{},"error":{"type":"string"},"message":{"type":"string"},"indexType":{},"index":{},"hours":{},"tickers":{},"month":{},"data_points":{"type":"number"},"history":{},"count":{"type":"number"},"total":{},"pagination":{},"lang":{},"availableLanguages":{"type":"array"},"filters":{"type":"object"},"format":{},"articles":{}}}},
+    outputSchemas: {"GET":{"type":"object","properties":{"success":{"type":"boolean"},"stats":{},"error":{"type":"string"},"message":{"type":"string"},"archiveRange":{},"indexType":{},"index":{},"hours":{},"tickers":{},"month":{},"data_points":{"type":"number"},"history":{},"count":{"type":"number"},"total":{},"pagination":{},"window":{"type":"object"},"note":{},"lang":{},"availableLanguages":{"type":"array"},"filters":{"type":"object"},"format":{},"articles":{}},"additionalProperties":true}},
   },
 
   "/api/archive/ipfs": {
@@ -490,7 +491,7 @@ export const ENDPOINT_METADATA_FULL: Record<string, EndpointMetaExtended> = {
     methods: ["GET", "POST"],
     parameters: {
       action: { type: "string", description: "API action to perform", default: "list" },
-      cid: { type: "string", description: "Filter by cid", required: true },
+      cid: { type: "string", description: "Filter by cid" },
       storage: { type: "string", description: "Filter by storage" },
       type: { type: "string", description: "Data or content type" },
       limit: { type: "number", description: "Maximum number of results to return", default: "20" },
@@ -529,23 +530,25 @@ export const ENDPOINT_METADATA_FULL: Record<string, EndpointMetaExtended> = {
   "/api/article": {
     description: "Single article retrieval by ID or URL",
     parameters: {
-      url: { type: "string", description: "Filter by url" },
-      title: { type: "string", description: "Filter by title", default: "Untitled" },
-      source: { type: "string", description: "Filter by news source", default: "Unknown" },
+      title: { type: "string", description: "Title to show instead of the page's own. Also waits longer for the AI summary" },
+      source: { type: "string", description: "Publisher name to show instead of the page's own" },
+      url: { type: "string", description: "Address of the article to read. Provide one of url, id or slug" },
+      id: { type: "string", description: "Article id from our feeds or archive" },
+      slug: { type: "string", description: "Article slug from our feeds or archive" },
     },
   },
 
   "/api/articles": {
     description: "Browse and filter crypto news articles",
     parameters: {
-      slug: { type: "string", description: "Filter by slug" },
+      slug: { type: "string", description: "URL slug" },
       id: { type: "string", description: "Unique identifier" },
       stats: { type: "string", description: "Filter by stats" },
-      limit: { type: "number", description: "Maximum number of results to return", default: "50" },
       date: { type: "string", description: "Date in YYYY-MM-DD format" },
       ticker: { type: "string", description: "Filter by ticker" },
       source: { type: "string", description: "Filter by news source" },
       q: { type: "string", description: "Search query string" },
+      limit: { type: "number", description: "Maximum number of results to return", default: "50" },
     },
     outputSchemas: {"GET":{"type":"object","properties":{"success":{"type":"boolean"},"article":{},"duration":{},"stats":{},"count":{"type":"number"},"articles":{"type":"array"},"ticker":{},"source":{},"query":{}}}},
   },
@@ -556,6 +559,8 @@ export const ENDPOINT_METADATA_FULL: Record<string, EndpointMetaExtended> = {
     parameters: {
       q: { type: "string", description: "Search query string" },
       stream: { type: "string", description: "Filter by stream" },
+      question: { type: "string", description: "Filter by question", required: true },
+      context: { type: "string", description: "Filter by context", required: true },
     },
   },
 
@@ -608,8 +613,9 @@ export const ENDPOINT_METADATA_FULL: Record<string, EndpointMetaExtended> = {
   "/api/bitcoin": {
     description: "Bitcoin network overview and market data",
     parameters: {
-      limit: { type: "number", description: "Maximum number of results to return", default: "10" },
       lang: { type: "string", description: "Language code (e.g., en, es, zh)", default: "en" },
+      includeSynthetic: { type: "string", description: "Set to true to include chart ideas and metric tickers" },
+      limit: { type: "number", description: "Maximum number of results to return", default: "10" },
     },
     outputSchemas: {"GET":{"type":"object","properties":{"articles":{},"lang":{},"availableLanguages":{"type":"array"}},"additionalProperties":true}},
   },
@@ -666,6 +672,10 @@ export const ENDPOINT_METADATA_FULL: Record<string, EndpointMetaExtended> = {
     description: "Breaking crypto news headlines",
     parameters: {
       lang: { type: "string", description: "Language code (e.g., en, es, zh)", default: "en" },
+      includeSynthetic: { type: "string", description: "Set to true to include chart ideas and metric tickers" },
+      limit: { type: "number", description: "Maximum number of results to return", default: "10" },
+      since: { type: "string", description: "Start timestamp or date" },
+      priority: { type: "string", description: "Filter by priority" },
     },
     outputSchemas: {"GET":{"type":"object","properties":{"_stale":{"type":"boolean"}},"additionalProperties":true}},
   },
@@ -693,9 +703,10 @@ export const ENDPOINT_METADATA_FULL: Record<string, EndpointMetaExtended> = {
     description: "Price chart data for cryptocurrencies",
     parameters: {
       coin: { type: "string", description: "Cryptocurrency ID or symbol" },
-      range: { type: "string", description: "Filter by range", default: "24h" },
+      days: { type: "number", description: "Number of days of historical data" },
+      range: { type: "string", description: "Filter by range" },
     },
-    outputSchemas: {"GET":{"type":"object","properties":{"coinId":{},"range":{},"prices":{},"ohlc":{},"stats":{},"updatedAt":{"type":"number"}}}},
+    outputSchemas: {"GET":{"type":"object","properties":{"coinId":{},"range":{},"prices":{},"ohlc":{},"stats":{},"updatedAt":{"type":"number"}},"additionalProperties":true}},
   },
 
   "/api/citations": {
@@ -706,15 +717,15 @@ export const ENDPOINT_METADATA_FULL: Record<string, EndpointMetaExtended> = {
       year: { type: "number", description: "Filter by year" },
       keyword: { type: "string", description: "Filter by keyword" },
       author: { type: "string", description: "Filter by author" },
-      limit: { type: "number", description: "Maximum number of results to return", default: "50" },
       id: { type: "string", description: "Unique identifier" },
       name: { type: "string", description: "Filter by name" },
-      min: { type: "number", description: "Filter by min", default: "2" },
-      window: { type: "number", description: "Filter by window", default: "3" },
       from: { type: "string", description: "Start date (ISO 8601 or YYYY-MM-DD)" },
       to: { type: "string", description: "End date (ISO 8601 or YYYY-MM-DD)" },
       format: { type: "string", description: "Response format", default: "bibtex" },
       ids: { type: "string", description: "Comma-separated IDs" },
+      limit: { type: "number", description: "Maximum number of results to return", default: "50" },
+      min: { type: "number", description: "Filter by min", default: "2" },
+      window: { type: "number", description: "Filter by window", default: "3" },
     },
     outputSchemas: {"GET":{"type":"object","properties":{"success":{"type":"boolean"},"data":{},"count":{"type":"number"}}},"POST":{"type":"object","properties":{"success":{"type":"boolean"},"data":{}}}},
   },
@@ -743,8 +754,8 @@ export const ENDPOINT_METADATA_FULL: Record<string, EndpointMetaExtended> = {
   "/api/coincap": {
     description: "CoinCap market data aggregation",
     parameters: {
+      search: { type: "string", description: "Filter by search" },
       limit: { type: "number", description: "Maximum number of results to return", default: "100" },
-      search: { type: "number", description: "Filter by search" },
       offset: { type: "number", description: "Number of results to skip", default: "0" },
     },
     outputSchemas: {"GET":{"type":"object","properties":{"data":{},"count":{"type":"number"},"source":{"type":"string"},"timestamp":{"type":"number"}}}},
@@ -762,7 +773,6 @@ export const ENDPOINT_METADATA_FULL: Record<string, EndpointMetaExtended> = {
     description: "CoinMarketCap market data aggregation",
     parameters: {
       action: { type: "string", description: "API action to perform", default: "summary" },
-      limit: { type: "number", description: "Maximum number of results to return", default: "50" },
       sort: { type: "string", description: "Sort field" },
       tag: { type: "string", description: "Filter by tag" },
       symbol: { type: "string", description: "Trading symbol (e.g., BTC, ETH)", required: true },
@@ -770,6 +780,7 @@ export const ENDPOINT_METADATA_FULL: Record<string, EndpointMetaExtended> = {
       category: { type: "string", description: "Filter by category", required: true },
       period: { type: "string", description: "Time period for data aggregation" },
       q: { type: "string", description: "Search query string", required: true },
+      limit: { type: "number", description: "Maximum number of results to return", default: "200" },
     },
     outputSchemas: {"GET":{"type":"object","properties":{"data":{},"count":{"type":"number"},"timestamp":{"type":"string"}}}},
   },
@@ -799,14 +810,14 @@ export const ENDPOINT_METADATA_FULL: Record<string, EndpointMetaExtended> = {
   "/api/coinpaprika/tickers": {
     description: "CoinPaprika ticker data with prices and volume",
     parameters: {
-      quotes: { type: "string", description: "Filter by quotes", default: "USD" },
+      quotes: { type: "string", description: "Filter by quotes" },
     },
   },
 
   "/api/coinpaprika/tickers/{coinId}": {
     description: "Returns ticker data for a specific coin.",
     parameters: {
-      quotes: { type: "string", description: "Filter by quotes", default: "USD" },
+      quotes: { type: "string", description: "Filter by quotes" },
     },
   },
 
@@ -816,7 +827,7 @@ export const ENDPOINT_METADATA_FULL: Record<string, EndpointMetaExtended> = {
       quote: { type: "string", description: "Filter by quote", default: "usd" },
       start: { type: "string", description: "Start position for pagination" },
       end: { type: "string", description: "Filter by end" },
-      limit: { type: "number", description: "Maximum number of results to return", default: "365" },
+      limit: { type: "number", description: "Maximum number of results to return" },
     },
   },
 
@@ -857,11 +868,11 @@ export const ENDPOINT_METADATA_FULL: Record<string, EndpointMetaExtended> = {
       fsym: { type: "string", description: "Filter by fsym", default: "BTC" },
       tsym: { type: "string", description: "Filter by tsym", default: "USD" },
       interval: { type: "string", description: "Data interval (e.g., hourly, daily)" },
-      limit: { type: "number", description: "Maximum number of results to return", default: "100" },
       exchange: { type: "string", description: "Filter by exchange", default: "coinbase" },
       categories: { type: "string", description: "Filter by categories" },
       feeds: { type: "string", description: "Filter by feeds" },
       sort: { type: "string", description: "Sort field" },
+      limit: { type: "number", description: "Maximum number of results to return", default: "30" },
       coinId: { type: "number", description: "Cryptocurrency ID (e.g., bitcoin, ethereum)", default: "1182" },
     },
     outputSchemas: {"GET":{"type":"object","properties":{"data":{},"timestamp":{"type":"string"},"fsym":{},"tsym":{},"interval":{},"count":{"type":"number"}}}},
@@ -872,13 +883,13 @@ export const ENDPOINT_METADATA_FULL: Record<string, EndpointMetaExtended> = {
     parameters: {
       action: { type: "string", description: "API action to perform", default: "dashboard" },
       currencies: { type: "string", description: "Filter by currencies" },
-      page: { type: "number", description: "Page number for pagination", default: "1" },
       filter: { type: "string", description: "Filter by filter" },
       kind: { type: "string", description: "Filter by kind" },
       regions: { type: "string", description: "Filter by regions" },
       source: { type: "string", description: "Filter by news source" },
-      limit: { type: "number", description: "Maximum number of results to return", default: "10" },
       country: { type: "string", description: "Filter by country code" },
+      page: { type: "number", description: "Page number for pagination", default: "1" },
+      limit: { type: "number", description: "Maximum number of results to return", default: "20" },
     },
     outputSchemas: {"GET":{"type":"object","properties":{"data":{},"count":{"type":"number"},"timestamp":{"type":"string"}}}},
   },
@@ -918,10 +929,10 @@ export const ENDPOINT_METADATA_FULL: Record<string, EndpointMetaExtended> = {
     description: "Social data source status and coverage",
     parameters: {
       view: { type: "string", description: "Filter by view", default: "dashboard" },
-      days: { type: "number", description: "Number of days of historical data", default: "30" },
-      limit: { type: "number", description: "Maximum number of results to return", default: "20" },
       symbol: { type: "string", description: "Trading symbol (e.g., BTC, ETH)" },
       space: { type: "string", description: "Filter by space" },
+      days: { type: "number", description: "Number of days of historical data", default: "30" },
+      limit: { type: "number", description: "Maximum number of results to return", default: "20" },
     },
     outputSchemas: {"GET":{"type":"object","properties":{"status":{"type":"string"},"data":{},"timestamp":{"type":"string"}}}},
   },
@@ -929,8 +940,9 @@ export const ENDPOINT_METADATA_FULL: Record<string, EndpointMetaExtended> = {
   "/api/defi": {
     description: "DeFi protocol overview and aggregate statistics",
     parameters: {
-      limit: { type: "number", description: "Maximum number of results to return", default: "10" },
       lang: { type: "string", description: "Language code (e.g., en, es, zh)", default: "en" },
+      includeSynthetic: { type: "string", description: "Set to true to include chart ideas and metric tickers" },
+      limit: { type: "number", description: "Maximum number of results to return", default: "10" },
     },
     outputSchemas: {"GET":{"type":"object","properties":{"articles":{},"lang":{},"availableLanguages":{"type":"array"}},"additionalProperties":true}},
   },
@@ -955,10 +967,10 @@ export const ENDPOINT_METADATA_FULL: Record<string, EndpointMetaExtended> = {
     description: "DeFi yield farming opportunities with filtering",
     parameters: {
       type: { type: "string", description: "Data or content type" },
-      limit: { type: "number", description: "Maximum number of results to return", default: "20" },
       chain: { type: "string", description: "Blockchain network (e.g., ethereum, solana)" },
       project: { type: "string", description: "DeFi project or protocol name" },
       stable: { type: "string", description: "Filter for stablecoin pools only" },
+      limit: { type: "number", description: "Maximum number of results to return", default: "20" },
       min_tvl: { type: "number", description: "Minimum total value locked in USD" },
       min_apy: { type: "number", description: "Minimum annual percentage yield" },
       max_apy: { type: "number", description: "Maximum annual percentage yield" },
@@ -1093,10 +1105,10 @@ export const ENDPOINT_METADATA_FULL: Record<string, EndpointMetaExtended> = {
   "/api/dune": {
     description: "Dune Analytics query results and dashboards",
     parameters: {
-      query: { type: "number", description: "Search query string" },
-      queryId: { type: "number", description: "Filter by queryId" },
+      query: { type: "string", description: "Search query string" },
+      queryId: { type: "string", description: "Filter by queryId" },
       executionId: { type: "string", description: "Filter by executionId" },
-      execute: { type: "number", description: "Filter by execute" },
+      execute: { type: "string", description: "Filter by execute" },
     },
     outputSchemas: {"GET":{"type":"object","properties":{"query":{},"data":{},"timestamp":{"type":"string"},"availableQueries":{"type":"array"},"usage":{"type":"object"}}}},
   },
@@ -1104,8 +1116,8 @@ export const ENDPOINT_METADATA_FULL: Record<string, EndpointMetaExtended> = {
   "/api/entities": {
     description: "Named entity database for crypto organizations and people",
     parameters: {
-      limit: { type: "number", description: "Maximum number of results to return", default: "30" },
       type: { type: "string", description: "Data or content type" },
+      limit: { type: "number", description: "Maximum number of results to return", default: "30" },
       min_mentions: { type: "number", description: "Filter by min mentions", default: "1" },
     },
     outputSchemas: {"GET":{"type":"object","properties":{"entities":{},"message":{"type":"string"},"summary":{"type":"object"},"articlesAnalyzed":{"type":"number"},"extractedAt":{"type":"string"}}}},
@@ -1117,9 +1129,10 @@ export const ENDPOINT_METADATA_FULL: Record<string, EndpointMetaExtended> = {
       category: { type: "string", description: "Filter by category" },
       importance: { type: "string", description: "Filter by importance" },
       includePast: { type: "string", description: "Filter by includePast" },
-      limit: { type: "number", description: "Maximum number of results to return", default: "50" },
+      days: { type: "number", description: "Number of days of historical data" },
+      limit: { type: "number", description: "Maximum number of results to return", default: "100" },
     },
-    outputSchemas: {"GET":{"type":"object","properties":{"events":{},"total":{"type":"number"},"categories":{"type":"array"},"source":{"type":"string"},"generatedAt":{"type":"string"}}}},
+    outputSchemas: {"GET":{"type":"object","properties":{"events":{},"total":{"type":"number"},"days":{},"categories":{},"source":{},"generatedAt":{"type":"string"}}}},
   },
 
   "/api/exchange-rates": {
@@ -1143,7 +1156,7 @@ export const ENDPOINT_METADATA_FULL: Record<string, EndpointMetaExtended> = {
       sort: { type: "string", description: "Sort field", default: "trust" },
       limit: { type: "number", description: "Maximum number of results to return", default: "50" },
     },
-    outputSchemas: {"GET":{"type":"object","properties":{"exchanges":{},"total":{"type":"number"},"currency":{"type":"string"},"btcPriceUsd":{},"source":{},"fetchedAt":{"type":"string"}}}},
+    outputSchemas: {"GET":{"type":"object","properties":{"exchanges":{},"total":{"type":"number"},"currency":{"type":"string"},"btcPriceUsd":{},"source":{},"fetchedAt":{"type":"string"}},"additionalProperties":true}},
   },
 
   "/api/export": {
@@ -1152,10 +1165,10 @@ export const ENDPOINT_METADATA_FULL: Record<string, EndpointMetaExtended> = {
     parameters: {
       type: { type: "string", description: "Data or content type", default: "news" },
       format: { type: "string", description: "Response format", default: "json" },
-      limit: { type: "number", description: "Maximum number of results to return", default: "100" },
       from: { type: "string", description: "Start date (ISO 8601 or YYYY-MM-DD)" },
       to: { type: "string", description: "End date (ISO 8601 or YYYY-MM-DD)" },
       download: { type: "string", description: "Set to true for file download response" },
+      limit: { type: "number", description: "Maximum number of results to return", default: "100" },
     },
     outputSchemas: {"GET":{"type":"object","properties":{"success":{"type":"boolean"},"warning":{"type":"string"},"export":{"type":"object"},"data":{},"_links":{"type":"object"}}},"POST":{"type":"object","properties":{"success":{"type":"boolean"},"job":{"type":"object"},"_links":{"type":"object"}}}},
   },
@@ -1195,16 +1208,16 @@ export const ENDPOINT_METADATA_FULL: Record<string, EndpointMetaExtended> = {
   "/api/extract": {
     description: "Extract structured data from crypto news articles",
     parameters: {
-      url: { type: "string", description: "Filter by url" },
+      url: { type: "string", description: "Page address (URL)" },
     },
   },
 
   "/api/factcheck": {
     description: "AI fact-checking of crypto claims and news",
     parameters: {
-      limit: { type: "number", description: "Maximum number of results to return", default: "15" },
       type: { type: "string", description: "Data or content type" },
       confidence: { type: "string", description: "Filter by confidence" },
+      limit: { type: "number", description: "Maximum number of results to return", default: "15" },
     },
     outputSchemas: {"GET":{"type":"object","properties":{"claims":{},"message":{"type":"string"},"stats":{},"articlesAnalyzed":{"type":"number"},"analyzedAt":{"type":"string"}}}},
   },
@@ -1254,17 +1267,22 @@ export const ENDPOINT_METADATA_FULL: Record<string, EndpointMetaExtended> = {
     parameters: {
       exchange: { type: "string", description: "Filter by exchange" },
       symbol: { type: "string", description: "Trading symbol (e.g., BTC, ETH)" },
-      minSpread: { type: "number", description: "Filter by minSpread", default: "0" },
       alerts: { type: "string", description: "Filter by alerts" },
       history: { type: "string", description: "Filter by history" },
       historyExchange: { type: "string", description: "Filter by historyExchange", default: "binance" },
-      limit: { type: "number", description: "Maximum number of results to return", default: "100" },
+      minSpread: { type: "number", description: "Filter by minSpread", default: "0" },
+      limit: { type: "number", description: "Maximum number of results to return", default: "20" },
     },
-    outputSchemas: {"GET":{"type":"object","properties":{"success":{"type":"boolean"},"data":{},"meta":{"type":"object"}}},"POST":{"type":"object","properties":{"success":{"type":"boolean"},"subscriptionId":{},"message":{"type":"string"},"config":{"type":"object"}}}},
+    outputSchemas: {"GET":{"type":"object","properties":{"success":{"type":"boolean"},"data":{},"meta":{"type":"object"},"subscriptionId":{},"message":{"type":"string"},"config":{"type":"object"}}},"POST":{"type":"object","properties":{"success":{"type":"boolean"},"subscriptionId":{},"message":{"type":"string"},"config":{"type":"object"}}}},
   },
 
   "/api/funding-rates": {
     description: "Perpetual futures funding rates across exchanges",
+    parameters: {
+      symbol: { type: "string", description: "Trading symbol (e.g., BTC, ETH)" },
+      exchange: { type: "string", description: "Filter by exchange" },
+      limit: { type: "number", description: "Maximum number of results to return", default: "200" },
+    },
   },
 
   "/api/funding/history/{symbol}": {
@@ -1288,9 +1306,9 @@ export const ENDPOINT_METADATA_FULL: Record<string, EndpointMetaExtended> = {
   "/api/gaming/top": {
     description: "Top blockchain games by activity and volume",
     parameters: {
-      limit: { type: "number", description: "Maximum number of results to return", default: "25" },
-      sort: { type: "string", description: "Sort field: dau, players, volume or tvl (default: provider ranking)" },
-      chain: { type: "string", description: "Blockchain network (e.g., Ronin, Polygon; all for every chain)" },
+      limit: { type: "number", description: "Maximum number of results to return" },
+      sort: { type: "string", description: "Sort field" },
+      chain: { type: "string", description: "Blockchain network (e.g., ethereum, solana)" },
     },
     outputSchemas: {"GET":{"type":"object","properties":{"data":{},"count":{"type":"number"},"sortBy":{},"chain":{},"_lineage":{},"_cached":{}}}},
   },
@@ -1335,7 +1353,9 @@ export const ENDPOINT_METADATA_FULL: Record<string, EndpointMetaExtended> = {
     description: "Cryptocurrency glossary and term definitions",
     parameters: {
       category: { type: "string", description: "Filter by category" },
+      term: { type: "string", description: "Filter by term" },
       q: { type: "string", description: "Search query string" },
+      search: { type: "string", description: "Filter by search" },
       limit: { type: "number", description: "Maximum number of results to return", default: "100" },
     },
     outputSchemas: {"GET":{"type":"object","properties":{"terms":{},"total":{"type":"number"},"categories":{"type":"array"}}}},
@@ -1355,11 +1375,11 @@ export const ENDPOINT_METADATA_FULL: Record<string, EndpointMetaExtended> = {
     methods: ["GET", "POST"],
     parameters: {
       sortBy: { type: "string", description: "Filter by sortBy", default: "reliability" },
-      limit: { type: "number", description: "Maximum number of results to return", default: "50" },
-      minCalls: { type: "number", description: "Filter by minCalls", default: "0" },
       platform: { type: "string", description: "Filter by platform" },
       ticker: { type: "string", description: "Filter by ticker" },
       view: { type: "string", description: "Filter by view" },
+      limit: { type: "number", description: "Maximum number of results to return", default: "50" },
+      minCalls: { type: "number", description: "Filter by minCalls", default: "0" },
     },
     outputSchemas: {"GET":{"type":"object","properties":{"success":{"type":"boolean"},"data":{},"meta":{"type":"object"}}},"POST":{"type":"object","properties":{"success":{"type":"boolean"},"data":{},"meta":{"type":"object"}}}},
   },
@@ -1374,12 +1394,12 @@ export const ENDPOINT_METADATA_FULL: Record<string, EndpointMetaExtended> = {
       type: { type: "string", description: "Data or content type", default: "chart" },
       theme: { type: "string", description: "Filter by theme", default: "dark" },
       width: { type: "string", description: "Filter by width", default: "100%" },
-      height: { type: "number", description: "Filter by height", default: "500" },
       symbols: { type: "string", description: "Comma-separated trading symbols" },
       tags: { type: "string", description: "Filter by tags" },
       overlay: { type: "string", description: "Filter by overlay" },
       id: { type: "string", description: "Unique identifier" },
       enabled: { type: "string", description: "Filter by enabled" },
+      height: { type: "number", description: "Filter by height", default: "500" },
       fast: { type: "number", description: "Filter by fast", default: "9" },
       slow: { type: "number", description: "Filter by slow", default: "21" },
     },
@@ -1492,7 +1512,11 @@ export const ENDPOINT_METADATA_FULL: Record<string, EndpointMetaExtended> = {
 
   "/api/market/coins": {
     description: "Coin market data with advanced filtering",
-    outputSchemas: {"GET":{"type":"object","properties":{"coins":{},"total":{"type":"number"}}}},
+    parameters: {
+      type: { type: "string", description: "Data or content type", default: "top" },
+      limit: { type: "number", description: "Maximum number of results to return", default: "100" },
+    },
+    outputSchemas: {"GET":{"type":"object","properties":{"coins":{},"total":{"type":"number"}},"additionalProperties":true}},
   },
 
   "/api/market/coins/{coinId}/community": {
@@ -1505,6 +1529,9 @@ export const ENDPOINT_METADATA_FULL: Record<string, EndpointMetaExtended> = {
 
   "/api/market/compare": {
     description: "Side-by-side coin comparison with market data",
+    parameters: {
+      coins: { type: "string", description: "Comma-separated cryptocurrency IDs" },
+    },
   },
 
   "/api/market/defi": {
@@ -1517,7 +1544,7 @@ export const ENDPOINT_METADATA_FULL: Record<string, EndpointMetaExtended> = {
 
   "/api/market/dominance": {
     description: "Bitcoin and altcoin market dominance data",
-    outputSchemas: {"GET":{"type":"object","properties":{"dominance":{},"totalMarketCap":{},"timestamp":{"type":"number"}}}},
+    outputSchemas: {"GET":{"type":"object","properties":{"dominance":{},"totalMarketCap":{},"timestamp":{"type":"number"}},"additionalProperties":true}},
   },
 
   "/api/market/exchanges": {
@@ -1535,10 +1562,10 @@ export const ENDPOINT_METADATA_FULL: Record<string, EndpointMetaExtended> = {
   "/api/market/gainers": {
     description: "Top gaining cryptocurrencies by timeframe",
     parameters: {
-      limit: { type: "number", description: "Maximum number of results to return", default: "10" },
       timeframe: { type: "string", description: "Time period (e.g., 1h, 24h, 7d, 30d)", default: "24h" },
+      limit: { type: "number", description: "Maximum number of results to return", default: "10" },
     },
-    outputSchemas: {"GET":{"type":"object","properties":{"gainers":{},"timeframe":{},"count":{"type":"number"},"timestamp":{"type":"number"}}}},
+    outputSchemas: {"GET":{"type":"object","properties":{"gainers":{},"timeframe":{},"count":{"type":"number"},"timestamp":{"type":"number"}},"additionalProperties":true}},
   },
 
   "/api/market/global-defi": {
@@ -1564,17 +1591,17 @@ export const ENDPOINT_METADATA_FULL: Record<string, EndpointMetaExtended> = {
   "/api/market/losers": {
     description: "Top losing cryptocurrencies by timeframe",
     parameters: {
-      limit: { type: "number", description: "Maximum number of results to return", default: "10" },
       timeframe: { type: "string", description: "Time period (e.g., 1h, 24h, 7d, 30d)", default: "24h" },
+      limit: { type: "number", description: "Maximum number of results to return", default: "10" },
     },
-    outputSchemas: {"GET":{"type":"object","properties":{"losers":{},"timeframe":{},"count":{"type":"number"},"timestamp":{"type":"number"}}}},
+    outputSchemas: {"GET":{"type":"object","properties":{"losers":{},"timeframe":{},"count":{"type":"number"},"timestamp":{"type":"number"}},"additionalProperties":true}},
   },
 
   "/api/market/movers": {
     description: "Biggest market movers combining gainers and losers",
     parameters: {
-      limit: { type: "number", description: "Maximum number of results to return", default: "5" },
       timeframe: { type: "string", description: "Time period (e.g., 1h, 24h, 7d, 30d)", default: "24h" },
+      limit: { type: "number", description: "Maximum number of results to return", default: "5" },
     },
     outputSchemas: {"GET":{"type":"object","properties":{"gainers":{},"losers":{},"timeframe":{},"timestamp":{"type":"number"}}}},
   },
@@ -1648,18 +1675,18 @@ export const ENDPOINT_METADATA_FULL: Record<string, EndpointMetaExtended> = {
       chain: { type: "string", description: "Blockchain network (e.g., ethereum, solana)" },
       token: { type: "string", description: "Filter by token" },
       txAction: { type: "string", description: "Filter by txAction" },
-      limit: { type: "number", description: "Maximum number of results to return" },
       address: { type: "string", description: "Wallet or contract address" },
+      limit: { type: "number", description: "Maximum number of results to return" },
     },
   },
 
   "/api/narratives": {
     description: "Current market narratives and trending themes",
     parameters: {
-      limit: { type: "string", description: "Maximum number of results to return" },
+      limit: { type: "number", description: "Maximum number of results to return" },
       emerging: { type: "string", description: "Filter by emerging" },
     },
-    outputSchemas: {"GET":{"type":"object","properties":{"narratives":{},"message":{"type":"string"},"summary":{"type":"object"},"articlesAnalyzed":{},"analyzedAt":{}}}},
+    outputSchemas: {"GET":{"type":"object","properties":{"narratives":{},"message":{"type":"string"},"summary":{"type":"object"},"articlesAnalyzed":{},"analyzedAt":{},"method":{}},"additionalProperties":true}},
   },
 
   "/api/news": {
@@ -1667,6 +1694,16 @@ export const ENDPOINT_METADATA_FULL: Record<string, EndpointMetaExtended> = {
     parameters: {
       sort: { type: "string", description: "Sort field" },
       sources: { type: "string", description: "Comma-separated list of sources" },
+      includeSynthetic: { type: "string", description: "Set to true to include chart ideas and metric tickers" },
+      limit: { type: "number", description: "Maximum number of results to return", default: "10" },
+      source: { type: "string", description: "Filter by news source" },
+      category: { type: "string", description: "Filter by category" },
+      quality: { type: "string", description: "Content quality filter" },
+      contentType: { type: "string", description: "Filter by content type" },
+      from: { type: "string", description: "Start date (ISO 8601 or YYYY-MM-DD)" },
+      to: { type: "string", description: "End date (ISO 8601 or YYYY-MM-DD)" },
+      page: { type: "number", description: "Page number for pagination", default: "1" },
+      per_page: { type: "number", description: "Results per page" },
     },
   },
 
@@ -1679,7 +1716,7 @@ export const ENDPOINT_METADATA_FULL: Record<string, EndpointMetaExtended> = {
     description: "Extract structured data from a news URL",
     methods: ["POST"],
     parameters: {
-      url: { type: "string", description: "Filter by url", required: true },
+      url: { type: "string", description: "Address of the page to extract", required: true },
     },
   },
 
@@ -1688,9 +1725,9 @@ export const ENDPOINT_METADATA_FULL: Record<string, EndpointMetaExtended> = {
     parameters: {
       language: { type: "string", description: "Filter by language", default: "all" },
       translate: { type: "string", description: "Filter by translate" },
-      limit: { type: "number", description: "Maximum number of results to return", default: "20" },
       region: { type: "string", description: "Filter by region", default: "all" },
       sources: { type: "string", description: "Comma-separated list of sources" },
+      limit: { type: "number", description: "Maximum number of results to return", default: "20" },
     },
   },
 
@@ -1705,7 +1742,10 @@ export const ENDPOINT_METADATA_FULL: Record<string, EndpointMetaExtended> = {
 
   "/api/nft": {
     description: "NFT market overview and statistics",
-    outputSchemas: {"GET":{"type":"object","properties":{"market":{},"trending":{}}}},
+    parameters: {
+      limit: { type: "number", description: "Maximum number of results to return", default: "10" },
+    },
+    outputSchemas: {"GET":{"type":"object","properties":{"articles":{},"market":{},"trending":{},"count":{"type":"number"},"fetchedAt":{"type":"string"}},"additionalProperties":true}},
   },
 
   "/api/nft/collections/search": {
@@ -1720,9 +1760,6 @@ export const ENDPOINT_METADATA_FULL: Record<string, EndpointMetaExtended> = {
     description: "Trending NFT collections by volume and sales",
     parameters: {
       limit: { type: "number", description: "Maximum number of results to return", default: "20" },
-      chain: { type: "string", description: "Blockchain network (e.g., ethereum, solana)" },
-      category: { type: "string", description: "Filter by category" },
-      sort_by: { type: "string", description: "Field to sort results by" },
     },
   },
 
@@ -1755,6 +1792,7 @@ export const ENDPOINT_METADATA_FULL: Record<string, EndpointMetaExtended> = {
     description: "OHLC candlestick data for crypto trading pairs",
     parameters: {
       coinId: { type: "string", description: "Cryptocurrency ID (e.g., bitcoin, ethereum)" },
+      coin: { type: "string", description: "Cryptocurrency ID or symbol" },
       days: { type: "number", description: "Number of days of historical data" },
     },
   },
@@ -1770,9 +1808,6 @@ export const ENDPOINT_METADATA_FULL: Record<string, EndpointMetaExtended> = {
 
   "/api/onchain/aave/markets": {
     description: "Aave lending market data",
-    parameters: {
-      limit: { type: "number", description: "Maximum number of results to return", default: "20" },
-    },
   },
 
   "/api/onchain/aave/rates": {
@@ -1802,9 +1837,9 @@ export const ENDPOINT_METADATA_FULL: Record<string, EndpointMetaExtended> = {
   "/api/onchain/events": {
     description: "Significant on-chain events and transactions",
     parameters: {
-      limit: { type: "number", description: "Maximum number of results to return", default: "30" },
       chain: { type: "string", description: "Blockchain network (e.g., ethereum, solana)" },
       type: { type: "string", description: "Data or content type" },
+      limit: { type: "number", description: "Maximum number of results to return", default: "30" },
       min_value: { type: "number", description: "Filter by min value", default: "0" },
       min_confidence: { type: "number", description: "Filter by min confidence", default: "50" },
     },
@@ -1814,9 +1849,9 @@ export const ENDPOINT_METADATA_FULL: Record<string, EndpointMetaExtended> = {
   "/api/onchain/exchange-flows": {
     description: "Exchange inflow/outflow data for BTC and ETH",
     parameters: {
-      asset: { type: "string", description: "Asset identifier (e.g., BTC, ETH)", default: "BTC" },
+      asset: { type: "string", description: "Asset identifier (e.g., BTC, ETH)" },
+      coin: { type: "string", description: "Cryptocurrency ID or symbol", default: "BTC" },
     },
-    outputSchemas: {"GET":{"type":"object","properties":{"data":{},"message":{"type":"string"}}}},
   },
 
   "/api/onchain/multichain": {
@@ -1834,19 +1869,17 @@ export const ENDPOINT_METADATA_FULL: Record<string, EndpointMetaExtended> = {
   "/api/onchain/uniswap/pools": {
     description: "Uniswap pool data and liquidity metrics",
     parameters: {
-      limit: { type: "number", description: "Maximum number of results to return", default: "20" },
       order_by: { type: "string", description: "Filter by order by", default: "totalValueLockedUSD" },
-      order_direction: { type: "string", description: "Filter by order direction", default: "desc" },
-      min_liquidity: { type: "string", description: "Filter by min liquidity" },
+      limit: { type: "number", description: "Maximum number of results to return", default: "20" },
     },
   },
 
   "/api/onchain/uniswap/swaps": {
     description: "Recent Uniswap swap transactions",
     parameters: {
-      limit: { type: "number", description: "Maximum number of results to return", default: "20" },
       pool: { type: "string", description: "Filter by pool" },
       min_usd: { type: "string", description: "Filter by min usd" },
+      limit: { type: "number", description: "Maximum number of results to return", default: "20" },
     },
   },
 
@@ -1871,9 +1904,10 @@ export const ENDPOINT_METADATA_FULL: Record<string, EndpointMetaExtended> = {
     description: "Crypto options market data and analytics",
     parameters: {
       underlying: { type: "string", description: "Filter by underlying" },
-      view: { type: "string", description: "Filter by view", default: "dashboard" },
+      coin: { type: "string", description: "Cryptocurrency ID or symbol", default: "BTC" },
+      view: { type: "string", description: "Filter by view", default: "summary" },
       expiry: { type: "string", description: "Filter by expiry" },
-      limit: { type: "number", description: "Maximum number of results to return", default: "100" },
+      limit: { type: "number", description: "Maximum number of results to return", default: "25" },
     },
     outputSchemas: {"GET":{"type":"object","properties":{"success":{"type":"boolean"},"data":{},"meta":{"type":"object"}}}},
   },
@@ -1916,7 +1950,7 @@ export const ENDPOINT_METADATA_FULL: Record<string, EndpointMetaExtended> = {
       side: { type: "string", description: "Filter by side", default: "buy" },
       depth: { type: "number", description: "Filter by depth", default: "20" },
     },
-    outputSchemas: {"GET":{"type":"object","properties":{"symbol":{},"market":{},"timestamp":{"type":"string"},"exchangeCount":{"type":"number"},"orderBooks":{"type":"array"},"estimate":{"type":"object"},"recommendation":{},"liquidity":{"type":"object"},"success":{"type":"boolean"},"data":{"type":"object"},"exchanges":{},"bestBid":{},"bestAsk":{},"spread":{},"spreadPercent":{},"midPrice":{},"imbalance":{},"totalBidDepthUsd":{},"totalAskDepthUsd":{},"bids":{"type":"array"},"asks":{"type":"array"},"exchangeBreakdown":{}}}},
+    outputSchemas: {"GET":{"type":"object","properties":{"symbol":{},"market":{},"timestamp":{"type":"string"},"exchangeCount":{"type":"number"},"orderBooks":{"type":"array"},"estimate":{"type":"object"},"recommendation":{},"liquidity":{"type":"object"},"success":{"type":"boolean"},"data":{"type":"object"},"exchanges":{},"bestBid":{},"bestAsk":{},"spread":{},"spreadPercent":{},"crossedBook":{},"bestValidSpread":{},"excludedExchanges":{},"midPrice":{},"imbalance":{},"totalBidDepthUsd":{},"totalAskDepthUsd":{},"bids":{"type":"array"},"asks":{"type":"array"},"exchangeBreakdown":{}}}},
   },
 
   "/api/orderbook/stream": {
@@ -1936,10 +1970,10 @@ export const ENDPOINT_METADATA_FULL: Record<string, EndpointMetaExtended> = {
     description: "Portfolio tracking and management",
     parameters: {
       coins: { type: "string", description: "Comma-separated cryptocurrency IDs" },
-      limit: { type: "number", description: "Maximum number of results to return", default: "10" },
       prices: { type: "string", description: "Filter by prices" },
+      limit: { type: "number", description: "Maximum number of results to return", default: "10" },
     },
-    outputSchemas: {"GET":{"type":"object","properties":{"portfolio":{},"combinedFeed":{},"summary":{"type":"object"},"dataSources":{"type":"object"},"fetchedAt":{"type":"string"}}}},
+    outputSchemas: {"GET":{"type":"object","properties":{"portfolio":{},"combinedFeed":{},"summary":{"type":"object"},"dataSources":{"type":"object"},"newsStatus":{},"fetchedAt":{"type":"string"}}}},
   },
 
   "/api/portfolio/benchmark": {
@@ -1982,10 +2016,10 @@ export const ENDPOINT_METADATA_FULL: Record<string, EndpointMetaExtended> = {
     methods: ["GET", "POST", "DELETE"],
     parameters: {
       portfolio_id: { type: "string", description: "Filter by portfolio id", default: "demo" },
-      year: { type: "number", description: "Filter by year" },
       jurisdiction: { type: "string", description: "Filter by jurisdiction", default: "US" },
       method: { type: "string", description: "Filter by method" },
       format: { type: "string", description: "Response format", default: "json" },
+      year: { type: "number", description: "Filter by year" },
     },
     outputSchemas: {"GET":{"type":"object","properties":{"form8949":{},"instructions":{}}},"POST":{"type":"object","properties":{"message":{"type":"string"},"transaction":{},"totalTransactions":{"type":"number"}}},"DELETE":{"type":"object","properties":{"message":{"type":"string"},"portfolio_id":{}}}},
   },
@@ -2007,12 +2041,16 @@ export const ENDPOINT_METADATA_FULL: Record<string, EndpointMetaExtended> = {
     parameters: {
       userId: { type: "string", description: "User identifier" },
       asset: { type: "string", description: "Asset identifier (e.g., BTC, ETH)" },
+      coin: { type: "string", description: "Cryptocurrency ID or symbol" },
+      query: { type: "string", description: "Search query string" },
+      q: { type: "string", description: "Search query string" },
+      timeframe: { type: "string", description: "Time period (e.g., 1h, 24h, 7d, 30d)" },
       status: { type: "string", description: "Filter by status" },
       view: { type: "string", description: "Filter by view", default: "list" },
       limit: { type: "number", description: "Maximum number of results to return", default: "50" },
       minPredictions: { type: "number", description: "Filter by minPredictions", default: "5" },
     },
-    outputSchemas: {"GET":{"type":"object","properties":{"success":{"type":"boolean"},"data":{},"meta":{"type":"object"}}},"POST":{"type":"object","properties":{"success":{"type":"boolean"},"data":{},"message":{"type":"string"}}}},
+    outputSchemas: {"GET":{"type":"object","properties":{"success":{"type":"boolean"},"data":{},"meta":{"type":"object"},"message":{"type":"string"}}},"POST":{"type":"object","properties":{"success":{"type":"boolean"},"data":{},"message":{"type":"string"}}}},
   },
 
   "/api/predictions/history": {
@@ -2067,8 +2105,8 @@ export const ENDPOINT_METADATA_FULL: Record<string, EndpointMetaExtended> = {
     description: "Premium whale activity alerts",
     parameters: {
       coins: { type: "string", description: "Comma-separated cryptocurrency IDs", default: "bitcoin,ethereum" },
-      minThreshold: { type: "number", description: "Filter by minThreshold", default: "1000000" },
       concentration: { type: "string", description: "Filter by concentration" },
+      minThreshold: { type: "number", description: "Filter by minThreshold", default: "1000000" },
     },
     outputSchemas: {"GET":{"type":"object","properties":{"transactions":{},"stats":{},"concentration":{},"premium":{"type":"boolean"},"metadata":{"type":"object"}}}},
   },
@@ -2081,10 +2119,10 @@ export const ENDPOINT_METADATA_FULL: Record<string, EndpointMetaExtended> = {
   "/api/premium/defi/protocols": {
     description: "Premium detailed DeFi protocol analytics",
     parameters: {
-      limit: { type: "number", description: "Maximum number of results to return", default: "500" },
       category: { type: "string", description: "Filter by category" },
       chain: { type: "string", description: "Blockchain network (e.g., ethereum, solana)" },
       chains: { type: "string", description: "Filter by chains" },
+      limit: { type: "number", description: "Maximum number of results to return", default: "500" },
       minTvl: { type: "number", description: "Filter by minTvl", default: "0" },
     },
     outputSchemas: {"GET":{"type":"object","properties":{"protocols":{},"chains":{},"total":{"type":"number"},"premium":{"type":"boolean"},"metadata":{"type":"object"}}}},
@@ -2148,6 +2186,10 @@ export const ENDPOINT_METADATA_FULL: Record<string, EndpointMetaExtended> = {
   "/api/press-release/{id}": {
     description: "Press Release - {Id} - News & Content",
     methods: ["PATCH"],
+    parameters: {
+      status: { type: "string", description: "Filter by status", required: true },
+      reviewNote: { type: "string", description: "Filter by reviewNote", required: true },
+    },
   },
 
   "/api/prices": {
@@ -2199,8 +2241,8 @@ export const ENDPOINT_METADATA_FULL: Record<string, EndpointMetaExtended> = {
       compare: { type: "string", description: "Filter by compare" },
       export: { type: "string", description: "Filter by export" },
       includeNegatives: { type: "string", description: "Filter by includeNegatives" },
-      limit: { type: "number", description: "Maximum number of results to return", default: "5000" },
       ack: { type: "string", description: "Filter by ack" },
+      limit: { type: "number", description: "Maximum number of results to return", default: "5000" },
     },
     outputSchemas: {"POST":{"type":"object","properties":{"success":{"type":"boolean"},"feedbackId":{},"queryId":{}}},"GET":{"type":"object","properties":{"alerts":{},"count":{"type":"number"},"acknowledged":{},"recent":{"type":"array"}},"additionalProperties":true}},
   },
@@ -2257,22 +2299,22 @@ export const ENDPOINT_METADATA_FULL: Record<string, EndpointMetaExtended> = {
       actionType: { type: "string", description: "Filter by actionType" },
       impact: { type: "string", description: "Filter by impact" },
       sector: { type: "string", description: "Filter by sector" },
+      text: { type: "string", description: "Filter by text" },
+      title: { type: "string", description: "Title" },
+      description: { type: "string", description: "Filter by description" },
       limit: { type: "number", description: "Maximum number of results to return", default: "50" },
       offset: { type: "number", description: "Number of results to skip", default: "0" },
-      days: { type: "number", description: "Number of days of historical data", default: "7" },
-      text: { type: "string", description: "Filter by text" },
-      title: { type: "string", description: "Filter by title" },
-      description: { type: "string", description: "Filter by description" },
+      days: { type: "number", description: "Number of days of historical data", default: "90" },
     },
   },
 
   "/api/relationships": {
     description: "Entity relationship mapping in crypto ecosystem",
     parameters: {
-      limit: { type: "number", description: "Maximum number of results to return", default: "20" },
       actor_type: { type: "string", description: "Filter by actor type" },
       action: { type: "string", description: "API action to perform" },
       sentiment: { type: "string", description: "Filter by sentiment" },
+      limit: { type: "number", description: "Maximum number of results to return", default: "20" },
     },
     outputSchemas: {"GET":{"type":"object","properties":{"relationships":{"type":"array"},"message":{"type":"string"}}}},
   },
@@ -2294,16 +2336,19 @@ export const ENDPOINT_METADATA_FULL: Record<string, EndpointMetaExtended> = {
   "/api/rss-proxy": {
     description: "RSS feed proxy with CORS support",
     parameters: {
-      url: { type: "string", description: "Filter by url" },
+      url: { type: "string", description: "Page address (URL)" },
     },
   },
 
   "/api/search": {
     description: "Full-text search across news, articles, and data",
     parameters: {
-      semantic: { type: "string", description: "Enable semantic search" },
+      semantic: { type: "string", description: "Set to true to rank by meaning instead of matching words. Needs no embedding key" },
+      q: { type: "string", description: "Search query string", required: true },
+      type: { type: "string", description: "Data or content type", default: "all" },
+      limit: { type: "number", description: "Maximum number of results to return", default: "10" },
     },
-    outputSchemas: {"GET":{"type":"object","properties":{"query":{},"total":{},"search_type":{},"articles":{},"lang":{},"availableLanguages":{"type":"array"}},"additionalProperties":true}},
+    outputSchemas: {"GET":{"type":"object","properties":{"query":{},"articles":{},"total":{},"totalCount":{},"sources":{},"fetchedAt":{"type":"string"},"search_type":{},"lang":{},"availableLanguages":{"type":"array"}},"additionalProperties":true}},
   },
 
   "/api/search/semantic": {
@@ -2321,20 +2366,20 @@ export const ENDPOINT_METADATA_FULL: Record<string, EndpointMetaExtended> = {
   "/api/sentiment": {
     description: "Market sentiment analysis and indicators",
     parameters: {
-      limit: { type: "string", description: "Maximum number of results to return" },
+      limit: { type: "number", description: "Maximum number of results to return" },
       asset: { type: "string", description: "Asset identifier (e.g., BTC, ETH)" },
     },
-    outputSchemas: {"GET":{"type":"object","properties":{"articles":{},"market":{},"distribution":{},"highImpactNews":{"type":"array"},"meta":{"type":"object"}}}},
+    outputSchemas: {"GET":{"type":"object","properties":{"articles":{},"market":{},"distribution":{},"highImpactNews":{"type":"array"},"meta":{"type":"object"}},"additionalProperties":true}},
   },
 
   "/api/signals": {
     description: "Trading signal generation and analysis",
     parameters: {
       limit: { type: "number", description: "Maximum number of results to return", default: "30" },
-      min_confidence: { type: "number", description: "Filter by min confidence", default: "50" },
+      min_confidence: { type: "number", description: "Filter by min confidence" },
       ticker: { type: "string", description: "Filter by ticker" },
     },
-    outputSchemas: {"GET":{"type":"object","properties":{"signals":{},"disclaimer":{},"summary":{"type":"object"},"articlesAnalyzed":{"type":"number"},"generatedAt":{"type":"string"},"unavailable":{"type":"boolean"},"reason":{"type":"string"}}}},
+    outputSchemas: {"GET":{"type":"object","properties":{"signals":{},"disclaimer":{},"summary":{"type":"object"},"articlesAnalyzed":{"type":"number"},"generatedAt":{"type":"string"},"unavailable":{"type":"boolean"},"reason":{"type":"string"}},"additionalProperties":true}},
   },
 
   "/api/signals/narrative": {
@@ -2350,9 +2395,9 @@ export const ENDPOINT_METADATA_FULL: Record<string, EndpointMetaExtended> = {
     parameters: {
       view: { type: "string", description: "Filter by view", default: "full" },
       symbols: { type: "string", description: "Comma-separated trading symbols" },
-      limit: { type: "number", description: "Maximum number of results to return", default: "20" },
       platform: { type: "string", description: "Filter by platform", default: "all" },
       format: { type: "string", description: "Response format", default: "json" },
+      limit: { type: "number", description: "Maximum number of results to return", default: "20" },
     },
     outputSchemas: {"POST":{"type":"object","properties":{"success":{"type":"boolean"},"data":{},"meta":{"type":"object"}}}},
   },
@@ -2537,8 +2582,8 @@ export const ENDPOINT_METADATA_FULL: Record<string, EndpointMetaExtended> = {
     description: "Solana transaction history",
     parameters: {
       address: { type: "string", description: "Wallet or contract address" },
-      limit: { type: "number", description: "Maximum number of results to return", default: "20" },
       source: { type: "string", description: "Filter by news source" },
+      limit: { type: "number", description: "Maximum number of results to return", default: "20" },
     },
     outputSchemas: {"GET":{"type":"object","properties":{"address":{},"count":{"type":"number"},"data":{},"source":{"type":"string"},"timestamp":{"type":"string"}}}},
   },
@@ -2556,8 +2601,9 @@ export const ENDPOINT_METADATA_FULL: Record<string, EndpointMetaExtended> = {
     parameters: {
       token: { type: "string", description: "Filter by token" },
       status: { type: "string", description: "Filter by status" },
+      limit: { type: "number", description: "Maximum number of results to return", default: "50" },
+      page: { type: "number", description: "Page number for pagination", default: "1" },
     },
-    outputSchemas: {"GET":{"type":"object","properties":{"sources":{},"count":{"type":"number"},"statusChecked":{"type":"boolean"}}}},
   },
 
   "/api/sources/health": {
@@ -2567,6 +2613,17 @@ export const ENDPOINT_METADATA_FULL: Record<string, EndpointMetaExtended> = {
       category: { type: "string", description: "Filter by category" },
       summary: { type: "string", description: "Filter by summary" },
     },
+  },
+
+  "/api/sources/leaderboard": {
+    description: "News sources ranked by how often they publish a story first",
+    parameters: {
+      ranked: { type: "string", description: "Set to 1 to return only sources with a measurable rate" },
+      category: { type: "string", description: "Filter by category" },
+      limit: { type: "number", description: "Maximum number of results to return", default: "300" },
+      minStories: { type: "number", description: "Hide sources with fewer stories than this", default: "0" },
+    },
+    outputSchemas: {"GET":{"type":"object","properties":{"count":{"type":"number"},"sources":{},"meta":{"type":"object"}}}},
   },
 
   "/api/sse": {
@@ -2583,7 +2640,7 @@ export const ENDPOINT_METADATA_FULL: Record<string, EndpointMetaExtended> = {
     description: "Stablecoin market overview and supply data",
     parameters: {
       chains: { type: "string", description: "Filter by chains" },
-      limit: { type: "number", description: "Maximum number of results to return", default: "50" },
+      limit: { type: "number", description: "Maximum number of results to return" },
     },
     outputSchemas: {"GET":{"type":"object","properties":{"type":{"type":"string"},"count":{},"data":{},"timestamp":{"type":"string"},"totalMarketCap":{}}}},
   },
@@ -2621,6 +2678,21 @@ export const ENDPOINT_METADATA_FULL: Record<string, EndpointMetaExtended> = {
     description: "Stablecoins - {Symbol} - Stablecoins",
   },
 
+  "/api/stories": {
+    description: "News stories covered by several sources, grouped together",
+    parameters: {
+      category: { type: "string", description: "Filter by category" },
+      confidence: { type: "string", description: "Filter by confidence" },
+      limit: { type: "number", description: "Maximum number of results to return", default: "150" },
+      threshold: { type: "number", description: "Filter by threshold" },
+    },
+    outputSchemas: {"GET":{"type":"object","properties":{"count":{"type":"number"},"stories":{},"meta":{"type":"object"}}}},
+  },
+
+  "/api/stories/{id}": {
+    description: "One news story with every article that covers it",
+  },
+
   "/api/sui": {
     description: "Sui blockchain overview and statistics",
     parameters: {
@@ -2629,8 +2701,8 @@ export const ENDPOINT_METADATA_FULL: Record<string, EndpointMetaExtended> = {
       tx: { type: "string", description: "Filter by tx" },
       coin: { type: "string", description: "Cryptocurrency ID or symbol" },
       view: { type: "string", description: "Filter by view" },
-      limit: { type: "number", description: "Maximum number of results to return", default: "50" },
       cursor: { type: "string", description: "Filter by cursor" },
+      limit: { type: "number", description: "Maximum number of results to return", default: "20" },
     },
     outputSchemas: {"GET":{"type":"object","properties":{"data":{},"source":{"type":"string"},"timestamp":{"type":"string"},"address":{},"balances":{},"chain":{"type":"string"},"endpoints":{"type":"object"},"subroutes":{"type":"object"}},"additionalProperties":true}},
   },
@@ -2650,8 +2722,8 @@ export const ENDPOINT_METADATA_FULL: Record<string, EndpointMetaExtended> = {
       address: { type: "string", description: "Wallet or contract address" },
       id: { type: "string", description: "Unique identifier" },
       ids: { type: "string", description: "Comma-separated IDs" },
-      limit: { type: "number", description: "Maximum number of results to return", default: "50" },
       cursor: { type: "string", description: "Filter by cursor" },
+      limit: { type: "number", description: "Maximum number of results to return", default: "50" },
     },
     outputSchemas: {"GET":{"type":"object","properties":{"data":{},"source":{"type":"string"},"timestamp":{"type":"string"},"count":{"type":"number"},"address":{}},"additionalProperties":true}},
   },
@@ -2661,8 +2733,8 @@ export const ENDPOINT_METADATA_FULL: Record<string, EndpointMetaExtended> = {
     parameters: {
       address: { type: "string", description: "Wallet or contract address" },
       digest: { type: "string", description: "Filter by digest" },
-      limit: { type: "number", description: "Maximum number of results to return", default: "20" },
       cursor: { type: "string", description: "Filter by cursor" },
+      limit: { type: "number", description: "Maximum number of results to return", default: "20" },
     },
     outputSchemas: {"GET":{"type":"object","properties":{"data":{},"source":{"type":"string"},"timestamp":{"type":"string"},"address":{}},"additionalProperties":true}},
   },
@@ -2670,9 +2742,9 @@ export const ENDPOINT_METADATA_FULL: Record<string, EndpointMetaExtended> = {
   "/api/summarize": {
     description: "Summarize crypto news articles",
     parameters: {
-      limit: { type: "number", description: "Maximum number of results to return", default: "5" },
       source: { type: "string", description: "Filter by news source" },
       style: { type: "string", description: "Output style or format", default: "brief" },
+      limit: { type: "number", description: "Maximum number of results to return", default: "5" },
     },
     outputSchemas: {"GET":{"type":"object","properties":{"summaries":{"type":"array"},"message":{"type":"string"}}}},
   },
@@ -2680,7 +2752,7 @@ export const ENDPOINT_METADATA_FULL: Record<string, EndpointMetaExtended> = {
   "/api/tags": {
     description: "News tag listings and tag-based browsing",
     parameters: {
-      slug: { type: "string", description: "Filter by slug" },
+      slug: { type: "string", description: "URL slug" },
       category: { type: "string", description: "Filter by category" },
       sort: { type: "string", description: "Sort field" },
     },
@@ -2707,7 +2779,7 @@ export const ENDPOINT_METADATA_FULL: Record<string, EndpointMetaExtended> = {
     parameters: {
       action: { type: "string", description: "API action to perform", default: "summary" },
       protocol: { type: "string", description: "Filter by protocol" },
-      limit: { type: "number", description: "Maximum number of results to return" },
+      limit: { type: "number", description: "Maximum number of results to return", default: "20" },
     },
   },
 
@@ -2716,12 +2788,12 @@ export const ENDPOINT_METADATA_FULL: Record<string, EndpointMetaExtended> = {
     parameters: {
       type: { type: "string", description: "Data or content type", default: "all" },
       symbol: { type: "string", description: "Trading symbol (e.g., BTC, ETH)" },
-      minSpread: { type: "number", description: "Filter by minSpread", default: "0" },
-      minProfit: { type: "number", description: "Filter by minProfit", default: "0" },
       exchange: { type: "string", description: "Filter by exchange" },
-      limit: { type: "number", description: "Maximum number of results to return", default: "50" },
       sortBy: { type: "string", description: "Filter by sortBy", default: "score" },
       view: { type: "string", description: "Filter by view", default: "opportunities" },
+      minSpread: { type: "number", description: "Filter by minSpread", default: "0" },
+      minProfit: { type: "number", description: "Filter by minProfit", default: "0" },
+      limit: { type: "number", description: "Maximum number of results to return", default: "50" },
     },
     outputSchemas: {"GET":{"type":"object","properties":{"success":{"type":"boolean"},"data":{},"meta":{"type":"object"}}}},
   },
@@ -2732,9 +2804,9 @@ export const ENDPOINT_METADATA_FULL: Record<string, EndpointMetaExtended> = {
       view: { type: "string", description: "Filter by view", default: "dashboard" },
       underlying: { type: "string", description: "Filter by underlying", default: "BTC" },
       expiry: { type: "string", description: "Filter by expiry" },
-      limit: { type: "number", description: "Maximum number of results to return", default: "50" },
       unusual: { type: "string", description: "Filter by unusual" },
       blocks: { type: "string", description: "Filter by blocks" },
+      limit: { type: "number", description: "Maximum number of results to return", default: "50" },
       minPremium: { type: "number", description: "Filter by minPremium", default: "0" },
     },
     outputSchemas: {"GET":{"type":"object","properties":{"success":{"type":"boolean"},"data":{},"meta":{"type":"object"}}}},
@@ -2745,11 +2817,11 @@ export const ENDPOINT_METADATA_FULL: Record<string, EndpointMetaExtended> = {
     parameters: {
       symbol: { type: "string", description: "Trading symbol (e.g., BTC, ETH)" },
       view: { type: "string", description: "Filter by view", default: "aggregated" },
-      depth: { type: "number", description: "Filter by depth", default: "25" },
       exchanges: { type: "string", description: "Filter by exchanges" },
       market: { type: "string", description: "Filter by market", default: "spot" },
-      size: { type: "number", description: "Filter by size", default: "10000" },
       side: { type: "string", description: "Filter by side", default: "both" },
+      depth: { type: "number", description: "Filter by depth", default: "25" },
+      size: { type: "number", description: "Filter by size", default: "10000" },
     },
     outputSchemas: {"GET":{"type":"object","properties":{"success":{"type":"boolean"},"data":{},"meta":{"type":"object"}}}},
   },
@@ -2762,13 +2834,13 @@ export const ENDPOINT_METADATA_FULL: Record<string, EndpointMetaExtended> = {
       query: { type: "string", description: "Search query string" },
       type: { type: "string", description: "Data or content type" },
       exchange: { type: "string", description: "Filter by exchange" },
-      limit: { type: "number", description: "Maximum number of results to return", default: "30" },
-      from: { type: "number", description: "Start date (ISO 8601 or YYYY-MM-DD)", default: "0" },
-      to: { type: "number", description: "End date (ISO 8601 or YYYY-MM-DD)" },
       resolution: { type: "string", description: "Filter by resolution", default: "D" },
       countback: { type: "number", description: "Filter by countback" },
       symbols: { type: "string", description: "Comma-separated trading symbols" },
       theme: { type: "string", description: "Filter by theme", default: "dark" },
+      limit: { type: "number", description: "Maximum number of results to return", default: "30" },
+      from: { type: "number", description: "Start date (ISO 8601 or YYYY-MM-DD)", default: "0" },
+      to: { type: "number", description: "End date (ISO 8601 or YYYY-MM-DD)" },
     },
   },
 
@@ -2790,11 +2862,12 @@ export const ENDPOINT_METADATA_FULL: Record<string, EndpointMetaExtended> = {
   "/api/unlocks": {
     description: "Token unlock events and vesting schedules",
     parameters: {
-      limit: { type: "number", description: "Maximum number of results to return", default: "10" },
       project: { type: "string", description: "DeFi project or protocol name" },
       calendar: { type: "string", description: "Filter by calendar" },
+      limit: { type: "number", description: "Maximum number of results to return", default: "10" },
+      days: { type: "number", description: "Number of days of historical data" },
     },
-    outputSchemas: {"GET":{"type":"object","properties":{"source":{"type":"string"},"timestamp":{"type":"string"},"count":{},"calendar":{},"unlocks":{},"note":{"type":"string"}},"additionalProperties":true}},
+    outputSchemas: {"GET":{"type":"object","properties":{"projectId":{},"name":{},"symbol":{},"price":{},"marketCap":{},"totalLocked":{},"maxSupply":{},"schedule":{},"source":{},"note":{},"timestamp":{},"count":{"type":"number"},"calendar":{},"unlocks":{}},"additionalProperties":true}},
   },
 
   "/api/v1": {
@@ -2856,8 +2929,8 @@ export const ENDPOINT_METADATA_FULL: Record<string, EndpointMetaExtended> = {
   "/api/v1/bitcoin": {
     description: "Bitcoin network data and statistics",
     parameters: {
-      limit: { type: "number", description: "Maximum number of results to return", default: "10" },
       lang: { type: "string", description: "Language code (e.g., en, es, zh)", default: "en" },
+      limit: { type: "number", description: "Maximum number of results to return", default: "10" },
     },
     outputSchemas: {"GET":{"type":"object","properties":{"articles":{},"lang":{},"availableLanguages":{"type":"array"},"version":{"type":"string"},"meta":{"type":"object"}},"additionalProperties":true}},
   },
@@ -2870,8 +2943,8 @@ export const ENDPOINT_METADATA_FULL: Record<string, EndpointMetaExtended> = {
   "/api/v1/classify": {
     description: "Classify text or articles by crypto topic",
     parameters: {
-      limit: { type: "number", description: "Maximum number of results to return", default: "10" },
       source: { type: "string", description: "Filter by news source" },
+      limit: { type: "number", description: "Maximum number of results to return", default: "10" },
     },
     outputSchemas: {"GET":{"type":"object","properties":{"articles":{},"total":{"type":"number"},"version":{"type":"string"},"duration":{},"error":{},"code":{}}}},
   },
@@ -2882,15 +2955,22 @@ export const ENDPOINT_METADATA_FULL: Record<string, EndpointMetaExtended> = {
 
   "/api/v1/coins": {
     description: "List all cryptocurrencies with market data, pagination, and sorting",
+    parameters: {
+      page: { type: "number", description: "Page number for pagination", default: "1" },
+      per_page: { type: "number", description: "Results per page", default: "100" },
+      order: { type: "string", description: "Sort order (asc or desc)", default: "market_cap_desc" },
+      ids: { type: "string", description: "Comma-separated IDs" },
+      sparkline: { type: "string", description: "Filter by sparkline", default: "false" },
+    },
     outputSchemas: {"GET":{"type":"object","properties":{"success":{"type":"boolean"},"data":{},"meta":{"type":"object"}}}},
   },
 
   "/api/v1/defi": {
     description: "DeFi protocol data and statistics",
     parameters: {
-      limit: { type: "number", description: "Maximum number of results to return", default: "50" },
       chain: { type: "string", description: "Blockchain network (e.g., ethereum, solana)" },
       category: { type: "string", description: "Filter by category" },
+      limit: { type: "number", description: "Maximum number of results to return", default: "50" },
     },
     outputSchemas: {"GET":{"type":"object","properties":{"success":{"type":"boolean"},"data":{},"summary":{"type":"object"},"meta":{"type":"object"}}}},
   },
@@ -2926,7 +3006,7 @@ export const ENDPOINT_METADATA_FULL: Record<string, EndpointMetaExtended> = {
     parameters: {
       format: { type: "string", description: "Response format", default: "json" },
       type: { type: "string", description: "Data or content type", default: "coins" },
-      limit: { type: "number", description: "Maximum number of results to return", default: "100" },
+      limit: { type: "number", description: "Maximum number of results to return" },
     },
     outputSchemas: {"GET":{"type":"object","properties":{"success":{"type":"boolean"},"data":{},"meta":{"type":"object"}}}},
   },
@@ -2934,7 +3014,7 @@ export const ENDPOINT_METADATA_FULL: Record<string, EndpointMetaExtended> = {
   "/api/v1/fear-greed": {
     description: "Fear & Greed Index with historical trend",
     parameters: {
-      days: { type: "number", description: "Number of days of historical data", default: "30" },
+      days: { type: "number", description: "Number of days of historical data" },
     },
     outputSchemas: {"GET":{"type":"object","properties":{"current":{},"historical":{},"trend":{},"lastUpdated":{},"version":{"type":"string"},"meta":{"type":"object"}}}},
   },
@@ -2970,8 +3050,8 @@ export const ENDPOINT_METADATA_FULL: Record<string, EndpointMetaExtended> = {
   "/api/v1/historical/{coinId}": {
     description: "V1 - Historical - {CoinId} - Data Export",
     parameters: {
-      days: { type: "number", description: "Number of days of historical data", default: "30" },
       interval: { type: "string", description: "Data interval (e.g., hourly, daily)" },
+      days: { type: "number", description: "Number of days of historical data", default: "30" },
     },
   },
 
@@ -2983,10 +3063,10 @@ export const ENDPOINT_METADATA_FULL: Record<string, EndpointMetaExtended> = {
       to: { type: "string", description: "End date (ISO 8601 or YYYY-MM-DD)" },
       entity: { type: "string", description: "Filter by entity" },
       impact: { type: "string", description: "Filter by impact" },
-      hops: { type: "number", description: "Filter by hops", default: "2" },
       q: { type: "string", description: "Search query string" },
-      search: { type: "number", description: "Filter by search" },
+      search: { type: "string", description: "Filter by search" },
       format: { type: "string", description: "Response format", default: "d3" },
+      hops: { type: "number", description: "Filter by hops", default: "2" },
     },
     outputSchemas: {"GET":{"type":"object","properties":{"from":{},"to":{},"path":{},"length":{},"entities":{"type":"array"},"entity":{},"eventType":{},"impactedEntities":{"type":"array"},"subgraph":{},"relationships":{},"query":{},"results":{}}}},
   },
@@ -3009,8 +3089,8 @@ export const ENDPOINT_METADATA_FULL: Record<string, EndpointMetaExtended> = {
   "/api/v1/narratives": {
     description: "AI-identified market narratives",
     parameters: {
-      limit: { type: "number", description: "Maximum number of results to return", default: "40" },
       emerging: { type: "string", description: "Filter by emerging" },
+      limit: { type: "number", description: "Maximum number of results to return", default: "40" },
     },
     outputSchemas: {"GET":{"type":"object","properties":{"narratives":{},"message":{"type":"string"},"version":{"type":"string"},"summary":{"type":"object"},"articlesAnalyzed":{"type":"number"},"analyzedAt":{"type":"string"},"meta":{"type":"object"}}}},
   },
@@ -3018,15 +3098,15 @@ export const ENDPOINT_METADATA_FULL: Record<string, EndpointMetaExtended> = {
   "/api/v1/news": {
     description: "Latest crypto news with filtering and pagination",
     parameters: {
-      limit: { type: "number", description: "Maximum number of results to return", default: "20" },
       source: { type: "string", description: "Filter by news source" },
       category: { type: "string", description: "Filter by category" },
       from: { type: "string", description: "Start date (ISO 8601 or YYYY-MM-DD)" },
       to: { type: "string", description: "End date (ISO 8601 or YYYY-MM-DD)" },
-      page: { type: "number", description: "Page number for pagination", default: "1" },
-      per_page: { type: "number", description: "Results per page", default: "20" },
       lang: { type: "string", description: "Language code (e.g., en, es, zh)", default: "en" },
       sort: { type: "string", description: "Sort field" },
+      limit: { type: "number", description: "Maximum number of results to return", default: "20" },
+      page: { type: "number", description: "Page number for pagination", default: "1" },
+      per_page: { type: "number", description: "Results per page", default: "20" },
     },
     outputSchemas: {"GET":{"type":"object","properties":{"articles":{},"lang":{},"availableLanguages":{"type":"array"},"availableCategories":{},"version":{"type":"string"},"meta":{"type":"object"}},"additionalProperties":true}},
   },
@@ -3072,10 +3152,10 @@ export const ENDPOINT_METADATA_FULL: Record<string, EndpointMetaExtended> = {
   "/api/v1/sentiment": {
     description: "AI sentiment analysis for crypto assets",
     parameters: {
-      limit: { type: "number", description: "Maximum number of results to return", default: "20" },
       asset: { type: "string", description: "Asset identifier (e.g., BTC, ETH)" },
+      limit: { type: "number", description: "Maximum number of results to return", default: "20" },
     },
-    outputSchemas: {"GET":{"type":"object","properties":{"articles":{},"market":{},"version":{"type":"string"},"distribution":{},"highImpactNews":{},"meta":{"type":"object"}}}},
+    outputSchemas: {"GET":{"type":"object","properties":{"articles":{},"market":{},"distribution":{},"highImpactNews":{"type":"array"},"version":{"type":"string"},"meta":{"type":"object"}}}},
   },
 
   "/api/v1/signals": {
@@ -3100,9 +3180,9 @@ export const ENDPOINT_METADATA_FULL: Record<string, EndpointMetaExtended> = {
   "/api/v1/summarize": {
     description: "AI article summarization",
     parameters: {
-      limit: { type: "number", description: "Maximum number of results to return", default: "10" },
       source: { type: "string", description: "Filter by news source" },
       style: { type: "string", description: "Output style or format", default: "brief" },
+      limit: { type: "number", description: "Maximum number of results to return", default: "10" },
     },
     outputSchemas: {"GET":{"type":"object","properties":{"summaries":{},"version":{"type":"string"},"meta":{"type":"object"},"style":{}}}},
   },
@@ -3114,7 +3194,7 @@ export const ENDPOINT_METADATA_FULL: Record<string, EndpointMetaExtended> = {
   "/api/v1/tags": {
     description: "Tag-based content browsing",
     parameters: {
-      slug: { type: "string", description: "Filter by slug" },
+      slug: { type: "string", description: "URL slug" },
       category: { type: "string", description: "Filter by category" },
       sort: { type: "string", description: "Sort field" },
     },
@@ -3169,11 +3249,11 @@ export const ENDPOINT_METADATA_FULL: Record<string, EndpointMetaExtended> = {
       alpha: { type: "number", description: "Filter by alpha", default: "0.7" },
       temporalDecay: { type: "number", description: "Filter by temporalDecay", default: "0" },
       minScore: { type: "number", description: "Filter by minScore", default: "0.3" },
-      numTopics: { type: "number", description: "Filter by numTopics", default: "8" },
       dateStart: { type: "string", description: "Filter by dateStart" },
       dateEnd: { type: "string", description: "Filter by dateEnd" },
       categories: { type: "string", description: "Filter by categories" },
       sources: { type: "string", description: "Comma-separated list of sources" },
+      numTopics: { type: "number", description: "Filter by numTopics", default: "8" },
     },
   },
 
@@ -3223,7 +3303,7 @@ export const ENDPOINT_METADATA_FULL: Record<string, EndpointMetaExtended> = {
   "/api/whales": {
     description: "Whale wallet tracking and analysis",
     parameters: {
-      limit: { type: "string", description: "Maximum number of results to return" },
+      limit: { type: "number", description: "Maximum number of results to return" },
       min_usd: { type: "string", description: "Filter by min usd" },
     },
     outputSchemas: {"GET":{"type":"object","properties":{"alerts":{"type":"array"},"summary":{},"min_usd":{},"timestamp":{"type":"string"}}}},
@@ -3234,6 +3314,16 @@ export const ENDPOINT_METADATA_FULL: Record<string, EndpointMetaExtended> = {
     streaming: true,
     parameters: {
       mode: { type: "string", description: "Filter by mode" },
+    },
+  },
+
+  "/api/x402/conformance": {
+    description: "Check whether a URL follows the x402 payment protocol",
+    parameters: {
+      origin: { type: "string", description: "Site to audit, e.g. https://example.com. Defaults to this one" },
+      probe: { type: "number", description: "How many operations to test live (at most 40)" },
+      documentOnly: { type: "string", description: "Set to 1 to read the discovery document without testing anything live" },
+      format: { type: "string", description: "Set to sarif for a SARIF 2.1.0 report" },
     },
   },
 
@@ -3249,4 +3339,4 @@ export const ENDPOINT_METADATA_FULL: Record<string, EndpointMetaExtended> = {
 };
 
 /** Total documented endpoints. */
-export const ENDPOINT_COUNT = 394;
+export const ENDPOINT_COUNT = 398;

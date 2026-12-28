@@ -418,7 +418,7 @@ Step-by-step tutorials with full working code for every API endpoint:
 | [Utility Endpoints](../tutorials/utility-endpoints.md) | `/api/health`, `/api/version`, `/api/stats`, `/api/sources`, `/api/news/categories`, `/api/openapi.json` | Health checks, deploy verification, metadata |
 | [Article Extraction](../tutorials/article-extraction.md) | `/api/extract`, `/api/extract/batch`, `/api/ai/detect` | Full article content, batch extraction, AI detection |
 
-📚 **[View All Tutorials](../tutorials/index.md)** — Complete documentation covering the 394-endpoint API with Python, JavaScript, TypeScript, and cURL examples.
+📚 **[View All Tutorials](../tutorials/index.md)** — Complete documentation covering the 398-endpoint API with Python, JavaScript, TypeScript, and cURL examples.
 
 **MCP Server Modes:**
 
