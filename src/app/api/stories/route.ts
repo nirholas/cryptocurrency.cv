@@ -20,9 +20,10 @@
  * hours.
  *
  * Query:
- *   ?limit=150         articles to pull into the corpus (20-300)
+ *   ?limit=150         most stories to return (1-300)
  *   ?category=defi     restrict the corpus to one category
- *   ?minOutlets=2      smallest cluster to return; 1 includes exclusives
+ *   ?minOutlets=2      smallest cluster to return; 1 includes exclusives.
+ *                      `min_outlets` is accepted too
  *   ?threshold=0.3     similarity required to call two articles one story
  *   ?confidence=high   only stories whose attribution is at least this strong
  *
@@ -35,47 +36,44 @@
 import { type NextRequest, NextResponse } from 'next/server';
 
 import { analyseProvenance, type ProvenanceConfidence } from '@/lib/provenance';
+import { intParam, optionalNumParam } from '@/lib/query-params';
 
 export const runtime = 'nodejs';
 export const revalidate = 300;
 
 const CONFIDENCE_ORDER: ProvenanceConfidence[] = ['unattributed', 'low', 'medium', 'high'];
 
-function clampNumber(raw: string | null, min: number, max: number, fallback: number): number {
-  const n = Number(raw);
-  if (!Number.isFinite(n)) return fallback;
-  return Math.min(Math.max(n, min), max);
-}
-
 export async function GET(request: NextRequest) {
   const { searchParams } = new URL(request.url);
-  const limit = clampNumber(searchParams.get('limit'), 20, 300, 150);
-  const minOutlets = clampNumber(searchParams.get('minOutlets'), 1, 20, 2);
-  const thresholdRaw = searchParams.get('threshold');
-  const threshold = thresholdRaw === null ? undefined : clampNumber(thresholdRaw, 0.1, 0.9, 0.3);
+  const limit = intParam(searchParams, 'limit', { fallback: 150, min: 1, max: 300 });
+  const minOutlets = intParam(
+    searchParams,
+    searchParams.has('minOutlets') ? 'minOutlets' : 'min_outlets',
+    { fallback: 2, min: 1, max: 20 },
+  );
+  const threshold = optionalNumParam(searchParams, 'threshold', { min: 0.1, max: 0.9 });
   const category = searchParams.get('category') ?? undefined;
   const minConfidence = searchParams.get('confidence') as ProvenanceConfidence | null;
 
   try {
-    const report = await analyseProvenance({
-      limit,
-      category,
-      threshold,
-      includeExclusives: minOutlets === 1,
-    });
+    const report = await analyseProvenance({ category, threshold, minOutlets });
 
     let stories = report.stories;
-    if (minOutlets > 1) stories = stories.filter((s) => s.outletCount >= minOutlets);
     if (minConfidence && CONFIDENCE_ORDER.includes(minConfidence)) {
       const floor = CONFIDENCE_ORDER.indexOf(minConfidence);
       stories = stories.filter((s) => CONFIDENCE_ORDER.indexOf(s.confidence) >= floor);
     }
+
+    const total = stories.length;
+    stories = stories.slice(0, limit);
 
     return NextResponse.json(
       {
         count: stories.length,
         stories,
         meta: {
+          // Stories that matched before `limit` was applied.
+          total,
           analysed: report.analysed,
           unclustered: report.unclustered,
           threshold: report.threshold,

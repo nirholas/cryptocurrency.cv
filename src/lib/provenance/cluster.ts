@@ -90,6 +90,88 @@ const STRONG_LEAD_MS = 15 * 60 * 1000;
  */
 const CANDIDATE_THRESHOLD = 0.12;
 
+/**
+ * Similarity required when two articles also name the same parties doing the
+ * same kind of thing (see {@link sameEventSignal}).
+ *
+ * Headlines on one event often share little beyond the names and the amount:
+ * "Paribu Reopens Withdrawals After $13.6 Million Hack" and "Turkey's Paribu Is
+ * Back to Full Service, Will Absorb $13.6 Million Hot Wallet Loss" score 0.27.
+ * On 600 live articles (2026-12-28) the pairs between this value and
+ * {@link DEFAULT_THRESHOLD} were a mix of real matches and coincidences, and
+ * the names plus the action are what told them apart.
+ */
+const CORROBORATED_THRESHOLD = 0.18;
+
+/** Two reports of one event that rely on the relaxed threshold land within a day. */
+const CORROBORATED_WINDOW_MS = 24 * 60 * 60 * 1000;
+
+/**
+ * A term in at most this many articles is distinctive enough to propose a pair.
+ * MinHash misses some strong pairs whose shared words are few but rare.
+ */
+const DISTINCTIVE_DOCUMENTS = 12;
+
+/** Assets named in most headlines. They count as parties, never as the only one. */
+const MAJOR_ASSETS = new Set(['bitcoin', 'btc', 'ethereum', 'ether', 'eth']);
+
+/**
+ * Names that identify who a story is about, in the form `tokenise` emits (it
+ * drops a trailing "s", so Paxos is `paxo`). Names that are also everyday words,
+ * such as Near, Sky, Base or Strategy, are left out.
+ */
+const ENTITIES = new Set(
+  [
+    'bitcoin btc ethereum ether eth solana sol xrp ripple cardano ada dogecoin doge litecoin ltc',
+    'tron trx avalanche avax polkadot chainlink polygon arbitrum sui apto zcash',
+    'monero hyperliquid zksync zklink starknet celestia cosmo ondo wlfi rlusd',
+    'tether usdt usdc usde pyusd jpysc circle ethena paxo makerdao aave uniswap curve lido',
+    'pendle morpho eigenlayer jupiter raydium pancakeswap synthetix gmx dydx wormhole',
+    'binance coinbase kraken okx bybit bitget kucoin gemini bitfinex bitstamp upbit bithumb htx',
+    'mexc robinhood deribit cryptocom ftx paribu polymarket kalshi blackrock fidelity grayscale',
+    'vaneck bitwise 21share proshare franklin invesco wisdomtree galaxy bitgo anchorage',
+    'fireblock ledger trezor metamask phantom microstrategy bitmine marathon mara riot',
+    'cleanspark metaplanet paradigm a16z andreessen pantera multicoin jpmorgan goldman citi',
+    'citigroup barclay hsbc bny visa mastercard paypal stripe nasdaq nyse cme',
+    'cboe sbi mizuho sberbank sec cftc occ fdic doj fbi fincen ofac irs treasury finra esma ecb',
+    'mica geniu fed fatf bi imf saylor buterin vitalik zhao cz armstrong garlinghouse',
+    'novogratz trump musk powell atkin schwartz hoskinson lee mcglone chainalysis elliptic',
+    'glassnode messari cryptoquant nansen arkham certik peckshield blockaid zachxbt anthropic',
+    'openai nvidia lazaru megaspeed',
+  ]
+    .join(' ')
+    .split(' '),
+);
+
+/** Words that say what happened, grouped so that synonyms count as agreement. */
+const ACTIONS: Record<string, string> = {
+  security:
+    'hack hacked hacker exploit exploited breach breached breache theft stolen steal attack attacker drain drained compromised',
+  legal:
+    'sue sued suing lawsuit complaint charge charged settle settled settlement indicted convicted sentenced fine fined penalty probe judge court',
+  approval: 'approve approved approval reject rejected deny denied license licensed charter',
+  rulemaking: 'rule regulation law bill sign signed finalize finalized proposal weigh weighs',
+  launch: 'launch launched launche unveil unveiled debut introduce introduced rollout release',
+  deal: 'acquire acquired acquisition buyout merge merger takeover commit committed invest invested',
+  funding: 'raise raised funding round',
+  partnership: 'partner partnered partnership join joined alliance explore',
+  listing: 'list listed listing delist delisted delisting',
+  supply: 'mint minted burn burned issue issued issuance',
+  flows: 'inflow outflow',
+  shutdown: 'shut shutdown shutter close closing halt halted pause paused suspend suspended',
+  restart: 'restart restarted relaunch reopen reopened resume resumed',
+  exit: 'exit exited withdraw withdrawal divest divested',
+  upgrade: 'upgrade fork hardfork activation testnet mainnet',
+  filing: 'file filed filing',
+  pay: 'pay package paycheck compensation',
+};
+
+const ACTION_OF = new Map(
+  Object.entries(ACTIONS).flatMap(([kind, words]) =>
+    words.split(' ').map((word): [string, string] => [word, kind]),
+  ),
+);
+
 interface Prepared {
   article: ProvenanceInput;
   /** Distinct content terms; the unit similarity is measured over. */
@@ -97,43 +179,148 @@ interface Prepared {
   /** L2 norm of this document's IDF vector, precomputed for pair scoring. */
   norm: number;
   publishedMs: number;
+  /** Named parties and large amounts found in `terms`. */
+  parties: Set<string>;
+  /** Kinds of action found in `terms`. */
+  actions: Set<string>;
   /** False when the feed's date was inferred, future-dated, or unparseable. */
   timingCredible: boolean;
 }
 
-/** Render a duration the way a person would say it. */
-export function formatLag(ms: number): string {
-  if (!Number.isFinite(ms) || ms <= 0) return 'first';
+function formatDuration(ms: number): string {
   // Floor, not round: 30 seconds is under a minute, and rounding it up to "1m"
   // overstates a lag that is already inside the polling noise floor.
   const minutes = Math.floor(ms / 60000);
-  if (minutes < 1) return 'under a minute after';
-  if (minutes < 60) return `${minutes}m after`;
+  if (minutes < 1) return 'under a minute';
+  if (minutes < 60) return `${minutes}m`;
   const hours = Math.floor(minutes / 60);
   const rem = minutes % 60;
-  if (hours < 24) return rem ? `${hours}h ${rem}m after` : `${hours}h after`;
+  if (hours < 24) return rem ? `${hours}h ${rem}m` : `${hours}h`;
   const days = Math.floor(hours / 24);
   const remH = hours % 24;
-  return remH ? `${days}d ${remH}h after` : `${days}d after`;
+  return remH ? `${days}d ${remH}h` : `${days}d`;
 }
 
-/**
- * A story id that is stable across runs and servers.
- *
- * Derived from the originating article's link, which is the one field that
- * identifies the story and does not move between two runs over the same corpus.
- * Deliberately not a content hash: an outlet editing its headline would
- * otherwise renumber the story and break every link to it.
- */
-export function storyId(originLink: string): string {
+/** Render a lag the way a person would say it. */
+export function formatLag(ms: number): string {
+  if (!Number.isFinite(ms) || ms <= 0) return 'first';
+  return `${formatDuration(ms)} after`;
+}
+
+/** A 12-character id, the same for the same seed on every run and server. */
+export function storyId(seed: string): string {
   let h1 = 0x811c9dc5;
   let h2 = 0x01000193;
-  for (let i = 0; i < originLink.length; i++) {
-    const c = originLink.charCodeAt(i);
+  for (let i = 0; i < seed.length; i++) {
+    const c = seed.charCodeAt(i);
     h1 = Math.imul(h1 ^ c, 0x01000193) >>> 0;
     h2 = Math.imul(h2 ^ c, 0x85ebca6b) >>> 0;
   }
   return (h1.toString(36) + h2.toString(36)).slice(0, 12);
+}
+
+/**
+ * The id of the story an article leads, from its normalised headline.
+ *
+ * Headlines rather than links, because feeds append tracking parameters that
+ * differ between fetches. Letters of every script are kept: reducing a Chinese
+ * headline to its Latin tokens would give unrelated stories one id.
+ *
+ * A story takes the id of its earliest article. When an earlier article turns
+ * up, the story's id changes, so lookups accept the id of any member
+ * (see `getStory`).
+ */
+export function articleStoryId(article: Pick<ProvenanceInput, 'title' | 'link'>): string {
+  const headline = (article.title ?? '')
+    .normalize('NFKC')
+    .toLowerCase()
+    .replace(/[^\p{L}\p{N}]+/gu, ' ')
+    .trim();
+  return storyId(headline || article.link);
+}
+
+/** Headlines generated from a number or a chart rather than written about news. */
+const SYNTHETIC_TITLES = [
+  // "⛽ ETH Gas: 🐢 0.06 | 🚶 0.06 | 🚀 0.07 Gwei"
+  /\bETH Gas\s*:/,
+  // "😟 Crypto Fear & Greed Index: 27 (Fear)", but not a report about the index.
+  /\bfear\s*(?:&|&amp;|and)\s*greed(?:\s+index)?\s*(?::\s*\d|$)/i,
+  // TradingView's notation for perpetual contracts: "BTCUSDT.P".
+  /\b[A-Z0-9]{2,15}\.P\b/,
+  // "BTCUSDT | 4H Technical Outlook"
+  /^[^\p{L}\p{N}]*[A-Z0-9]{2,10}USDT\b/u,
+  // "… — TradingView" as branding, not a headline about the company.
+  /[|\-–—:]\s*TradingView(?:\s+(?:Crypto\s+)?Ideas)?\s*$/i,
+];
+
+const SYNTHETIC_LINKS =
+  /^https?:\/\/(?:(?:[\w-]+\.)?tradingview\.com\/(?:chart|ideas|symbols|x)\/|(?:www\.)?etherscan\.io\/gastracker|(?:www\.)?alternative\.me\/crypto\/fear-and-greed)/i;
+
+/**
+ * True for live tickers and chart posts. They carry a fresh timestamp on every
+ * poll, so left in they outrank the news and are never a story.
+ */
+export function isSyntheticPost(article: Pick<ProvenanceInput, 'title' | 'link'>): boolean {
+  return (
+    SYNTHETIC_LINKS.test(article.link ?? '') ||
+    SYNTHETIC_TITLES.some((pattern) => pattern.test(article.title ?? ''))
+  );
+}
+
+/** Amounts of a million dollars or more identify an event; price levels do not. */
+function isParty(term: string): boolean {
+  return ENTITIES.has(term) || /^usd\d{7,}$/.test(term);
+}
+
+/**
+ * Whether two articles name the same parties doing the same kind of thing: at
+ * least two shared parties, one of them more specific than Bitcoin or Ether,
+ * and a shared action, published within a day of each other.
+ */
+function sameEventSignal(a: Prepared, b: Prepared): boolean {
+  if (Math.abs(a.publishedMs - b.publishedMs) > CORROBORATED_WINDOW_MS) return false;
+  let shared = 0;
+  let specific = false;
+  for (const party of a.parties) {
+    if (!b.parties.has(party)) continue;
+    shared++;
+    if (!MAJOR_ASSETS.has(party)) specific = true;
+  }
+  if (shared < 2 || !specific) return false;
+  for (const action of a.actions) if (b.actions.has(action)) return true;
+  return false;
+}
+
+/** Pairs, as `i < j`, that share at least two distinctive terms. */
+function distinctivePairs(prepared: readonly Prepared[]): Array<[number, number]> {
+  const postings = new Map<string, number[]>();
+  prepared.forEach((p, i) => {
+    for (const term of p.terms) {
+      const list = postings.get(term);
+      if (list) list.push(i);
+      else postings.set(term, [i]);
+    }
+  });
+  const counts = new Map<number, number>();
+  for (const list of postings.values()) {
+    if (list.length < 2 || list.length > DISTINCTIVE_DOCUMENTS) continue;
+    for (let x = 0; x < list.length; x++) {
+      for (let y = x + 1; y < list.length; y++) {
+        const key = list[x] * prepared.length + list[y];
+        counts.set(key, (counts.get(key) ?? 0) + 1);
+      }
+    }
+  }
+  const pairs: Array<[number, number]> = [];
+  for (const [key, count] of counts) {
+    if (count >= 2) pairs.push([Math.floor(key / prepared.length), key % prepared.length]);
+  }
+  return pairs;
+}
+
+/** Earliest first. The link breaks ties, so input order never picks the winner. */
+function byPublication(a: Prepared, b: Prepared): number {
+  return a.publishedMs - b.publishedMs || (a.article.link < b.article.link ? -1 : 1);
 }
 
 function prepare(
@@ -148,6 +335,8 @@ function prepare(
     return {
       article,
       terms,
+      parties: new Set([...terms].filter(isParty)),
+      actions: new Set([...terms].flatMap((t) => ACTION_OF.get(t) ?? [])),
       // A future or unparseable date still needs a position in time for
       // ordering; clamping to now keeps it last rather than first, which is the
       // safe direction for a claim about who was earliest.
@@ -205,9 +394,7 @@ function judge(members: Prepared[]): {
   confidence: ProvenanceConfidence;
   reason: string;
 } {
-  const credible = members
-    .filter((m) => m.timingCredible)
-    .sort((a, b) => a.publishedMs - b.publishedMs);
+  const credible = members.filter((m) => m.timingCredible).sort(byPublication);
   const outlets = new Set(members.map((m) => m.article.sourceKey));
 
   if (outlets.size < 2) {
@@ -250,14 +437,14 @@ function judge(members: Prepared[]): {
     return {
       origin: first,
       confidence: 'high',
-      reason: `${first.article.source} published ${formatLag(lead)} the next outlet, with usable timestamps on ${credible.length} of ${members.length} articles.`,
+      reason: `${first.article.source} published ${formatDuration(lead)} before the next outlet, with usable timestamps on ${credible.length} of ${members.length} articles.`,
     };
   }
 
   return {
     origin: first,
     confidence: 'medium',
-    reason: `${first.article.source} led by ${formatLag(lead)}, with usable timestamps on ${credible.length} of ${members.length} articles.`,
+    reason: `${first.article.source} led by ${formatDuration(lead)}, with usable timestamps on ${credible.length} of ${members.length} articles.`,
   };
 }
 
@@ -291,6 +478,8 @@ function toAppearance(
  * Pure: the same articles and the same `now` always produce the same report, so
  * this is testable against fixtures and two servers agree.
  *
+ * Tickers and chart posts are dropped first and are not counted as analysed.
+ *
  * @param articles the corpus, typically one time window of the aggregate feed
  * @param opts.threshold  similarity required to call two articles one story
  * @param opts.windowMs   how far apart two articles may publish and still group
@@ -308,15 +497,16 @@ export function clusterStories(
   const nowMs = now.getTime();
   const minOutlets = opts.minOutlets ?? 2;
 
-  const { prepared: all, idf, floor } = prepare(articles, nowMs);
+  const news = articles.filter((a) => !isSyntheticPost(a));
+  const { prepared: all, idf, floor } = prepare(news, nowMs);
   const prepared = all.filter((p) => p.terms.size > 0);
   const generatedAt = now.toISOString();
 
   if (prepared.length === 0) {
     return {
       stories: [],
-      unclustered: articles.length,
-      analysed: articles.length,
+      unclustered: news.length,
+      analysed: news.length,
       threshold,
       generatedAt,
     };
@@ -330,8 +520,19 @@ export function clusterStories(
   // score. Recall at this stage matters more than precision, since every
   // candidate is scored exactly below.
   const signatures = prepared.map((p) => signature([...p.terms]));
+  const candidates = [
+    ...candidatePairs(signatures, CANDIDATE_THRESHOLD),
+    ...distinctivePairs(prepared),
+  ];
+  // A caller who asks for a stricter threshold than the default gets exactly it.
+  const corroborated =
+    threshold <= DEFAULT_THRESHOLD ? Math.min(threshold, CORROBORATED_THRESHOLD) : threshold;
   const confirmed: Array<[number, number]> = [];
-  for (const [i, j] of candidatePairs(signatures, CANDIDATE_THRESHOLD)) {
+  const scored = new Set<number>();
+  for (const [i, j] of candidates) {
+    const pair = i * prepared.length + j;
+    if (scored.has(pair)) continue;
+    scored.add(pair);
     // Same outlet twice is a re-post or a live-blog update, not corroboration.
     if (prepared[i].article.sourceKey === prepared[j].article.sourceKey) continue;
     if (Math.abs(prepared[i].publishedMs - prepared[j].publishedMs) > windowMs) continue;
@@ -343,7 +544,8 @@ export function clusterStories(
       prepared[j].norm,
       floor,
     );
-    if (score < threshold) continue;
+    if (score < corroborated) continue;
+    if (score < threshold && !sameEventSignal(prepared[i], prepared[j])) continue;
     confirmed.push([i, j]);
   }
 
@@ -357,7 +559,7 @@ export function clusterStories(
   }
 
   const stories: Story[] = [];
-  let unclustered = articles.length - prepared.length;
+  let unclustered = news.length - prepared.length;
 
   for (const members of groups.values()) {
     const outlets = new Set(members.map((m) => m.article.sourceKey));
@@ -367,7 +569,7 @@ export function clusterStories(
     }
 
     const { origin, confidence, reason } = judge(members);
-    const anchor = origin ?? members.slice().sort((a, b) => a.publishedMs - b.publishedMs)[0];
+    const anchor = origin ?? members.slice().sort(byPublication)[0];
 
     const appearances = members
       .map((m) => toAppearance(m, origin, anchor, idf, floor))
@@ -406,7 +608,7 @@ export function clusterStories(
       .map(([term]) => term);
 
     stories.push({
-      id: storyId(anchor.article.link),
+      id: articleStoryId(anchor.article),
       title: anchor.article.title,
       imageUrl: members.find((m) => m.article.imageUrl)?.article.imageUrl,
       category: anchor.article.category,
@@ -427,8 +629,16 @@ export function clusterStories(
   stories.sort(
     (a, b) =>
       b.outletCount - a.outletCount ||
-      Date.parse(b.firstPublishedAt) - Date.parse(a.firstPublishedAt),
+      Date.parse(b.firstPublishedAt) - Date.parse(a.firstPublishedAt) ||
+      (a.id < b.id ? -1 : 1),
   );
 
-  return { stories, unclustered, analysed: articles.length, threshold, generatedAt };
+  // One outlet reusing a headline for two events would produce one id twice.
+  const taken = new Set<string>();
+  for (const story of stories) {
+    if (taken.has(story.id)) story.id = storyId(`${story.title} ${story.appearances[0].link}`);
+    taken.add(story.id);
+  }
+
+  return { stories, unclustered, analysed: news.length, threshold, generatedAt };
 }

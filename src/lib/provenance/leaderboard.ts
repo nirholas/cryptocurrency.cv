@@ -94,7 +94,12 @@ export function buildLeaderboard(
     // A one-outlet cluster is an exclusive: real, but nobody corroborated it.
     const exclusive = story.outletCount === 1;
 
+    // Appearances run originator first, then by time, so an outlet's first one
+    // is how it entered the story. Its own later updates are not further scoops.
+    const counted = new Set<string>();
     for (const appearance of story.appearances) {
+      if (counted.has(appearance.sourceKey)) continue;
+      counted.add(appearance.sourceKey);
       const entry = ensure(appearance.source, appearance.sourceKey);
       entry.stories++;
       if (exclusive) {
@@ -133,13 +138,23 @@ export function buildLeaderboard(
   // Outlets with a measurable rate first, best rate first, ties broken by the
   // outlet that originated more stories in absolute terms. Outlets without
   // enough evidence sort last rather than being hidden: their absence from the
-  // ranking is itself information.
+  // ranking is itself information. Among those, outlets with some decided
+  // stories come before outlets that only ran exclusives.
   return scores.sort((a, b) => {
     if (a.originationRate === null && b.originationRate === null) {
-      return b.storiesCovered - a.storiesCovered;
+      return (
+        b.originated + b.followed - (a.originated + a.followed) ||
+        b.originated - a.originated ||
+        b.storiesCovered - a.storiesCovered ||
+        a.source.localeCompare(b.source)
+      );
     }
     if (a.originationRate === null) return 1;
     if (b.originationRate === null) return -1;
-    return b.originationRate - a.originationRate || b.originated - a.originated;
+    return (
+      b.originationRate - a.originationRate ||
+      b.originated - a.originated ||
+      a.source.localeCompare(b.source)
+    );
   });
 }

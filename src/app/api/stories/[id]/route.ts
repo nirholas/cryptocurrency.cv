@@ -14,10 +14,12 @@
  * One story's full propagation chain: who published it first, and every outlet
  * that followed, with how far behind each one was.
  *
- * Story ids are derived from the originating article's URL and stay stable while
- * the story remains in the analysis window. They are not permanent archive
- * identifiers, and a story that has aged out returns 404 saying exactly that
- * rather than pretending to a permanence this endpoint does not have.
+ * Story ids are a hash of the earliest article's headline, so every instance
+ * derives the same ones, and they resolve while the story's articles remain in
+ * the feed. If an earlier article turns up, the story takes a new id and the old
+ * one still resolves to it. They are not permanent archive identifiers, and a
+ * story that has aged out returns 404 saying exactly that rather than pretending
+ * to a permanence this endpoint does not have.
  */
 
 import { type NextRequest, NextResponse } from 'next/server';
@@ -49,7 +51,8 @@ export async function GET(_request: NextRequest, context: { params: Promise<{ id
           message:
             'No story with that id is in the current analysis window. Story ids are stable while a story is live, not permanent archive identifiers.',
         },
-        { status: 404 },
+        // Another instance may list this story moments from now.
+        { status: 404, headers: { 'Cache-Control': 'no-store' } },
       );
     }
 
