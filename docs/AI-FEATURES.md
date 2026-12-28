@@ -127,7 +127,7 @@ pins follow the three.ws free chain, where each was measured live.
 | 1 | Groq | `qwen/qwen3.8-27b` (`GROQ_MODEL`) | `GROQ_API_KEY` (+ `GROQ_FALLBACK_KEYS`) | Per-model daily caps |
 | 2 | Groq | `openai/gpt-oss-120b` | same | Separate per-model bucket |
 | 3 | Cerebras | `llama-3.3-70b` | `CEREBRAS_API_KEY` | About 1M tokens/day |
-| 4 | OpenRouter | `google/gemma-4-31b-it:free`, then Nemotron Super VL and Ultra `:free` | `OPENROUTER_API_KEY` (+ `OPENROUTER_FALLBACK_KEYS`) | `:free` models only: never billed |
+| 4 | OpenRouter | Nemotron Super VL, then Nemotron Lightning and `google/gemma-4-31b-it`, all `:free` | `OPENROUTER_API_KEY` (+ `OPENROUTER_FALLBACK_KEYS`) | `:free` models only: never billed |
 | 5 | NVIDIA NIM | `nvidia/nemotron-3-ultra-550b-a55b` | `NVIDIA_API_KEY` (+ `NVIDIA_FALLBACK_KEYS`) | Developer tier |
 | 6 | SambaNova | `Meta-Llama-3.3-70B-Instruct` | `SAMBANOVA_API_KEY` | About 20 req/min |
 | 7 | Mistral | `mistral-small-latest` | `MISTRAL_API_KEY` | Experiment tier |
@@ -142,10 +142,15 @@ pins follow the three.ws free chain, where each was measured live.
 | 17 | SiliconFlow | `Qwen/Qwen3-8B` | `SILICONFLOW_API_KEY` | Free small model |
 | 18 | NVIDIA NIM | `nvidia/nemotron-3.5-lightning-30b-a3b` | `NVIDIA_API_KEY` | Separate NIM function |
 | 19 | Groq | `openai/gpt-oss-20b` | `GROQ_API_KEY` | Separate per-model bucket |
+| 20 | OpenRouter, paid | `OPENROUTER_PAID_MODEL` | `OPENROUTER_API_KEY` | **Paid**, off by default, stops at `OPENROUTER_PAID_DAILY_USD` a day |
 | last | OpenAI, Anthropic | `OPENAI_MODEL`, `ANTHROPIC_MODEL` | `OPENAI_API_KEY`, `ANTHROPIC_API_KEY` | **Paid**, optional, tried after every free provider |
 
 How the chain behaves:
 
+- The paid OpenRouter model runs only when `OPENROUTER_PAID_MODEL` is set and no
+  free provider answered. Its limit is $1 a day (UTC) for each server process, so
+  three replicas can spend $3, and a restart starts the count again. Set a limit
+  on the key at openrouter.ai too. It does not stream.
 - A provider that answers 429/402 goes to the back of the chain for 60 seconds,
   so the next requests don't pay its round trip first. It is still tried last.
 - A provider that refuses the key (401/403) is skipped for 10 minutes.
@@ -171,12 +176,14 @@ first when keyed, and OpenAI and Anthropic last when keyed.
 GROQ_API_KEY=gsk_...
 GROQ_FALLBACK_KEYS=gsk_...,gsk_...        # other accounts: separate quota
 NVIDIA_API_KEY=nvapi-...
-OPENROUTER_API_KEY=sk-or-...              # ':free' models only, never billed
+OPENROUTER_API_KEY=sk-or-...              # ':free' models only, unless OPENROUTER_PAID_MODEL is set
 CLOUDFLARE_ACCOUNT_ID=...
 CLOUDFLARE_AI_API_TOKEN=...
 GEMINI_API_KEY=...
 
 # Optional paid backstops, tried after every free provider.
+# OPENROUTER_PAID_MODEL=google/gemma-4-31b-it
+# OPENROUTER_PAID_DAILY_USD=1             # per server process
 # OPENAI_API_KEY=sk-...
 # ANTHROPIC_API_KEY=sk-ant-...
 ```
@@ -2074,7 +2081,7 @@ edits.
 | **Groq** | `GROQ_MODEL` (and `GROQ_FAST_MODEL`) | `qwen/qwen3.8-27b` | ⚡⚡⚡ | FREE | Development, high-volume |
 | **OpenAI** | `OPENAI_MODEL` | `gpt-4o` | ⚡⚡ | Paid | Production, best quality |
 | **Anthropic** | `ANTHROPIC_MODEL` | `claude-sonnet-4-6` | ⚡⚡ | Paid | Long-context reasoning |
-| **OpenRouter** | `OPENROUTER_MODEL` (`:free` only) | `google/gemma-4-31b-it:free` | ⚡⚡ | FREE | Model flexibility, vision |
+| **OpenRouter** | `OPENROUTER_MODEL` (`:free` only) | `nvidia/nemotron-3.5-super-vl:free` | ⚡⚡ | FREE | Model flexibility, vision |
 | **Gemini** | `GEMINI_MODEL` | `gemini-2.0-flash` | ⚡⚡⚡ | Varies | Multimodal, long context |
 
 ### Groq model fallback chain

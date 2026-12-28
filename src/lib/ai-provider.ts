@@ -160,6 +160,8 @@ export interface AIConfig {
   extraBody?: Record<string, unknown>;
   /** Per-request timeout; a provider that stalls costs the chain at most this long. */
   timeoutMs?: number;
+  /** Billed per token and capped per day: see paidOpenRouterRung. */
+  metered?: boolean;
 }
 
 export interface AICompleteOptions {
@@ -211,14 +213,16 @@ const GROQ_REASONING_LOW = Object.freeze({ reasoning_effort: 'low' });
 const CEREBRAS_MODEL = 'llama-3.3-70b';
 
 /**
- * OpenRouter models, every one with the ':free' suffix so the key can never be
- * billed. A saturated free model throttles every key at once, so more models,
- * not more keys, keep this rung serving.
+ * OpenRouter models, every one with the ':free' suffix so these rungs can never
+ * be billed. A saturated free model throttles every key at once, so more models,
+ * not more keys, keep this rung serving. Order and pins measured 2026-12-28:
+ * both Nemotrons answer in 1 to 2 s, Gemma is often throttled upstream, and
+ * Nemotron Ultra ':free' is still listed but answers 404.
  */
 export const OPENROUTER_FREE_MODELS: readonly string[] = Object.freeze([
-  'google/gemma-4-31b-it:free',
   'nvidia/nemotron-3.5-super-vl:free',
-  'nvidia/nemotron-3-ultra-550b-a55b:free',
+  'nvidia/nemotron-3.5-lightning:free',
+  'google/gemma-4-31b-it:free',
 ]);
 
 const NVIDIA_URL = 'https://integrate.api.nvidia.com/v1';
@@ -238,7 +242,8 @@ const KILO_FREE_MODELS: readonly string[] = Object.freeze([
   'nvidia/nemotron-3-ultra-550b-a55b:free',
   'nvidia/nemotron-3.5-super-vl:free',
 ]);
-const KILO_NO_REASONING = Object.freeze({ reasoning: { enabled: false } });
+/** OpenRouter's and Kilo's switch for a model's hidden reasoning. */
+const NO_REASONING = Object.freeze({ reasoning: { enabled: false } });
 
 /** OVHcloud AI Endpoints anonymous lane: keyless, about 2 requests/minute per IP. */
 const OVH_URL = 'https://oai.endpoints.kepler.ai.cloud.ovh.net/v1';
@@ -317,6 +322,58 @@ export function getOpenRouterFreeModels(): string[] {
   return [...new Set(models)];
 }
 
+/**
+ * One OpenRouter rung. Nemotron reasons by default and spends a short answer's
+ * whole budget on it (120 tokens gave a cut-off or empty answer), so reasoning
+ * is switched off there. Only there: some other models answer 400 to the switch.
+ */
+function openRouterRung(model: string, apiKey: string): AIConfig {
+  return {
+    provider: 'openrouter',
+    model,
+    apiKey,
+    baseUrl: 'https://openrouter.ai/api/v1',
+    ...(model.startsWith('nvidia/nemotron') && { extraBody: NO_REASONING }),
+  };
+}
+
+/** Default daily limit for the paid OpenRouter rung, in USD per server process. */
+const OPENROUTER_PAID_DEFAULT_DAILY_USD = 1;
+
+/** Charged for an answer that reports no cost, so an unreported cost still counts. */
+const UNREPORTED_COST_USD = 0.01;
+
+const paidSpend = { day: '', usd: 0 };
+
+function paidSpendToday(): number {
+  const day = new Date().toISOString().slice(0, 10);
+  if (paidSpend.day !== day) Object.assign(paidSpend, { day, usd: 0 });
+  return paidSpend.usd;
+}
+
+/** Add what OpenRouter says an answer cost to today's total. */
+function notePaidSpend(cost: unknown): void {
+  const usd = typeof cost === 'number' && Number.isFinite(cost) && cost >= 0 ? cost : UNREPORTED_COST_USD;
+  paidSpend.usd = paidSpendToday() + usd;
+}
+
+/**
+ * The paid OpenRouter backstop, or null. Off unless OPENROUTER_PAID_MODEL names
+ * a model. It bills OPENROUTER_API_KEY only, never a fallback key, and stops for
+ * the day (UTC) at OPENROUTER_PAID_DAILY_USD per server process: an uncapped
+ * paid default once drained the account's credits one call at a time.
+ */
+function paidOpenRouterRung(): AIConfig | null {
+  const model = process.env.OPENROUTER_PAID_MODEL?.trim();
+  const apiKey = envList('OPENROUTER_API_KEY')[0];
+  if (!model || model.endsWith(':free') || !apiKey) return null;
+  const configured = process.env.OPENROUTER_PAID_DAILY_USD?.trim();
+  const limit = configured ? Number(configured) : OPENROUTER_PAID_DEFAULT_DAILY_USD;
+  // Written so that a limit that is not a number means no spending.
+  if (!(paidSpendToday() < limit)) return null;
+  return { ...openRouterRung(model, apiKey), metered: true };
+}
+
 /** Gemini API key under either of its supported names. */
 export function getGeminiKey(): string | undefined {
   return process.env.GEMINI_API_KEY || process.env.GOOGLE_AI_API_KEY || undefined;
@@ -358,7 +415,7 @@ export function buildProviderChain(_preferGroq = false): AIConfig[] {
   //    model throttles every key, while a key's daily free cap is per account.
   for (const model of getOpenRouterFreeModels()) {
     for (const apiKey of openRouterKeys()) {
-      chain.push({ provider: 'openrouter', model, apiKey, baseUrl: 'https://openrouter.ai/api/v1' });
+      chain.push(openRouterRung(model, apiKey));
     }
   }
   // 5. NVIDIA NIM developer tier: the largest free model in the chain.
@@ -388,7 +445,7 @@ export function buildProviderChain(_preferGroq = false): AIConfig[] {
   // 11-12. Keyless 70B-class rungs. A Kilo key is optional and only raises the limit.
   if (keyless) {
     for (const model of KILO_FREE_MODELS) {
-      chain.push({ provider: 'kilo', model, apiKey: process.env.KILO_API_KEY?.trim() ?? '', baseUrl: KILO_URL, extraBody: KILO_NO_REASONING });
+      chain.push({ provider: 'kilo', model, apiKey: process.env.KILO_API_KEY?.trim() ?? '', baseUrl: KILO_URL, extraBody: NO_REASONING });
     }
     chain.push({ provider: 'ovh', model: OVH_MODEL, apiKey: '', baseUrl: OVH_URL });
   }
@@ -410,7 +467,9 @@ export function buildProviderChain(_preferGroq = false): AIConfig[] {
   for (const apiKey of groqKeys) {
     chain.push({ provider: 'groq', model: GROQ_INSTANT_MODEL, apiKey, baseUrl: 'https://api.groq.com/openai/v1', extraBody: GROQ_REASONING_LOW });
   }
-  // Paid backstops: only when a deployment sets their key on purpose.
+  // Paid backstops: only when a deployment turns them on, on purpose.
+  const paidOpenRouter = paidOpenRouterRung();
+  if (paidOpenRouter) chain.push(paidOpenRouter);
   if (process.env.OPENAI_API_KEY) {
     chain.push({ provider: 'openai', model: process.env.OPENAI_MODEL || OPENAI_MODEL, apiKey: process.env.OPENAI_API_KEY });
   }
@@ -638,11 +697,12 @@ export function coolDownRung(rung: Rung, reason: CooldownReason): void {
   else outageCooldownUntil.set(quotaKey(rung), Date.now() + OUTAGE_COOLDOWN_MS);
 }
 
-/** Test hook: forget every cooldown and back-off. */
+/** Test hook: forget every cooldown, back-off and today's paid spend. */
 export function resetAIProviderCooldowns(): void {
   authCooldownUntil.clear();
   quotaCooldownUntil.clear();
   outageCooldownUntil.clear();
+  Object.assign(paidSpend, { day: '', usd: 0 });
 }
 
 /**
@@ -783,7 +843,7 @@ export function buildVisionChain(): AIConfig[] {
   const chain: AIConfig[] = [];
   const keys = openRouterKeys();
   const openrouter = (model: string) =>
-    keys.map((apiKey): AIConfig => ({ provider: 'openrouter', model, apiKey, baseUrl: 'https://openrouter.ai/api/v1', timeoutMs: 60_000 }));
+    keys.map((apiKey): AIConfig => ({ ...openRouterRung(model, apiKey), timeoutMs: 60_000 }));
   chain.push(...openrouter(VISION_SUPER_VL_MODEL));
   if (keylessEnabled()) {
     chain.push({
@@ -791,7 +851,7 @@ export function buildVisionChain(): AIConfig[] {
       model: VISION_SUPER_VL_MODEL,
       apiKey: process.env.KILO_API_KEY?.trim() ?? '',
       baseUrl: KILO_URL,
-      extraBody: KILO_NO_REASONING,
+      extraBody: NO_REASONING,
       timeoutMs: 60_000,
     });
   }
@@ -929,6 +989,7 @@ async function openAICompatComplete(
   }
 
   const data = await readAnswer(config, response, options.signal);
+  if (config.metered) notePaidSpend(data?.usage?.cost);
   const content: unknown = data?.choices?.[0]?.message?.content;
   if (typeof content !== 'string' || content.trim() === '') {
     // Reasoning models can spend the whole budget thinking and answer nothing;
@@ -958,7 +1019,8 @@ async function openCompletionStream(
   callerSignal?: AbortSignal,
 ): Promise<Response | null> {
   for (const config of chainForCall(preferGroq).configs) {
-    if (!isOpenAICompatible(config)) continue;
+    // A stream reports no cost to count, so the capped rung only answers buffered.
+    if (!isOpenAICompatible(config) || config.metered) continue;
     let response: Response;
     try {
       response = await postWithTimeout(

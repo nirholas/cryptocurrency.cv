@@ -304,6 +304,7 @@ describe('free provider chain', () => {
   const CHAIN_ENV = [
     'AI_DISABLE_KEYLESS', 'OPENAI_API_KEY', 'ANTHROPIC_API_KEY', 'GROQ_API_KEY', 'GROQ_FALLBACK_KEYS',
     'GEMINI_API_KEY', 'GOOGLE_AI_API_KEY', 'OPENROUTER_API_KEY', 'OPENROUTER_FALLBACK_KEYS', 'OPENROUTER_MODEL',
+    'OPENROUTER_PAID_MODEL', 'OPENROUTER_PAID_DAILY_USD',
     'NVIDIA_API_KEY', 'NVIDIA_FALLBACK_KEYS', 'CEREBRAS_API_KEY', 'CLOUDFLARE_ACCOUNT_ID', 'CLOUDFLARE_AI_API_TOKEN',
     'HF_TOKEN', 'KILO_API_KEY', 'LLM7_API_KEY',
   ];
@@ -370,6 +371,82 @@ describe('free provider chain', () => {
     const models = getAllAIConfigs().filter((c) => c.provider === 'openrouter').map((c) => c.model);
     expect(models.length).toBeGreaterThan(0);
     expect(models.every((m) => m.endsWith(':free'))).toBe(true);
+  });
+
+  it('switches reasoning off for OpenRouter Nemotron models and for no other model', () => {
+    process.env.OPENROUTER_API_KEY = 'sk-or-a';
+    for (const c of getAllAIConfigs().filter((c) => c.provider === 'openrouter')) {
+      expect(c.extraBody).toEqual(c.model.startsWith('nvidia/nemotron') ? { reasoning: { enabled: false } } : undefined);
+    }
+  });
+
+  describe('paid OpenRouter backstop', () => {
+    const PAID = 'google/gemma-4-31b-it';
+    const paidRungs = () => getAllAIConfigs().filter((c) => c.metered);
+    const paidAnswer = (cost?: number) =>
+      new Response(JSON.stringify({ choices: [{ message: { content: 'paid' } }], usage: { cost } }), { status: 200 });
+    /** Every free model is out of quota; the paid one answers. */
+    const onlyPaidAnswers = (cost?: number) =>
+      mockFetch.mockImplementation((_url: string, init: RequestInit) =>
+        Promise.resolve(JSON.parse(String(init.body)).model === PAID ? paidAnswer(cost) : rateLimitResponse()));
+
+    beforeEach(() => {
+      process.env.AI_DISABLE_KEYLESS = '1';
+      process.env.OPENROUTER_API_KEY = 'sk-or-funded';
+      process.env.OPENROUTER_FALLBACK_KEYS = 'sk-or-other';
+      process.env.OPENROUTER_PAID_MODEL = PAID;
+    });
+
+    it('is off without OPENROUTER_PAID_MODEL, without a primary key, or with a free model', () => {
+      expect(paidRungs()).toHaveLength(1);
+      process.env.OPENROUTER_PAID_MODEL = `${PAID}:free`;
+      expect(paidRungs()).toHaveLength(0);
+      delete process.env.OPENROUTER_PAID_MODEL;
+      expect(paidRungs()).toHaveLength(0);
+      process.env.OPENROUTER_PAID_MODEL = PAID;
+      delete process.env.OPENROUTER_API_KEY;
+      expect(paidRungs()).toHaveLength(0);
+    });
+
+    it('answers after every free rung refused, on the primary key', async () => {
+      onlyPaidAnswers(0.0001);
+      await expect(aiComplete('sys', 'user')).resolves.toBe('paid');
+      const chain = getAllAIConfigs();
+      expect(chain.at(-1)).toMatchObject({ model: PAID, apiKey: 'sk-or-funded' });
+      expect(mockFetch).toHaveBeenCalledTimes(chain.length);
+    });
+
+    it('stops for the day at the limit, and starts again the next day', async () => {
+      vi.useFakeTimers({ toFake: ['Date'], now: new Date('2026-12-28T10:00:00Z') });
+      process.env.OPENROUTER_PAID_DAILY_USD = '0.5';
+      onlyPaidAnswers(0.3);
+      await aiComplete('sys', 'a');
+      expect(paidRungs()).toHaveLength(1);
+      await aiComplete('sys', 'b');
+      expect(paidRungs()).toHaveLength(0);
+      await expect(aiComplete('sys', 'c')).rejects.toBeInstanceOf(AIAuthError);
+      vi.setSystemTime(new Date('2026-12-29T00:00:01Z'));
+      expect(paidRungs()).toHaveLength(1);
+    });
+
+    it('counts an answer without a reported cost, and spends nothing on an invalid limit', async () => {
+      process.env.OPENROUTER_PAID_DAILY_USD = '0.01';
+      onlyPaidAnswers(undefined);
+      await aiComplete('sys', 'a');
+      expect(paidRungs()).toHaveLength(0);
+      resetAIProviderCooldowns();
+      process.env.OPENROUTER_PAID_DAILY_USD = 'two dollars';
+      expect(paidRungs()).toHaveLength(0);
+    });
+
+    it('is not used for streaming, where the cost cannot be counted', async () => {
+      onlyPaidAnswers(0.0001);
+      const text = await new Response(await aiStream('sys', 'user')).text();
+      expect(text).toBe('paid');
+      const paidCalls = mockFetch.mock.calls.map(([, init]) => JSON.parse(String((init as RequestInit).body))).filter((b) => b.model === PAID);
+      expect(paidCalls).toHaveLength(1);
+      expect(paidCalls[0].stream).toBeUndefined();
+    });
   });
 
   it('sends no Authorization header to a keyless provider', async () => {
