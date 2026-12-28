@@ -41,7 +41,6 @@ async function get(path: string) {
   const { pathname } = new URL(url);
   const routes: Record<string, () => Promise<{ GET: (r: NextRequest) => Promise<Response> }>> = {
     '/api/arbitrage': () => import('@/app/api/arbitrage/route'),
-    '/api/trading/arbitrage': () => import('@/app/api/trading/arbitrage/route'),
     '/api/orderbook': () => import('@/app/api/orderbook/route'),
     '/api/trading/orderbook': () => import('@/app/api/trading/orderbook/route'),
     '/api/funding': () => import('@/app/api/funding/route'),
@@ -130,6 +129,16 @@ describe('arbitrage', () => {
     expect(Object.keys(priceData)).toEqual(['BTCUSDT']);
   });
 
+  it('converts Kraken USD prices to USDT', async () => {
+    hosts['api.kraken.com'] = (url) =>
+      url.searchParams.get('pair') === 'USDTUSD'
+        ? { error: [], result: { USDTZUSD: { a: ['0.5'], b: ['0.5'] } } }
+        : { error: [], result: { XXBTZUSD: { a: ['50.05', '1'], b: ['50', '1'], c: ['50'], v: ['1', '1'] } } };
+    const { body } = await get('/api/arbitrage?symbol=BTC');
+    const row = body.data.priceData.BTCUSDT.find((p: { exchange: string }) => p.exchange === 'kraken');
+    expect(JSON.stringify(row)).toContain('100.1');
+  });
+
   it('sorts by spread before applying limit', async () => {
     const { body } = await get('/api/arbitrage?limit=1');
     expect(body.data.opportunities[0].symbol).toBe('ETHUSDT');
@@ -212,6 +221,72 @@ describe('order book', () => {
     expect(body.excludedExchanges).toEqual([
       expect.objectContaining({ exchange: 'kucoin', midPrice: 52_000 }),
     ]);
+  });
+
+  describe('with a USDT/USD rate', () => {
+    const kraken = (rate: string | null) => (url: URL) =>
+      url.pathname.endsWith('/Ticker')
+        ? { error: [], result: rate ? { USDTZUSD: { a: [rate], b: [rate] } } : {} }
+        : { error: [], result: { XXBTZUSD: book(49_950) } };
+
+    it('merges in USD and keeps each venue\'s own prices in the breakdown', async () => {
+      hosts['api.kraken.com'] = kraken('0.999');
+      const { body } = await get('/api/orderbook?symbol=BTC');
+      expect(body.usdtUsdRate).toBe(0.999);
+      // KuCoin's 50,009 USDT bid is $49,958.99, just under Coinbase's
+      expect(body.bestBid).toMatchObject({ exchange: 'coinbase', price: 49_959 });
+      expect(body.bestAsk).toMatchObject({ exchange: 'okx', price: 49_950.999 });
+      expect(body.bids.map((l: { price: number }) => l.price)).toContain(49_958.991);
+      const kucoin = body.exchangeBreakdown.find((e: { exchange: string }) => e.exchange === 'kucoin');
+      expect(kucoin).toMatchObject({ quoteCurrency: 'USDT', bestBid: 50_009, bestAsk: 50_011 });
+      const native = Array.from({ length: 30 }, (_, i) => 50_009 - i).reduce((a, b) => a + b);
+      expect(kucoin.bidDepthUsd).toBeCloseTo(native * 0.999, 3);
+    });
+
+    it('falls back to Coinbase', async () => {
+      hosts['api.kraken.com'] = kraken(null);
+      hosts['api.exchange.coinbase.com'] = (url) =>
+        url.pathname.endsWith('/ticker') ? { bid: '0.998', ask: '0.998' } : book(49_960);
+      expect((await get('/api/orderbook?symbol=BTC')).body.usdtUsdRate).toBe(0.998);
+    });
+
+    it('says so and leaves prices alone when there is no rate', async () => {
+      hosts['api.kraken.com'] = kraken(null);
+      const { body } = await get('/api/orderbook?symbol=BTC');
+      expect(body.usdtUsdRate).toBeNull();
+      expect(body.bestBid.price).toBe(50_009);
+    });
+
+    it('finds no arbitrage in the USDT discount alone', async () => {
+      // 0.4% apart in raw numbers, level once USDT is worth $0.996
+      const usdt = 49_950 / 0.996;
+      hosts['www.okx.com'] = () => ({ code: '0', data: [book(usdt)] });
+      hosts['api.kucoin.com'] = () => ({ code: '200000', data: book(usdt) });
+      hosts['api.kraken.com'] = kraken('0.996');
+      const converted = await get('/api/orderbook?symbol=BTC&view=dashboard');
+      expect(converted.body.data.arbitrage).toBeNull();
+      vi.resetModules();
+      hosts['api.kraken.com'] = kraken(null);
+      const raw = await get('/api/orderbook?symbol=BTC&view=dashboard');
+      expect(raw.body.data.arbitrage.exists).toBe(true);
+    });
+  });
+
+  it('keeps the liquidity score within 100 when the book is crossed', async () => {
+    hosts['www.okx.com'] = () => ({ code: '0', data: [book(50_900)] });
+    const { body } = await get('/api/orderbook?symbol=BTC&view=liquidity');
+    expect(body.liquidity.score).toBeLessThanOrEqual(100);
+  });
+
+  it('counts OKX swap sizes in coins, not contracts', async () => {
+    const { body } = await get('/api/orderbook?symbol=BTC&market=futures');
+    expect(body.exchanges).toEqual(['okx']);
+    expect(body.bids[0].quantity).toBe(0.01);
+  });
+
+  it('/api/trading/orderbook honours the exchanges filter', async () => {
+    const { body } = await get('/api/trading/orderbook?symbol=BTC&exchanges=okx,kraken');
+    expect(body.data.exchanges).toEqual(['okx', 'kraken']);
   });
 
   it('still rejects an unsupported symbol', async () => {
@@ -394,7 +469,38 @@ describe('options', () => {
     const { body } = await get('/api/options?coin=BTC');
     expect(body.data.surface.atmIV).toEqual({ '2027-01-29': 50, '2027-06-25': 55 });
     expect(body.data.surface.skew).toEqual({ '2027-01-29': 12, '2027-06-25': 9 });
-    expect(body.data.gamma.greeksAvailable).toBe(false);
+  });
+
+  it('estimates gamma: calls add to dealer gamma, puts take away', async () => {
+    const answer = hosts['www.deribit.com'];
+    const day = new Date(Date.now() + 60 * 86_400_000);
+    const code = `${day.getUTCDate()}${day.toLocaleString('en', { month: 'short', timeZone: 'UTC' }).toUpperCase()}${String(day.getUTCFullYear()).slice(2)}`;
+    const gammaFor = async (calls: number, puts: number, iv = 60) => {
+      vi.resetModules();
+      hosts['www.deribit.com'] = (url) =>
+        url.pathname.endsWith('/get_last_trades_by_currency')
+          ? answer(url)
+          : {
+              result: ([['55000-C', calls], ['45000-P', puts]] as const).map(([leg, open_interest]) => ({
+                instrument_name: `BTC-${code}-${leg}`, open_interest, mark_iv: iv,
+                mark_price: 0.01, volume: 1, underlying_price: 50_000,
+              })),
+            };
+      return (await get('/api/options?coin=BTC')).body.data.gamma;
+    };
+
+    const long = await gammaFor(1_000, 10);
+    expect(long.netGamma).toBeGreaterThan(0);
+    expect(long.greeksAvailable).toBe(true);
+    expect((await gammaFor(10, 1_000)).netGamma).toBeLessThan(0);
+
+    const balanced = await gammaFor(1_000, 1_000);
+    expect(balanced.gammaFlipPrice).toBeGreaterThan(45_000);
+    expect(balanced.gammaFlipPrice).toBeLessThan(55_000);
+
+    expect(await gammaFor(1_000, 1_000, 0)).toMatchObject({
+      netGamma: 0, gammaFlipPrice: null, greeksAvailable: false,
+    });
   });
 
   it('stays under the 60,000 character MCP limit at limit=100, and clamps above it', async () => {

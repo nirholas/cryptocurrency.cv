@@ -75,6 +75,7 @@ export async function GET(request: NextRequest) {
           symbol: normalizedSymbol,
           orderBooks: orderBooks.map((ob) => ({
             exchange: ob.exchange,
+            quoteCurrency: ob.quoteCurrency,
             bids: ob.bids.slice(0, depth),
             asks: ob.asks.slice(0, depth),
             spread: ob.spread,
@@ -161,15 +162,20 @@ export async function GET(request: NextRequest) {
       case 'aggregated':
       default: {
         // Aggregated order book
-        const aggregated = await getAggregatedOrderBook(normalizedSymbol, market);
+        const aggregated = await getAggregatedOrderBook(normalizedSymbol, market, exchangeList);
 
         responseData = {
           symbol: normalizedSymbol,
           exchanges: aggregated.exchanges,
+          // Merged prices are in USD; null means 1 USDT was taken as $1
+          usdtUsdRate: aggregated.usdtUsdRate,
           bestBid: aggregated.bestBid,
           bestAsk: aggregated.bestAsk,
           spread: aggregated.spread,
           spreadPercent: aggregated.spreadPercent,
+          crossedBook: aggregated.crossedBook,
+          bestValidSpread: aggregated.bestValidSpread,
+          excludedExchanges: aggregated.excludedExchanges,
           midPrice: aggregated.midPrice,
           imbalance: aggregated.imbalance,
           bids: aggregated.bids.slice(0, depth),

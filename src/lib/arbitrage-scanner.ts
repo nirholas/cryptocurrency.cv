@@ -28,6 +28,7 @@
 import { cache } from './cache';
 import { EXTERNAL_APIS } from './external-apis';
 import { resilientFetchResponse } from '@/lib/resilient-fetch';
+import { getUsdtUsdRate } from '@/lib/orderbook-aggregator';
 
 // =============================================================================
 // Types
@@ -316,7 +317,10 @@ async function fetchKrakenPrices(): Promise<ExchangePrice[]> {
   try {
     // Kraken uses different symbol format
     const krakenPairs = ['XXBTZUSD', 'XETHZUSD', 'SOLUSD', 'XXRPZUSD', 'XDGUSD'];
-    const response = await resilientFetchResponse(`https://api.kraken.com/0/public/Ticker?pair=${krakenPairs.join(',')}`, { service: 'kraken', timeoutMs: 8000, retries: 1 });
+    const [response, usdtUsd] = await Promise.all([
+      resilientFetchResponse(`https://api.kraken.com/0/public/Ticker?pair=${krakenPairs.join(',')}`, { service: 'kraken', timeoutMs: 8000, retries: 1 }),
+      getUsdtUsdRate(),
+    ]);
     if (!response.ok) {
       console.warn(`Kraken price API returned ${response.status}`);
       return cache.get<ExchangePrice[]>('arb:kraken:stale') ?? [];
@@ -333,6 +337,9 @@ async function fetchKrakenPrices(): Promise<ExchangePrice[]> {
       'XDGUSD': 'DOGEUSDT',
     };
 
+    // These pairs are quoted in USD and every other venue's in USDT
+    const toUsdt = (usd: string) => parseFloat(usd) / (usdtUsd ?? 1);
+
     const now = Date.now();
     const prices: ExchangePrice[] = Object.entries(data).map(([krakenSymbol, ticker]) => {
       const t = ticker as {
@@ -348,11 +355,11 @@ async function fetchKrakenPrices(): Promise<ExchangePrice[]> {
         symbol,
         baseAsset: symbol.replace('USDT', ''),
         quoteAsset: 'USDT',
-        bidPrice: parseFloat(t.b[0]),
+        bidPrice: toUsdt(t.b[0]),
         bidSize: parseFloat(t.b[1]),
-        askPrice: parseFloat(t.a[0]),
+        askPrice: toUsdt(t.a[0]),
         askSize: parseFloat(t.a[1]),
-        lastPrice: parseFloat(t.c[0]),
+        lastPrice: toUsdt(t.c[0]),
         volume24h: parseFloat(t.v[1]),
         timestamp: now,
       };

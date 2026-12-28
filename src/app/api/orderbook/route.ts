@@ -77,6 +77,7 @@ export async function GET(request: NextRequest): Promise<NextResponse> {
           orderBooks: orderBooks.map(ob => ({
             exchange: ob.exchange,
             symbol: ob.symbol,
+            quoteCurrency: ob.quoteCurrency,
             spread: ob.spread,
             spreadPercent: ob.spreadPercent,
             midPrice: ob.midPrice,
@@ -167,6 +168,7 @@ export async function GET(request: NextRequest): Promise<NextResponse> {
           timestamp: new Date().toISOString(),
           summary: {
             exchanges: dashboard.aggregatedBook.exchanges,
+            usdtUsdRate: dashboard.aggregatedBook.usdtUsdRate,
             midPrice: dashboard.aggregatedBook.midPrice,
             spread: dashboard.aggregatedBook.spread,
             spreadPercent: Math.round(dashboard.aggregatedBook.spreadPercent * 10000) / 10000,
@@ -223,6 +225,8 @@ export async function GET(request: NextRequest): Promise<NextResponse> {
           market,
           timestamp: new Date().toISOString(),
           exchanges: aggregated.exchanges,
+          // Merged prices are in USD; null means 1 USDT was taken as $1
+          usdtUsdRate: aggregated.usdtUsdRate,
           bestBid: aggregated.bestBid,
           bestAsk: aggregated.bestAsk,
           spread: aggregated.spread,

@@ -66,12 +66,14 @@ export interface OrderBookLevel {
   price: number;
   quantity: number;
   total: number;        // Cumulative quantity
-  valueUsd: number;     // USD value at this level
+  valueUsd: number;     // USD value at this level, converted from USDT where that is the quote
 }
 
+/** One venue's book. Prices are in `quoteCurrency`, as the venue shows them. */
 export interface ExchangeOrderBook {
   exchange: string;
   symbol: string;
+  quoteCurrency: 'USD' | 'USDT';
   timestamp: number;
   bids: OrderBookLevel[];
   asks: OrderBookLevel[];
@@ -84,9 +86,15 @@ export interface ExchangeOrderBook {
   fetchLatencyMs?: number;
 }
 
+/** Books merged in USD. Only `exchangeBreakdown` prices keep each venue's own quote currency. */
 export interface AggregatedOrderBook {
   symbol: string;
   timestamp: number;
+  /**
+   * USD per USDT used to convert the USDT books. Null when no rate could be
+   * fetched: USDT prices are then merged as if 1 USDT were $1.
+   */
+  usdtUsdRate: number | null;
   exchanges: string[];
   bids: AggregatedLevel[];
   asks: AggregatedLevel[];
@@ -102,8 +110,8 @@ export interface AggregatedOrderBook {
   /**
    * True when the best bid on one exchange is at or above the best ask on
    * another. `spread` is then zero or negative and is not a tradable quote:
-   * use `bestValidSpread`. USD and USDT books differ by the USDT/USD rate, so
-   * a small cross is normal.
+   * use `bestValidSpread`. Venues often sit a few dollars apart, less than the
+   * fees to trade the difference, so a small cross is normal.
    */
   crossedBook: boolean;
   /** Tightest spread available on a single exchange, or null without a two-sided book. */
@@ -112,6 +120,7 @@ export interface AggregatedOrderBook {
   excludedExchanges: ExcludedExchange[];
 }
 
+/** Prices in USD, like the merged book's. */
 export interface SingleExchangeSpread {
   exchange: string;
   bid: number;
@@ -122,6 +131,7 @@ export interface SingleExchangeSpread {
 
 export interface ExcludedExchange {
   exchange: string;
+  /** In USD. */
   midPrice: number;
   /** Signed distance from the median mid-price, in percent. */
   deviationPercent: number;
@@ -283,9 +293,79 @@ const MAX_MID_DEVIATION_PERCENT = 2;
 
 const USD_QUOTED_EXCHANGES = new Set(['kraken', 'coinbase']);
 
+/** Coins per contract. OKX gives the sizes in its swap books in contracts. */
+const OKX_SWAP_CONTRACT_SIZE: Record<string, number> = {
+  BTC: 0.01,
+  ETH: 0.1,
+  SOL: 1,
+  BNB: 0.01,
+  XRP: 100,
+  ADA: 100,
+  DOGE: 1000,
+  AVAX: 1,
+};
+
 // Cache for order books
 const orderBookCache = new Map<string, { data: ExchangeOrderBook; timestamp: number }>();
 const CACHE_TTL = 1000; // 1 second - order books are very time-sensitive
+
+const USDT_RATE_TTL = 60_000;
+const USDT_RATE_RETRY = 10_000; // After a failure
+
+// =============================================================================
+// USDT/USD RATE
+// =============================================================================
+
+let usdtRate: { value: Promise<number | null>; expires: number } | null = null;
+
+/** Mid-price, or null when either side is missing or not a positive number. */
+function midOf(bid: unknown, ask: unknown): number | null {
+  const mid = (Number(bid) + Number(ask)) / 2;
+  return Number(bid) > 0 && Number(ask) > 0 && Number.isFinite(mid) ? mid : null;
+}
+
+async function fetchUsdtUsdRate(): Promise<number | null> {
+  const sources = [
+    async () => {
+      const res = await resilientFetchResponse(
+        'https://api.kraken.com/0/public/Ticker?pair=USDTUSD',
+        { service: 'kraken', timeoutMs: 2000, retries: 0 },
+      );
+      const ticker = (await res.json()).result?.USDTZUSD;
+      return midOf(ticker?.b?.[0], ticker?.a?.[0]);
+    },
+    async () => {
+      const res = await resilientFetchResponse(
+        `${EXCHANGE_ENDPOINTS.coinbase.spot}/USDT-USD/ticker`,
+        { service: 'coinbase', timeoutMs: 2000, retries: 0 },
+      );
+      const ticker = await res.json();
+      return midOf(ticker?.bid, ticker?.ask);
+    },
+  ];
+  for (const source of sources) {
+    try {
+      const rate = await source();
+      if (rate !== null) return rate;
+    } catch {
+      // Try the next source
+    }
+  }
+  console.warn('No USDT/USD rate available: treating 1 USDT as $1');
+  return null;
+}
+
+/** USD per USDT, from Kraken or Coinbase, cached for a minute. Null if neither answers. */
+export function getUsdtUsdRate(): Promise<number | null> {
+  if (!usdtRate || Date.now() >= usdtRate.expires) {
+    const entry = { value: fetchUsdtUsdRate(), expires: Date.now() + USDT_RATE_TTL };
+    usdtRate = entry;
+    void entry.value.then((rate) => {
+      if (rate === null) entry.expires = Date.now() + USDT_RATE_RETRY;
+    });
+  }
+  return usdtRate.value;
+}
 
 // =============================================================================
 // EXCHANGE FETCHERS
@@ -389,14 +469,15 @@ async function fetchOKXOrderBook(
     if (data.code !== '0' || !data.data?.[0]) return null;
 
     const bookData = data.data[0];
+    const unit = market === 'spot' ? 1 : OKX_SWAP_CONTRACT_SIZE[symbol];
     const bids = bookData.bids.map((level: string[]) => ({
       price: parseFloat(level[0]),
-      quantity: parseFloat(level[1]),
+      quantity: parseFloat(level[1]) * unit,
     }));
     
     const asks = bookData.asks.map((level: string[]) => ({
       price: parseFloat(level[0]),
-      quantity: parseFloat(level[1]),
+      quantity: parseFloat(level[1]) * unit,
     }));
 
     return buildOrderBook('okx', symbol, bids, asks, latency);
@@ -568,6 +649,7 @@ function buildOrderBook(
   return {
     exchange,
     symbol,
+    quoteCurrency: USD_QUOTED_EXCHANGES.has(exchange) ? 'USD' : 'USDT',
     timestamp: Date.now(),
     bids: processedBids,
     asks: processedAsks,
@@ -584,9 +666,39 @@ function buildOrderBook(
 // AGGREGATION FUNCTIONS
 // =============================================================================
 
+/** Restate the USD values of a USDT book, which `buildOrderBook` leaves in USDT. */
+function withUsdValues(ob: ExchangeOrderBook, usdtUsd: number | null): ExchangeOrderBook {
+  if (ob.quoteCurrency === 'USD' || usdtUsd === null) return ob;
+  const convert = (level: OrderBookLevel) => ({ ...level, valueUsd: level.valueUsd * usdtUsd });
+  return {
+    ...ob,
+    bids: ob.bids.map(convert),
+    asks: ob.asks.map(convert),
+    bidDepthUsd: ob.bidDepthUsd * usdtUsd,
+    askDepthUsd: ob.askDepthUsd * usdtUsd,
+  };
+}
+
+/** Restate a USDT book's prices in USD, so it can be merged with USD books. */
+function withUsdPrices(ob: ExchangeOrderBook, usdtUsd: number | null): ExchangeOrderBook {
+  if (ob.quoteCurrency === 'USD' || usdtUsd === null) return ob;
+  // Ten digits: finer than any venue's tick, without floating-point tails
+  const toUsd = (price: number) => Number((price * usdtUsd).toPrecision(10));
+  const convert = (level: OrderBookLevel) => ({ ...level, price: toUsd(level.price) });
+  return {
+    ...ob,
+    quoteCurrency: 'USD',
+    bids: ob.bids.map(convert),
+    asks: ob.asks.map(convert),
+    spread: toUsd(ob.spread),
+    midPrice: toUsd(ob.midPrice),
+  };
+}
+
 /**
  * Fetch order books from all exchanges for a symbol, in any spelling
- * `normalizeBaseSymbol` accepts.
+ * `normalizeBaseSymbol` accepts. Prices stay in each venue's quote currency;
+ * depths and level values are in USD.
  */
 export async function fetchAllOrderBooks(
   requestedSymbol: string,
@@ -629,7 +741,7 @@ export async function fetchAllOrderBooks(
     }
   }
 
-  const results = await Promise.all(fetchPromises);
+  const [results, usdtUsd] = await Promise.all([Promise.all(fetchPromises), getUsdtUsdRate()]);
   const orderBooks = results.filter((ob): ob is ExchangeOrderBook => ob !== null);
 
   // Update cache
@@ -638,7 +750,7 @@ export async function fetchAllOrderBooks(
     orderBookCache.set(cacheKey, { data: ob, timestamp: Date.now() });
   }
 
-  return orderBooks;
+  return orderBooks.map(ob => withUsdValues(ob, usdtUsd));
 }
 
 /**
@@ -695,14 +807,19 @@ export async function getAggregatedOrderBook(
   exchanges?: string[]
 ): Promise<AggregatedOrderBook> {
   const symbol = normalizeBaseSymbol(requestedSymbol);
+  const [nativeBooks, usdtUsdRate] = await Promise.all([
+    fetchAllOrderBooks(symbol, market, exchanges),
+    getUsdtUsdRate(),
+  ]);
   const { books: orderBooks, excluded: excludedExchanges } = splitOutlierBooks(
-    await fetchAllOrderBooks(symbol, market, exchanges)
+    nativeBooks.map(ob => withUsdPrices(ob, usdtUsdRate))
   );
 
   if (orderBooks.length === 0) {
     return {
       symbol,
       timestamp: Date.now(),
+      usdtUsdRate,
       exchanges: [],
       bids: [],
       asks: [],
@@ -810,24 +927,28 @@ export async function getAggregatedOrderBook(
     ? (totalBidDepth - totalAskDepth) / (totalBidDepth + totalAskDepth)
     : 0;
 
-  // Build exchange breakdown
-  const exchangeBreakdown: ExchangeDepth[] = orderBooks.map(ob => ({
-    exchange: ob.exchange,
-    bidDepthUsd: ob.bidDepthUsd,
-    askDepthUsd: ob.askDepthUsd,
-    bidPercent: totalBidDepth > 0 ? (ob.bidDepthUsd / totalBidDepth) * 100 : 0,
-    askPercent: totalAskDepth > 0 ? (ob.askDepthUsd / totalAskDepth) * 100 : 0,
-    bestBid: ob.bids[0].price,
-    bestAsk: ob.asks[0].price,
-    spread: ob.spread,
-    spreadPercent: ob.spreadPercent,
-    quoteCurrency: USD_QUOTED_EXCHANGES.has(ob.exchange) ? 'USD' : 'USDT',
-    latency: (ob as ExchangeOrderBook & { fetchLatencyMs?: number }).fetchLatencyMs ?? 0,
-  }));
+  // Build exchange breakdown, with the prices each venue actually shows
+  const merged = new Set(orderBooks.map(ob => ob.exchange));
+  const exchangeBreakdown: ExchangeDepth[] = nativeBooks
+    .filter(ob => merged.has(ob.exchange))
+    .map(ob => ({
+      exchange: ob.exchange,
+      bidDepthUsd: ob.bidDepthUsd,
+      askDepthUsd: ob.askDepthUsd,
+      bidPercent: totalBidDepth > 0 ? (ob.bidDepthUsd / totalBidDepth) * 100 : 0,
+      askPercent: totalAskDepth > 0 ? (ob.askDepthUsd / totalAskDepth) * 100 : 0,
+      bestBid: ob.bids[0].price,
+      bestAsk: ob.asks[0].price,
+      spread: ob.spread,
+      spreadPercent: ob.spreadPercent,
+      quoteCurrency: ob.quoteCurrency,
+      latency: ob.fetchLatencyMs ?? 0,
+    }));
 
   return {
     symbol,
     timestamp: Date.now(),
+    usdtUsdRate,
     exchanges: orderBooks.map(ob => ob.exchange),
     bids: aggregatedBids,
     asks: aggregatedAsks,
@@ -969,7 +1090,11 @@ export async function analyzeLiquidity(
     40
   ); // Max 40 points for $1M+ liquidity at 1%
   
-  const spreadScore = Math.max(0, 30 - aggregated.spreadPercent * 100); // Lower spread = higher score
+  // A crossed book has a negative spread nobody can trade: score the best real one
+  const spreadPercent = aggregated.crossedBook
+    ? aggregated.bestValidSpread?.spreadPercent ?? 0
+    : aggregated.spreadPercent;
+  const spreadScore = Math.min(30, Math.max(0, 30 - spreadPercent * 100)); // Lower spread = higher score
   const coverageScore = Math.min(aggregated.exchanges.length * 5, 30); // More exchanges = higher score
   
   const liquidityScore = Math.round(depthScore + spreadScore + coverageScore);
@@ -1038,20 +1163,8 @@ export async function getOrderBookDashboard(
   let arbitrageOpportunity = null;
   
   if (aggregatedBook.exchangeBreakdown.length >= 2) {
-    // Find lowest ask and highest bid across exchanges
-    const { books: orderBooks } = splitOutlierBooks(await fetchAllOrderBooks(symbol, market));
-    
-    let lowestAsk = { price: Infinity, exchange: '' };
-    let highestBid = { price: 0, exchange: '' };
-    
-    for (const ob of orderBooks) {
-      if (ob.asks[0] && ob.asks[0].price < lowestAsk.price) {
-        lowestAsk = { price: ob.asks[0].price, exchange: ob.exchange };
-      }
-      if (ob.bids[0] && ob.bids[0].price > highestBid.price) {
-        highestBid = { price: ob.bids[0].price, exchange: ob.exchange };
-      }
-    }
+    // Both already compared in USD across exchanges
+    const { bestAsk: lowestAsk, bestBid: highestBid } = aggregatedBook;
     
     // Arbitrage exists if highest bid > lowest ask (after accounting for fees)
     const estimatedFees = 0.001; // 0.1% per side = 0.2% total

@@ -123,19 +123,22 @@ export interface MaxPainAnalysis {
   putCallOIRatio: number;
 }
 
+/**
+ * Gamma exposure in USD per 1% move, under the usual assumption that dealers
+ * are long the calls and short the puts that customers trade. Who really holds
+ * which side is not public, so this is an estimate.
+ */
 export interface GammaExposure {
   underlying: string;
   spotPrice: number;
   netGamma: number;
-  gammaFlipPrice: number;
+  /** Price nearest spot where net gamma changes sign, or null if none within 30%. */
+  gammaFlipPrice: number | null;
   gammaByStrike: { strike: number; gamma: number }[];
   totalDealerGamma: number;
   marketMakerPositioning: 'long_gamma' | 'short_gamma' | 'neutral';
   expectedVolatility: 'low' | 'medium' | 'high';
-  /**
-   * False when the feed carried no Greeks, as Deribit's bulk endpoint does not.
-   * The gamma figures are then zero for want of data, not because exposure is flat.
-   */
+  /** False when no contract had an implied volatility: gamma is then zero for want of data. */
   greeksAvailable: boolean;
 }
 
@@ -157,6 +160,72 @@ const CACHE_TTL = {
 // Block trade threshold (notional value in USD)
 const BLOCK_TRADE_THRESHOLD = 100000;
 const UNUSUAL_SIZE_MULTIPLIER = 5; // 5x average = unusual
+
+// =============================================================================
+// Greeks
+// =============================================================================
+
+const YEAR_MS = 365 * 24 * 60 * 60 * 1000;
+const DERIBIT_EXPIRY_HOUR_MS = 8 * 60 * 60 * 1000; // 08:00 UTC
+
+const normalPdf = (x: number) => Math.exp(-x * x / 2) / Math.sqrt(2 * Math.PI);
+
+/** Abramowitz and Stegun 26.2.17, within 7.5e-8. */
+function normalCdf(x: number): number {
+  const k = 1 / (1 + 0.2316419 * Math.abs(x));
+  const tail = normalPdf(x) * k *
+    (0.31938153 + k * (-0.356563782 + k * (1.781477937 + k * (-1.821255978 + k * 1.330274429))));
+  return x >= 0 ? 1 - tail : tail;
+}
+
+export interface Greeks {
+  delta: number;
+  /** Change in delta per $1 move. */
+  gamma: number;
+  /** USD per day. */
+  theta: number;
+  /** USD per volatility point. */
+  vega: number;
+}
+
+/**
+ * Black-76 Greeks per contract, from the forward price and mark IV Deribit
+ * publishes. Its bulk endpoint leaves the Greeks out, and asking for them one
+ * contract at a time would take about 900 requests. All zero without an IV or
+ * after expiry.
+ */
+export function black76Greeks(
+  type: 'call' | 'put',
+  forward: number,
+  strike: number,
+  ivPercent: number,
+  years: number
+): Greeks {
+  if (!(forward > 0 && strike > 0 && ivPercent > 0 && years > 0)) {
+    return { delta: 0, gamma: 0, theta: 0, vega: 0 };
+  }
+  const iv = ivPercent / 100;
+  const deviation = iv * Math.sqrt(years);
+  const d1 = (Math.log(forward / strike) + (deviation * deviation) / 2) / deviation;
+  const density = normalPdf(d1);
+  return {
+    delta: type === 'call' ? normalCdf(d1) : normalCdf(d1) - 1,
+    gamma: density / (forward * deviation),
+    theta: -(forward * density * iv) / (2 * Math.sqrt(years)) / 365,
+    vega: (forward * density * Math.sqrt(years)) / 100,
+  };
+}
+
+/** Forward price of the first expiry: the closest to spot, as later ones carry more interest. */
+function nearestForward(tickers: OptionTicker[]): number {
+  return tickers.reduce((first, t) =>
+    t.contract.expiryTimestamp < first.contract.expiryTimestamp ? t : first
+  ).underlyingPrice;
+}
+
+function yearsToExpiry(contract: OptionContract, now: number): number {
+  return (contract.expiryTimestamp + DERIBIT_EXPIRY_HOUR_MS - now) / YEAR_MS;
+}
 
 // =============================================================================
 // Deribit API Functions
@@ -198,16 +267,18 @@ async function fetchDeribitTickers(currency: string = 'BTC'): Promise<OptionTick
       const expiry = parseExpiryDate(parts[1]);
       if (!expiry) return null;
       
+      const contract: OptionContract = {
+        symbol: s.instrument_name,
+        underlying: currency,
+        strike,
+        expiry,
+        expiryTimestamp: new Date(expiry).getTime(),
+        type,
+        exchange: 'deribit',
+      };
+      
       return {
-        contract: {
-          symbol: s.instrument_name,
-          underlying: currency,
-          strike,
-          expiry,
-          expiryTimestamp: new Date(expiry).getTime(),
-          type,
-          exchange: 'deribit',
-        },
+        contract,
         markPrice: s.mark_price * s.underlying_price, // Convert from BTC to USD
         markIV: s.mark_iv,
         bidPrice: (s.bid_price || 0) * s.underlying_price,
@@ -220,10 +291,7 @@ async function fetchDeribitTickers(currency: string = 'BTC'): Promise<OptionTick
         lastSize: 0,
         volume24h: s.volume || 0,
         openInterest: s.open_interest || 0,
-        delta: 0,
-        gamma: 0,
-        theta: 0,
-        vega: 0,
+        ...black76Greeks(type, s.underlying_price, strike, s.mark_iv, yearsToExpiry(contract, now)),
         underlyingPrice: s.underlying_price,
         timestamp: now,
       };
@@ -458,7 +526,7 @@ export async function getVolatilitySurface(underlying: string = 'BTC'): Promise<
   // Get unique strikes and expiries
   const strikeSet = new Set<number>();
   const expirySet = new Set<string>();
-  const spotPrice = tickers[0]?.underlyingPrice || 0;
+  const spotPrice = nearestForward(tickers);
   
   for (const ticker of tickers) {
     strikeSet.add(ticker.contract.strike);
@@ -641,16 +709,19 @@ export async function getGammaExposure(underlying: string = 'BTC'): Promise<Gamm
     throw new Error('No options data available');
   }
 
-  const spotPrice = tickers[0]?.underlyingPrice || 0;
+  const spotPrice = nearestForward(tickers);
   
+  const now = Date.now();
+  // Gamma per $1 times price is per 100% move; times price again is in USD
+  const exposure = (gamma: number, ticker: OptionTicker, price: number) =>
+    (ticker.contract.type === 'call' ? 1 : -1) * gamma * ticker.openInterest * price * price * 0.01;
+
   // Aggregate gamma by strike
   const gammaMap = new Map<number, number>();
   let netGamma = 0;
   
   for (const ticker of tickers) {
-    // Market makers are typically short options = short gamma
-    // Positive OI with positive gamma means dealers are short gamma
-    const dealerGamma = -ticker.gamma * ticker.openInterest * spotPrice;
+    const dealerGamma = exposure(ticker.gamma, ticker, spotPrice);
     netGamma += dealerGamma;
     
     const existing = gammaMap.get(ticker.contract.strike) || 0;
@@ -661,18 +732,36 @@ export async function getGammaExposure(underlying: string = 'BTC'): Promise<Gamm
     .map(([strike, gamma]) => ({ strike, gamma }))
     .sort((a, b) => a.strike - b.strike);
   
-  // Find gamma flip price (where gamma changes sign)
-  let gammaFlipPrice = spotPrice;
-  let prevGamma = 0;
-  let cumulativeGamma = 0;
-  
-  for (const { strike, gamma } of gammaByStrike) {
-    cumulativeGamma += gamma;
-    if (prevGamma * cumulativeGamma < 0) {
-      gammaFlipPrice = strike;
-      break;
+  // Gamma flip: revalue every contract with the price moved in 1% steps
+  const open = tickers.filter(t => t.openInterest > 0 && t.markIV > 0);
+  const netGammaAt = (move: number) => {
+    const price = spotPrice * (1 + move);
+    return open.reduce((sum, t) => {
+      const { gamma } = black76Greeks(
+        t.contract.type,
+        t.underlyingPrice * (1 + move),
+        t.contract.strike,
+        t.markIV,
+        yearsToExpiry(t.contract, now)
+      );
+      return sum + exposure(gamma, t, price);
+    }, 0);
+  };
+  let gammaFlipPrice: number | null = null;
+  const atSpot = netGammaAt(0);
+  let up = atSpot;
+  let down = atSpot;
+  for (let step = 1; step <= 30 && atSpot !== 0 && gammaFlipPrice === null; step++) {
+    const nextUp = netGammaAt(step / 100);
+    const nextDown = netGammaAt(-step / 100);
+    // Linear between the two steps around the sign change
+    if (up * nextUp < 0) {
+      gammaFlipPrice = spotPrice * (1 + (step - 1 + up / (up - nextUp)) / 100);
+    } else if (down * nextDown < 0) {
+      gammaFlipPrice = spotPrice * (1 - (step - 1 + down / (down - nextDown)) / 100);
     }
-    prevGamma = cumulativeGamma;
+    up = nextUp;
+    down = nextDown;
   }
   
   const positioning = netGamma > 1000000 ? 'long_gamma' : 
@@ -768,7 +857,7 @@ export async function getOptionsDashboard(underlying: string = 'BTC'): Promise<O
     alerts.push({
       type: 'gamma_flip',
       severity: 'warning',
-      message: 'Market makers are short gamma - expect increased volatility',
+      message: 'Market makers are estimated to be short gamma - expect increased volatility',
       data: { netGamma: gamma.netGamma, flipPrice: gamma.gammaFlipPrice },
       timestamp: now,
     });
