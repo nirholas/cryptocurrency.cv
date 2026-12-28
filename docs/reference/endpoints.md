@@ -1,6 +1,6 @@
 # API Endpoints
 
-> The complete endpoint list (394 routes) grouped by area, the JSON response format, and worked examples for the AI endpoints. The interactive version lives at https://cryptocurrency.cv/developers and the narrative reference is [docs/API.md](../API.md).
+> The main endpoints grouped by area (all 398 are in [docs/API.md](../API.md)), the JSON response format, and worked examples for the AI endpoints. The interactive version lives at https://cryptocurrency.cv/developers and the narrative reference is [docs/API.md](../API.md).
 >
 > Moved here from the project README. Back to the [reference index](https://github.com/nirholas/cryptocurrency.cv/blob/main/README.md).
 
@@ -125,6 +125,10 @@ curl "https://cryptocurrency.cv/api/bitcoin?lang=zh-CN"
 | `/api/analyze` | News with topic classification |
 | `/api/stats` | Analytics & statistics |
 | `/api/sources` | List all sources |
+| `/api/sources/leaderboard` | Sources ranked by how often they publish a story first |
+| `/api/stories` | Stories covered by several sources, grouped together |
+| `/api/stories/{id}` | One story with every article that covers it |
+| `/api/article?url=` | One article: summary, excerpt and metadata (also `id` or `slug`) |
 | `/api/health` | API & feed health status |
 | `/status` | System status dashboard (UI) |
 | `/api/rss` | Aggregated RSS feed |
