@@ -1,14 +1,14 @@
 # News Sources
 
-Free Crypto News aggregates content from **358 professional crypto and financial news sources** across 30 categories, in **18 languages**.
+cryptocurrency.cv collects news from **300+ crypto and financial sources** in 30 categories, in English and 18 other languages.
 
-The catalog is public: `GET /api/sources` returns every one of them, with no key and no token. The numbers on this page come from `RSS_SOURCES` in `src/lib/crypto-news.ts`, which is the single source of truth.
+The catalog is public: `GET /api/sources` returns every one of them without a key. Some are paused because their feeds stopped working; each entry says so. The numbers on this page come from `RSS_SOURCES` in `src/lib/crypto-news.ts`, which is the single source of truth.
 
 ## Source Statistics
 
 | Metric | Count |
 |--------|-------|
-| **Total Sources** | 358 |
+| **Sources in the catalog** | 300+ |
 | **International Sources** | 75 |
 | **Categories** | 30 |
 | **Languages** | 18 |
@@ -390,7 +390,7 @@ News in 17 non-English languages:
 
 ### List All Sources
 
-Public. No API key, no token, no browser `User-Agent`: a plain `curl` is the intended way to call it.
+No key needed. Filters: `category`, `tier` (`tier1` to `tier4` or a number), `status` (`active`, `unavailable`, `unknown`, `quarantined`, `disabled`) and `search`. With `page` or `limit` (up to 500) the list comes in pages.
 
 ```bash
 curl https://cryptocurrency.cv/api/sources
@@ -409,47 +409,41 @@ Response:
       "status": "unknown"
     }
   ],
-  "count": 358,
+  "count": 1,
+  "total": 1,
   "statusChecked": false
 }
 ```
 
-`status` is `"unknown"` and `statusChecked` is `false` because the catalog is
-returned without probing any feed.
+(One entry shown.) `status` is what each feed answered when this server last fetched it; `unknown` means it has not been fetched since the server started. `statusChecked` is `false` while every feed is unknown.
 
 ### Live Feed Status
 
-Only the live probe needs a token, because it fires a HEAD request at all 358 feeds:
-
 ```bash
-curl "https://cryptocurrency.cv/api/sources?status=true&token=$SOURCES_TOKEN"
-```
-
-Without the token that variant answers `403 INVALID_TOKEN` and tells you to drop
-`?status=true`. For per-feed availability with no token at all, use the free
-health endpoint instead:
-
-```bash
+# Every feed with its last result
 curl https://cryptocurrency.cv/api/sources/health
+
+# Only feeds whose last check failed
+curl "https://cryptocurrency.cv/api/sources/health?status=failing"
 ```
 
-### Filter by Category
+### Filter News by Source
 
 ```bash
-curl https://cryptocurrency.cv/api/news?source=coindesk,theblock
+curl "https://cryptocurrency.cv/api/news?source=coindesk"
 ```
 
-### Filter by Category
+### Filter News by Category
 
 ```bash
-curl https://cryptocurrency.cv/api/news?category=defi
+curl "https://cryptocurrency.cv/api/news?category=defi"
 ```
 
 ### International News
 
 ```bash
 # Get news in specific language
-curl https://cryptocurrency.cv/api/news/international?lang=es
+curl "https://cryptocurrency.cv/api/news/international?language=es"
 
 # Get all international news
 curl https://cryptocurrency.cv/api/news/international
@@ -459,8 +453,8 @@ curl https://cryptocurrency.cv/api/news/international
 
 ## Source Categories
 
-Counts below are the number of sources carrying each `category` value in
-`RSS_SOURCES`, and sum to 358.
+Counts are the approximate number of sources with each `category` value in
+`RSS_SOURCES`.
 
 | Category | Description | Count |
 |----------|-------------|-------|
@@ -492,7 +486,7 @@ Counts below are the number of sources carrying each `category` value in
 | `stablecoin` | USDC, USDT, and peg coverage | 6 |
 | `ai_crypto` | AI and crypto intersection | 6 |
 | `fintech` | Payments and fintech | 5 |
-| `social` | Social and community | 3 |
+| `social` | Community | 3 |
 | `quant` | Quantitative research | 2 |
 
 ---
@@ -597,8 +591,7 @@ Frankfurter / exchangerate.host 🔓 (fiat FX) ➕
 3. Keyless sources get a lower priority than keyed ones only when the keyed
    source is more complete — otherwise put the free one first.
 
-Prefer keyless sources: they need no secret, never expire, and keep the free
-tier of the platform genuinely free.
+Prefer keyless sources: they need no secret and do not expire.
 
 ---
 
@@ -606,4 +599,4 @@ tier of the platform genuinely free.
 
 - [API Reference](./API.md) - News endpoints
 - [Internationalization](./INTERNATIONALIZATION.md) - Multi-language support
-- [Real-Time](./REALTIME.md) - WebSocket streaming
+- [Real-Time](./REALTIME.md) - Event streams

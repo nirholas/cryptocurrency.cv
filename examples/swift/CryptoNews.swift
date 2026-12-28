@@ -143,7 +143,7 @@ struct CryptoNewsClient {
         return result.signals
     }
 
-    /// Large transfers.
+    /// Large BTC and ETH transfers.
     func whaleAlerts(minUsd: Int = 1_000_000, limit: Int = 20) async throws -> [WhaleAlert] {
         struct Result: Decodable { let alerts: [WhaleAlert] }
         let result: Result = try await get(

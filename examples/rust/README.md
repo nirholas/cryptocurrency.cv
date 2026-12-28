@@ -1,144 +1,55 @@
-# Rust Examples
+# Rust examples
 
-Comprehensive examples for the Free Crypto News Rust SDK.
+Five small programs that share one client, [`common.rs`](common.rs). They use reqwest, serde and tokio.
 
-## Prerequisites
+## Run
 
 ```bash
-# Install Rust
-curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh
-
-# Add to Cargo.toml
-[dependencies]
-fcn-sdk = "0.2"
-tokio = { version = "1", features = ["full"] }
+cd examples/rust
+cargo run --bin basic
 ```
 
-## Examples
+| Program | Shows | Routes |
+| ------- | ----- | ------ |
+| [`basic`](basic.rs) | News, search, trending topics, prices, Fear & Greed | `/api/news`, `/api/search`, `/api/trending`, `/api/prices`, `/api/fear-greed` |
+| [`trading`](trading.rs) | Signals, funding rates, liquidations, large transfers | `/api/signals`, `/api/funding`, `/api/liquidations`, `/api/whale-alerts` |
+| [`ai_features`](ai_features.rs) | Digest, sentiment, answers to questions | `/api/digest`, `/api/sentiment`, `/api/ask` |
+| [`portfolio`](portfolio.rs) | Value of your holdings and news about them | `/api/portfolio`, `/api/portfolio/performance` |
+| [`streaming`](streaming.rs) | New articles as they arrive | `/api/sse` |
 
-### Basic Usage
-```bash
-cargo run --example basic
-```
-Demonstrates core functionality: news, search, trending, market data, and categories.
+| Variable | Use |
+| -------- | --- |
+| `CRYPTO_NEWS_API_KEY` | Your key. Without one, `/api/news` returns at most 3 articles and `/api/prices` 3 coins |
+| `CRYPTO_NEWS_URL` | Your own server, for example `http://localhost:3000` |
 
-### Trading Intelligence
-```bash
-cargo run --example trading
-```
-Trading-focused features: signals, whale alerts, funding rates, liquidations, arbitrage, orderbook.
+## Use the client
 
-### AI Features
-```bash
-cargo run --example ai_features
-```
-AI-powered analysis: sentiment, digest, narratives, claims verification, Q&A.
-
-### Real-Time Streaming
-```bash
-cargo run --example streaming --features websocket
-```
-WebSocket streaming: live news, prices, whale alerts, and combined event streams.
-
-### Portfolio Management
-```bash
-cargo run --example portfolio
-```
-Portfolio tracking: valuation, allocation, watchlists, alerts, history, tax reporting.
-
-## Quick Start
+Copy `common.rs` next to your program.
 
 ```rust
-use fcn_sdk::{Client, NewsFilter};
+mod common;
+
+use common::{Articles, Client, Result};
+use serde_json::Value;
 
 #[tokio::main]
-async fn main() -> Result<(), Box<dyn std::error::Error>> {
-    // Initialize client (no API key needed)
-    let client = Client::new(None)?;
-    
-    // Get latest news
-    let news = client.get_news(Some(NewsFilter {
-        limit: Some(10),
-        ticker: Some("BTC".to_string()),
-        ..Default::default()
-    })).await?;
-    
-    for article in news.articles {
-        println!("[{}] {}", article.source, article.title);
+async fn main() -> Result<()> {
+    let client = Client::from_env();
+
+    let news: Articles = client
+        .get("/api/news", &[("limit", "3"), ("category", "bitcoin")])
+        .await?;
+    for article in &news.articles {
+        println!("{}: {}", article.source, article.title);
     }
-    
-    // Get trending
-    let trending = client.get_trending(Some(10)).await?;
-    for item in trending.trending {
-        println!("${}: {} mentions", item.symbol, item.mentions);
-    }
-    
-    // AI features
-    let digest = client.get_digest().await?;
-    println!("Market Mood: {}", digest.market_mood);
-    
+
+    // Any other route: read the answer as a Value, or into your own struct
+    let gas: Value = client.get("/api/gas", &[]).await?;
+    println!("{gas}");
     Ok(())
 }
 ```
 
-## Features
+`get` and `post` return an error with the status and the answer when a request fails. The API has no hosted WebSocket: the streaming example uses Server-Sent Events and connects again when the server closes the stream.
 
-Enable optional features in `Cargo.toml`:
-
-```toml
-[dependencies]
-fcn-sdk = { version = "0.2", features = ["websocket", "tracing"] }
-```
-
-| Feature | Description |
-|---------|-------------|
-| `websocket` | Real-time streaming (default) |
-| `tracing` | Debug logging with tracing |
-| `full` | All features |
-
-## Error Handling
-
-```rust
-use fcn_sdk::{Client, FcnError};
-
-async fn example() {
-    let client = Client::new(None).unwrap();
-    
-    match client.get_news(None).await {
-        Ok(news) => println!("Got {} articles", news.count),
-        Err(FcnError::RateLimited { retry_after }) => {
-            println!("Rate limited, retry in {} seconds", retry_after);
-        }
-        Err(FcnError::ApiError { status, message }) => {
-            println!("API error {}: {}", status, message);
-        }
-        Err(e) => println!("Error: {}", e),
-    }
-}
-```
-
-## Async Runtime
-
-The SDK requires Tokio async runtime:
-
-```rust
-#[tokio::main]
-async fn main() {
-    // Your code here
-}
-```
-
-Or with custom runtime:
-
-```rust
-fn main() {
-    let rt = tokio::runtime::Runtime::new().unwrap();
-    rt.block_on(async {
-        // Your code here
-    });
-}
-```
-
-## API Reference
-
-See the [full API documentation](https://cryptocurrency.cv/docs/sdk/rust).
+All routes: [endpoint list](../../docs/reference/endpoints.md). Limits without a key are per IP address: 120 requests an hour on news, prices, signals and trending topics, 20 on the others. Keys: https://cryptocurrency.cv/keys

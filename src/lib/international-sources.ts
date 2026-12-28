@@ -1203,7 +1203,7 @@ async function fetchMultipleInternationalSources(
 // ═══════════════════════════════════════════════════════════════
 
 export interface InternationalNewsOptions {
-  language?: 'ko' | 'zh' | 'ja' | 'es' | 'pt' | 'de' | 'fr' | 'ru' | 'tr' | 'it' | 'nl' | 'pl' | 'id' | 'vi' | 'th' | 'ar' | 'all';
+  language?: 'ko' | 'zh' | 'ja' | 'es' | 'pt' | 'de' | 'fr' | 'ru' | 'tr' | 'it' | 'nl' | 'pl' | 'id' | 'vi' | 'th' | 'ar' | 'hi' | 'fa' | 'all';
   region?: 'asia' | 'europe' | 'latam' | 'mena' | 'sea' | 'all';
   limit?: number;
 }

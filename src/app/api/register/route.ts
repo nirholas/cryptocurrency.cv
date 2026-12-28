@@ -26,6 +26,7 @@ import {
   API_KEY_TIERS,
   isKvConfigured,
 } from '@/lib/api-keys';
+import { CURRENT_NETWORK, getNetworkDisplayName } from '@/lib/x402/config';
 
 export const runtime = 'nodejs';
 
@@ -152,7 +153,7 @@ export async function GET() {
     endpoint: '/api/register',
     status: 'Free key registration is discontinued',
     description:
-      'Free API keys are no longer issued. Use x402 micropayment ($0.001/req in USDC on Base) ' +
+      'Free API keys are no longer issued. Use x402 micropayment ($0.001/req in USDC) ' +
       'for pay-per-request access, or subscribe to Pro ($29/mo) or Enterprise ($99/mo) for a key.',
 
     freePreview: {
@@ -172,7 +173,7 @@ export async function GET() {
 
     x402: {
       price: '$0.001 per request',
-      currency: 'USDC on Base (EIP-155:8453)',
+      currency: `USDC on ${getNetworkDisplayName()} (${CURRENT_NETWORK})`,
       description: 'No key needed — include x402 payment header on any API request',
       docs: 'https://x402.org',
     },
@@ -227,7 +228,7 @@ export async function POST(request: NextRequest) {
         {
           error: 'Free key registration discontinued',
           message:
-            'Free API keys are no longer issued. Use x402 micropayment ($0.001/req in USDC on Base) ' +
+            'Free API keys are no longer issued. Use x402 micropayment ($0.001/req in USDC) ' +
             'or subscribe to a Pro key ($29/mo) at /api/keys/upgrade.',
           alternatives: {
             sample: '/api/sample — free preview (2 headlines, 2 prices)',

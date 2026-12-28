@@ -1,154 +1,54 @@
-# Swift Examples
+# Swift example
 
-Comprehensive Swift examples for iOS, macOS, watchOS, and tvOS.
+A client in one file, [`CryptoNews.swift`](CryptoNews.swift), with a short demo. It uses only Foundation and async/await.
 
-## Requirements
-
-- Swift 5.9+
-- iOS 15+ / macOS 12+ / watchOS 8+ / tvOS 15+
-
-## Quick Start
-
-### Command Line
+## Run
 
 ```bash
 cd examples/swift
-swift run
+swift run                      # headlines, prices, Fear & Greed, large transfers
+swift run CryptoNews stream    # new articles as they arrive
 ```
 
-### Xcode
+| Variable | Use |
+| -------- | --- |
+| `CRYPTO_NEWS_API_KEY` | Your key. Without one, `/api/news` returns at most 3 articles and `/api/prices` 3 coins |
+| `CRYPTO_NEWS_URL` | Your own server, for example `http://localhost:3000` |
 
-1. Open `Package.swift` in Xcode
-2. Run the target
-
-## Usage
-
-### Basic Client
+## Use the client
 
 ```swift
-import Foundation
-
 let client = CryptoNewsClient()
 
-// Get latest news
-let news = try await client.getNews(limit: 10)
-for article in news {
-    print("📰 \(article.title)")
+for article in try await client.news(limit: 3, category: "bitcoin") {
+    print("\(article.source): \(article.title)")
 }
 
-// Get Fear & Greed Index
-let fg = try await client.getFearGreed()
-print("😰 \(fg.classification): \(fg.value)")
+let prices = try await client.prices("bitcoin", "ethereum")
+print(prices["bitcoin"]?.usd ?? 0)
 
-// Get Bitcoin sentiment
-let sentiment = try await client.getSentiment(asset: "BTC")
-print("🎯 \(sentiment.label)")
-
-// Search news
-let results = try await client.searchNews(query: "ethereum ETF")
-
-// Get trading signals
-let signals = try await client.getSignals()
-
-// Get whale alerts  
-let whales = try await client.getWhaleAlerts()
-
-// Ask AI
-let answer = try await client.ask(question: "What is Bitcoin?")
+let mood = try await client.fearGreed()
+print(mood.value, mood.valueClassification)
 ```
 
-### WebSocket Streaming
+| Method | Route |
+| ------ | ----- |
+| `news` | `/api/news` |
+| `search` | `/api/search` |
+| `trending` | `/api/trending` |
+| `prices` | `/api/prices` |
+| `fearGreed` | `/api/fear-greed` |
+| `signals` | `/api/signals` |
+| `whaleAlerts` | `/api/whale-alerts` |
+| `ask` | `/api/ask` |
+| `streamNews` | `/api/sse` |
 
-```swift
-let stream = CryptoNewsStream()
+`streamNews` reads the event stream. The server looks for new articles every 60 seconds and closes long connections, so call it again when it returns. There is no hosted WebSocket.
 
-stream.onConnect = {
-    print("🔌 Connected!")
-}
+## Other routes and limits
 
-stream.onNews = { article in
-    print("📰 \(article.title)")
-}
+The client covers the most used routes. For any other, use its general `get` method with a path from the [endpoint list](../../docs/reference/endpoints.md).
 
-stream.onPrice = { price in
-    print("💹 \(price.symbol): $\(price.price)")
-}
+Without a key an IP address gets 120 requests an hour on news, prices, signals and trending topics, and 20 an hour on search, transfers and questions. Keys: https://cryptocurrency.cv/keys. A failed request throws `APIError` with the status and the answer.
 
-stream.onWhale = { whale in
-    print("🐋 \(whale.symbol): $\(whale.usdValue)")
-}
-
-stream.connect()
-stream.subscribe(to: "news")
-stream.subscribe(to: "prices")
-stream.subscribe(to: "whales")
-```
-
-### SwiftUI Integration
-
-```swift
-import SwiftUI
-
-struct ContentView: View {
-    @StateObject private var viewModel = NewsViewModel()
-    
-    var body: some View {
-        NavigationStack {
-            List(viewModel.articles) { article in
-                VStack(alignment: .leading) {
-                    Text(article.title)
-                        .font(.headline)
-                    Text(article.source)
-                        .font(.caption)
-                        .foregroundColor(.secondary)
-                }
-            }
-            .navigationTitle("Crypto News")
-            .refreshable {
-                await viewModel.loadNews()
-            }
-        }
-        .task {
-            await viewModel.loadNews()
-        }
-    }
-}
-```
-
-## Available Methods
-
-### News
-| Method | Description |
-|--------|-------------|
-| `getNews(limit:source:)` | Get latest news |
-| `searchNews(query:limit:)` | Search news |
-| `getBitcoinNews(limit:)` | Bitcoin-specific news |
-| `getBreakingNews()` | Breaking news only |
-| `getTrending(hours:)` | Trending topics |
-
-### Market
-| Method | Description |
-|--------|-------------|
-| `getFearGreed()` | Fear & Greed Index |
-| `getPrices(symbols:)` | Current prices |
-
-### AI
-| Method | Description |
-|--------|-------------|
-| `getSentiment(asset:)` | Sentiment analysis |
-| `getDigest()` | AI-generated digest |
-| `ask(question:)` | Ask AI about crypto |
-
-### Trading
-| Method | Description |
-|--------|-------------|
-| `getSignals(limit:)` | Trading signals |
-| `getWhaleAlerts(limit:)` | Large transactions |
-
-## iOS App Example
-
-See the included `NewsListView` SwiftUI view for a complete iOS app example.
-
-## License
-
-MIT
+To use the client in an app, copy the file and delete the `Demo` struct at the end. Do not put a key in an app you give to others: call the API from your own server instead.

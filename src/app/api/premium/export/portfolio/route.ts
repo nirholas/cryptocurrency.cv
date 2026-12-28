@@ -110,7 +110,7 @@ async function handler(
       return NextResponse.json(
         {
           error: 'Portfolio not found',
-          message: `No portfolio data found for ID: ${portfolioId}. Create a portfolio first via POST /api/premium/portfolio.`,
+          message: `No portfolio data found for ID: ${portfolioId}.`,
         },
         { status: 404 },
       );

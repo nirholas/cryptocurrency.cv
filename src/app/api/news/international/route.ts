@@ -14,7 +14,7 @@
  * GET /api/news/international
  * 
  * Fetches and optionally translates news from 50+ international crypto news sources
- * across 16 languages and 5 regions.
+ * across 18 languages and 5 regions.
  */
 
 import { type NextRequest } from 'next/server';
@@ -35,13 +35,14 @@ import { intParam } from '@/lib/query-params';
 export const runtime = 'edge';
 export const revalidate = 300; // 5 minutes
 
-// Valid language values (16 languages)
+// Valid language values (18 languages)
 const VALID_LANGUAGES = [
   'ko', 'zh', 'ja',           // East Asia
   'es', 'pt',                  // Latin America
   'de', 'fr', 'ru', 'tr', 'it', 'nl', 'pl', // Europe
   'id', 'vi', 'th',           // Southeast Asia
-  'ar',                        // Middle East
+  'hi',                        // South Asia
+  'ar', 'fa',                  // Middle East
   'all'
 ] as const;
 type ValidLanguage = typeof VALID_LANGUAGES[number];
@@ -54,7 +55,7 @@ type ValidRegion = typeof VALID_REGIONS[number];
  * GET /api/news/international
  * 
  * Query Parameters:
- * - language: ko | zh | ja | es | pt | de | fr | ru | tr | it | nl | pl | id | vi | th | ar | all (default: all)
+ * - language: ko | zh | ja | es | pt | de | fr | ru | tr | it | nl | pl | id | vi | th | hi | ar | fa | all (default: all)
  * - translate: true | false (default: false)
  * - limit: 1-100 (default: 20)
  * - region: asia | europe | latam | mena | sea | all (default: all)

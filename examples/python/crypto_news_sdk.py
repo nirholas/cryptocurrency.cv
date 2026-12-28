@@ -129,7 +129,7 @@ class CryptoNewsAPI:
         return self.get("/api/ask", q=question)
 
     def whale_alerts(self, min_usd=1_000_000, limit=20):
-        """Large transfers."""
+        """Large BTC and ETH transfers."""
         return self.get("/api/whale-alerts", minValue=min_usd, limit=limit)["alerts"]
 
 

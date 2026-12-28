@@ -14,7 +14,7 @@
  * POST /api/keys/upgrade — Upgrade an API key tier via x402 USDC payment
  *
  * This bridges the x402 payment system with the API key tier system.
- * Users pay with USDC on Base to upgrade their key from free → pro → enterprise.
+ * Users pay with USDC to upgrade their key from free → pro → enterprise.
  *
  * Authentication: API key via X-API-Key header
  *
@@ -81,7 +81,7 @@ export async function GET(request: NextRequest) {
       method: 'x402',
       currency: 'USDC',
       network: 'Base (eip155:8453)',
-      description: 'Pay with USDC on Base blockchain via x402 protocol',
+      description: 'Pay with USDC via x402 protocol',
       instructions: [
         'Include x-api-key header with your current key',
         'POST to /api/keys/upgrade with { "targetTier": "pro" }',

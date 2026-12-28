@@ -15,13 +15,13 @@ class DeFi
     }
 
     /**
-     * Get DeFi total value locked data.
+     * Get DeFi total value locked, with the largest protocols and yields.
      *
      * @return Response
      */
     public function tvl(): Response
     {
-        return new Response($this->http->get('/api/defi/tvl'));
+        return new Response($this->http->get('/api/defi/summary'));
     }
 
     /**

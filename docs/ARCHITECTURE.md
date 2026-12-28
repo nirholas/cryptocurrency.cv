@@ -1,6 +1,6 @@
 # Architecture
 
-Free Crypto News is a Next.js application built with the App Router, TypeScript, and Tailwind CSS. It aggregates crypto news from 300+ RSS/Atom feeds and exposes the data as a JSON REST API, embeddable widgets, real-time streams, and AI-ready endpoints.
+cryptocurrency.cv is a Next.js application built with the App Router, TypeScript and Tailwind CSS. It collects crypto news from 300+ sources and serves it, with market data, as web pages, a JSON API, feeds, event streams and embeddable widgets.
 
 ---
 
@@ -9,22 +9,47 @@ Free Crypto News is a Next.js application built with the App Router, TypeScript,
 | Layer | Technology |
 |-------|-----------|
 | Framework | Next.js 16 (App Router) |
-| Language | TypeScript 5.9 |
-| UI | React 19 + Tailwind CSS 4 |
-| Styling | next-themes (dark mode), Framer Motion |
-| API Runtime | Vercel Edge Runtime (82% of routes) |
-| Database | Drizzle ORM + Neon (serverless Postgres) |
-| Caching | Vercel KV / Upstash Redis (in-memory fallback) |
-| Background Jobs | Inngest (event-driven functions) |
-| Observability | OpenTelemetry (traces + metrics via OTLP HTTP), Pino (structured logging) |
-| Archive | Static JSON files — `archive/` |
-| Search | `archive/indexes/` + full-text route + RAG vector search |
-| Internationalisation | `next-intl` (42 locales) |
-| AI | Google Gemini, OpenAI, Anthropic, Groq (pluggable providers) |
-| Payments | x402 (crypto-native HTTP 402 payments) |
-| Testing | Vitest (unit), Playwright (E2E), Storybook 10 (visual) |
-| Package manager | pnpm (install) + Bun (scripts) |
+| Language | TypeScript 6 |
+| UI | React 19, Tailwind CSS 4, Recharts |
+| Validation | Zod |
+| Database (optional) | Postgres through Drizzle ORM |
+| Cache | In-memory in each process, plus Redis/Valkey or a KV REST store when configured |
+| Background jobs | systemd timers calling `/api/cron/*`; Inngest functions when Inngest keys are set |
+| Observability | OpenTelemetry (OTLP HTTP), Pino (JSON logs) |
+| Internationalization | `next-intl` |
+| AI | Groq, Cerebras, OpenRouter, Gemini, NVIDIA and others, tried in turn; OpenAI and Anthropic when their keys are set |
+| Payments | x402 (USDC on Arbitrum One) |
+| Testing | Vitest (unit), Playwright (end to end) |
+| Package manager | pnpm |
 | Docs site | MkDocs (Material theme) |
+
+---
+
+## Hosting
+
+The public site runs on one Oracle Cloud server:
+
+```
+visitor
+   |
+   v
+Caddy            TLS, HTTP/3
+   |
+   v
+nginx            shared cache for anonymous answers
+   |
+   v
+app replicas     Next.js containers, several per server
+   |
+   v
+Valkey           data the replicas share (rate limits, caches)
+
+systemd timers   run the cron routes and a watchdog
+```
+
+`up.sh` builds a commit, starts new replicas next to the live ones, checks them with real requests and only then switches nginx over. A commit that fails its checks never receives a visitor. See [deploy/oracle/README.md](https://github.com/nirholas/cryptocurrency.cv/blob/main/deploy/oracle/README.md).
+
+nginx keeps the site's own answers apart from the shorter anonymous sample, and never stores answers to requests that carry a key or a payment.
 
 ---
 
@@ -32,425 +57,263 @@ Free Crypto News is a Next.js application built with the App Router, TypeScript,
 
 ```
 src/
-├── app/                         # Next.js App Router
-│   ├── [locale]/                # i18n wrapper — all user-facing pages
-│   │   ├── page.tsx             # Homepage — latest news feed
-│   │   ├── article/[slug]/      # Article detail
-│   │   ├── category/[slug]/     # Category feed
-│   │   ├── source/[source]/     # Source feed
-│   │   ├── coin/[coinId]/       # Coin-specific news
-│   │   ├── search/              # Full-text search
-│   │   ├── read/                # Reading mode
-│   │   └── ...
-│   ├── api/                     # 150+ API routes (mostly Edge Runtime)
-│   │   ├── news/                # /api/news — main news feed
-│   │   ├── search/              # /api/search — full-text search
-│   │   ├── article/             # /api/article — AI summary, extraction
-│   │   ├── market/              # /api/market — price data, charts
-│   │   ├── ai/                  # /api/ai — sentiment, summaries, RAG
-│   │   ├── onchain/             # /api/onchain — on-chain metrics, whale alerts
-│   │   ├── defi/                # /api/defi — yields, TVL, DEX volumes
-│   │   ├── sentiment/           # /api/sentiment — market sentiment analysis
-│   │   ├── sse/                 # /api/sse — Server-Sent Events stream
-│   │   ├── rss/ , atom/ , opml/ # Feed endpoints (RSS, Atom, OPML)
-│   │   ├── v1/ , v2/            # Versioned stable endpoints
-│   │   ├── og/                  # /api/og — dynamic Open Graph images
-│   │   ├── cron/                # Scheduled jobs (archive sync, sentiment)
-│   │   └── ...
-│   └── layout.tsx               # Root layout + providers
-├── components/                  # 170+ React components
-│   ├── cards/                   # ArticleCardLarge/Medium/Small/List
-│   ├── rag-chat/                # RAG chat interface
-│   ├── charts/                  # Market charts (Recharts)
-│   ├── admin/                   # Admin dashboard components
-│   ├── ui/                      # Base primitives (Button, Modal, …)
+├── proxy.ts                     # Middleware pipeline (see Request flow)
+├── middleware/                  # Its steps: keys, x402, rate limits, CORS, bots
+├── app/
+│   ├── [locale]/                # User-facing pages
+│   ├── embed/                   # Embeddable views
+│   ├── api/                     # API routes, one route.ts per path
+│   │   ├── news/                # /api/news, /api/news/stream, /international
+│   │   ├── search/              # /api/search
+│   │   ├── article/ , archive/  # Single articles, historical archive
+│   │   ├── market/ , prices/    # Prices, coins, charts
+│   │   ├── defi/ , l2/          # DeFi news and summary, layer 2
+│   │   ├── trading/ , funding/  # Trading data
+│   │   ├── whale-alerts/ , gas/ # On-chain data
+│   │   ├── ai/ , ask/ , rag/    # AI answers and retrieval
+│   │   ├── sse/                 # Server-Sent Events stream
+│   │   ├── rss/ , atom/ , opml/ # Feeds
+│   │   ├── mcp/                 # Hosted MCP server (69 tools)
+│   │   ├── v1/ , premium/       # Routes for API keys and x402
+│   │   └── cron/                # archive, warm, expire-subscriptions
 │   └── ...
-├── hooks/                       # Custom React hooks
-├── i18n/                        # Internationalization config
-├── types/                       # TypeScript type definitions
-├── __tests__/                   # Unit tests
-└── lib/                         # 200+ library modules
-    ├── archive-v2.ts            # Archive read/write helpers
-    ├── distributed-cache.ts     # Redis / in-memory cache abstraction
-    ├── news-sources.ts          # Source registry (300+ feeds)
-    ├── rate-limiter.ts          # Distributed rate limiting
-    ├── ai/                      # AI service integrations
-    ├── market/                  # Market data providers
-    ├── analytics/               # Analytics and metrics
-    ├── security/                # Security utilities
-    ├── rag/                     # RAG pipeline (embeddings, vector search)
+├── components/                  # React components
+├── hooks/                       # React hooks
+├── i18n/                        # Locale list and routing
+└── lib/
+    ├── crypto-news.ts           # Source list, feed fetching, aggregation
+    ├── distributed-cache.ts     # Cache with stale-while-revalidate
+    ├── article-store.ts         # Saved articles on the server's disk
+    ├── archive-v2.ts            # Archive queries
+    ├── ai-provider.ts           # AI provider chain
+    ├── db/                      # Drizzle schema, queries, migrations
+    ├── openapi/                 # OpenAPI document and shared wording
+    ├── rag/                     # Retrieval pipeline
+    ├── x402/                    # Payment gate and prices
     └── ...
 
-archive/                         # Static JSON data store
-├── index.json                   # Latest ~1000 articles
-├── articles/                    # Individual article JSON files
-├── indexes/                     # Source / category / date indexes
-├── market/                      # Hourly market snapshots
-├── social/                      # Social sentiment data
-├── onchain/                     # On-chain metrics
-├── predictions/                 # Market predictions archive
-├── search/                      # Search index data
-├── snapshots/                   # Point-in-time snapshots
-└── YYYY/MM/DD/                  # Daily archives (2021–present)
-
-mcp/                             # MCP server (TypeScript, builds to dist/)
-├── src/tools.ts                 # 59-tool registry, one entry per REST route
-├── src/resources.ts             # 6 MCP resources
-├── src/prompts.ts               # 3 MCP prompts
-├── src/index.ts                 # stdio transport (Claude Desktop, Cursor)
-└── src/http.ts                  # Streamable HTTP transport (self-hosting)
-                                 # hosted route lives at src/app/api/mcp/route.ts (69 tools)
-
-sdk/                             # Official SDKs (13 languages)
-├── python/ , typescript/ , go/  # Tier 1 SDKs
-├── react/                       # React hooks & components
-├── php/ , ruby/ , rust/         # Community SDKs
-├── java/ , kotlin/ , swift/     # Mobile / JVM SDKs
-├── csharp/ , r/                 # Specialised SDKs
-└── javascript/                  # Vanilla JS SDK
-
-widget/                          # Embeddable HTML widgets
-├── crypto-news-widget.html      # Full news widget
-├── carousel.html / carousel.js  # News carousel
-└── ticker.html / ticker.js      # Price ticker
-
-scripts/                         # Build, archive, and automation scripts
-public/                          # Static assets
-├── sw.js                        # Service Worker (offline + push notifications)
-└── manifest.json                # PWA manifest
+mcp/                             # Local MCP server package (59 tools)
+sdk/                             # Client libraries
+widget/                          # Embeddable widgets (news, carousel, ticker)
+examples/                        # Example programs
+messages/                        # UI translations, one JSON file per locale
+deploy/oracle/                   # Scripts for the server
+scripts/                         # Build, archive and maintenance scripts
+ws-server.js                     # Optional WebSocket server for self-hosting
 ```
 
 ---
 
 ## Request flow
 
-```
-Browser / API client
-        │
-        ▼
-  Vercel Edge CDN
-        │  cache hit → returns immediately
-        │  cache miss ↓
-        ▼
-  Next.js Edge Route Handler
-        │
-        ├──► archive/ (static JSON reads)      ← fastest path
-        ├──► distributed-cache (Redis / KV)    ← hot data
-        └──► upstream RSS feeds / price APIs   ← on cache miss
-```
+Caddy and nginx answer what the shared cache holds. Everything else reaches the app, where `src/proxy.ts` runs these steps in order:
+
+1. Redirects and embed routes
+2. Request ID and security headers
+3. Trusted-caller checks (signed server requests, the site's own pages)
+4. CORS preflight
+5. Request validation and bot detection
+6. Locale routing for pages
+7. API key lookup
+8. x402 payment gate
+9. Rate limiting
+
+The route handler then reads from memory, the shared cache, the archive or an upstream feed or API.
 
 ---
 
-## Caching strategy
+## Caching
 
-The `distributed-cache.ts` module provides a unified interface with **stale-while-revalidate** semantics:
+`src/lib/distributed-cache.ts` offers one interface with **stale-while-revalidate**: an expired entry is served for a short extra time while a fresh one is fetched. Its presets, in seconds:
 
-```
-newsCache        TTL 5 min  | stale 1 min
-marketCache      TTL 1 min  | stale 30 s
-aiCache          TTL 1 hour | stale 5 min
-translationCache TTL 24 h   | stale 1 h
-```
+| Preset | Fresh | Stale |
+|--------|-------|-------|
+| `REALTIME` | 60 | 15 |
+| `PRICES` | 120 | 30 |
+| `NEWS` | 600 | 120 |
+| `AI` | 1,800 | 300 |
+| `STATIC` | 86,400 | 3,600 |
+| `TRANSLATIONS` | 604,800 | 86,400 |
 
-In development it falls back to an in-memory LRU cache. In production it uses `KV_REST_API_URL` (Upstash Redis / Vercel KV).
+It uses a KV REST store when `KV_REST_API_URL` is set and process memory otherwise. `src/lib/redis.ts` connects to Redis or Valkey when `REDIS_URL` is set; replicas use it to share rate limits and data.
 
 ---
 
 ## Data pipeline
 
 ```
-RSS / Atom feeds (358 sources)
-        │  archive scripts (scripts/)
-        ▼
-archive/articles/*.json          (individual articles)
-        │
-archive/index.json               (rolling latest)
-        │
-archive/indexes/                 (source, category, date)
-        │
-/api/v2/news → Next.js routes → clients
+RSS / Atom feeds (300+ sources)
+        |
+        v
+src/lib/crypto-news.ts     fetch, parse, remove duplicates, sort
+        |
+        +--> memory and shared cache --> /api/news, pages, streams
+        |
+        +--> /api/cron/archive --> articles/YYYY-MM.jsonl on disk
+                                        |
+                                        v
+                                   /api/archive, article pages
 ```
 
-Archive scripts run via cron (GitHub Actions / Railway cron) and commit updated JSON. The Next.js app reads from the static archive — there is no database.
+Feeds only list their newest items, so `/api/cron/archive` saves each new article to the directory in `ARTICLE_STORE_DIR`. All replicas on the server share it.
+
+The historical archive (from September 2017) is published on the repository's `archive-data` branch as monthly JSONL files with indexes. Set `ARCHIVE_BASE_URL` to read it from a mirror with the same layout. `/api/archive` filters it by `start_date` and `end_date`.
 
 ---
 
-## AI / RAG architecture
+## AI and retrieval
 
 ```
-User query
-    │
-    ▼
-/api/ai/chat  (Edge)
-    │
-    ├──► Vector search → archive/search/ index
-    │         (cosine similarity over article embeddings)
-    │
-    ├──► Retrieved article chunks (context)
-    │
-    └──► LLM (OpenAI / Anthropic) with injected context
-              │
-              ▼
-         Streaming response → client
+question
+   |
+   v
+/api/rag/ask  or  /api/rag/stream
+   |
+   +--> retrieval: matching news articles
+   |
+   +--> AI provider chain, with those articles as context
+   |
+   v
+answer with sources
 ```
+
+`/api/rag/search` returns the matching articles without an answer, and `/api/rag/similar/[articleId]` finds related ones. `/api/ask` is the simpler question endpoint.
+
+`src/lib/ai-provider.ts` tries the configured providers in turn, so one provider's outage or used-up quota does not stop the feature. When no provider can answer, AI routes return an error.
 
 ---
 
-## Image fallback chain
+## Storage
 
-All article cards use a three-tier image strategy:
+| Store | Holds | Needed? |
+|-------|-------|---------|
+| Process memory | Caches | Always present |
+| Redis or Valkey (`REDIS_URL`) | Rate limits and data shared by replicas | Optional; without it each process counts alone |
+| KV REST store (`KV_REST_API_URL`) | API keys, usage counts and cached data | Optional; key features need it |
+| Postgres (`DATABASE_URL`) | Accounts, keys, imported archive | Optional; archive and search fall back to files |
+| Disk (`ARTICLE_STORE_DIR`) | Articles saved since launch | Optional |
 
-1. **Article's own image** (`imageUrl` from RSS)
-2. **Unsplash fallback** — deterministic crypto photo keyed to the source name (`src/lib/unsplash-fallback.ts`)
-3. **Source gradient** — coloured gradient + source initial letter (`src/components/cards/CardImage.tsx`)
-
----
-
-## Internationalisation
-
-`next-intl` wraps all user-facing routes under `[locale]`. 42 locales are supported. Translation files live in `messages/`. The `i18n:translate` script auto-translates docs via the API.
-
----
-
-## Database & storage architecture
-
-The project uses a **hybrid storage** approach:
-
-```
-                    ┌───────────────────────┐
-                    │   Neon (Postgres)      │
-                    │   via Drizzle ORM      │
-                    │   • User data          │
-                    │   • API keys           │
-                    │   • Predictions        │
-                    │   • Analytics          │
-                    └───────────┬───────────┘
-                                │
-    ┌───────────────────────────┼───────────────────────────┐
-    │                           │                           │
-    ▼                           ▼                           ▼
-┌───────────┐          ┌───────────────┐          ┌───────────────┐
-│  Archive  │          │ Upstash Redis │          │  In-memory    │
-│  (JSON)   │          │  / Vercel KV  │          │  LRU cache    │
-│ • Articles│          │ • Hot data    │          │ • Dev fallback│
-│ • Indexes │          │ • Rate limits │          │ • Single-node │
-│ • Market  │          │ • Sessions    │          │               │
-│ • Social  │          │ • Counters    │          │               │
-└───────────┘          └───────────────┘          └───────────────┘
-```
-
-### Storage backend priority
-
-The `distributed-cache.ts` module auto-selects the best available backend:
-
-1. **Vercel KV** — when `KV_REST_API_URL` is set (Vercel deployments)
-2. **Upstash Redis** — when `UPSTASH_REDIS_REST_URL` is set
-3. **In-memory LRU** — automatic fallback (development, single-instance)
-
-### Drizzle ORM
-
-Database schema is managed with Drizzle Kit. Migrations live in `drizzle/`:
+The database schema is `src/lib/db/schema.ts`, with migrations in `src/lib/db/migrations`:
 
 ```bash
-bun run db:generate   # Generate migration from schema changes
-bun run db:migrate    # Apply pending migrations
-bun run db:push       # Push schema directly (dev only)
-bun run db:studio     # Open Drizzle Studio GUI
+pnpm run db:generate   # Generate a migration from schema changes
+pnpm run db:migrate    # Apply pending migrations
+pnpm run db:push       # Push the schema directly (development only)
+pnpm run db:studio     # Open Drizzle Studio
 ```
+
+See [Database](DATABASE.md).
 
 ---
 
 ## Rate limiting
 
-The API implements a **distributed sliding-window** rate limiter:
+| Caller | Limit |
+|--------|-------|
+| No key, free-tier routes (news, prices, sources, market coins, archive, feeds and similar) | 120 requests/hour per IP |
+| No key, every other route | 20 requests/hour per IP (10 for browsers) |
+| Pro key | 50,000 requests/day, 500/minute |
+| Enterprise key | 500,000 requests/day, 2,000/minute |
+| x402 payment | Billed per request |
 
-| Tier | Limit | Window | Description |
-|------|-------|--------|-------------|
-| Anonymous (no key) | 10 req | 1 hour | `/api/sample` only |
-| x402 micropayment | Unlimited | — | $0.001/req in USDC on Arbitrum One |
-| Pro API key | 50,000 req | 1 day | Pro subscribers ($29/mo) |
-| Enterprise key | 500,000 req | 1 day | Enterprise customers ($99/mo) |
-| Internal / SperaxOS | Unlimited | — | Server-to-server |
+Costly groups of routes (AI, retrieval, export and others) also have limits of 5 to 30 requests a minute. The values are in `src/middleware/config.ts`.
 
-> **Free API keys are no longer issued.** All endpoints except `/api/sample` require payment.
+Keys are sold at [cryptocurrency.cv/keys](https://cryptocurrency.cv/keys). Free keys are no longer issued. See [Premium](PREMIUM.md) and [x402](X402.md).
 
-Expensive endpoints (AI, export, search, backtest) also have per-route limits (5–30 req/min 
-depending on the endpoint) applied in addition to the tier limit.
-
-Rate limit state is stored in Redis (or in-memory fallback). Response headers include:
+Responses carry:
 
 ```
-X-RateLimit-Limit: 100
+X-RateLimit-Limit: 120
 X-RateLimit-Remaining: 87
-X-RateLimit-Reset: 1709312400
+X-RateLimit-Reset: 2026-03-01T12:00:00.000Z
 ```
 
 ---
 
-## Real-time architecture
+## Real-time data
 
-```
-                  ┌──────────────────────┐
-                  │   Clients            │
-                  │   (browsers, bots)   │
-                  └──────┬───────┬───────┘
-                         │       │
-      SSE (Vercel)──────┘       └──────WebSocket (Railway/Docker)
-                         │       │
-            ┌────────────▼──┐  ┌─▼────────────────┐
-            │ /api/sse      │  │ ws-server.js      │
-            │ Edge Runtime  │  │ Node.js process   │
-            │ event: news   │  │ rooms: topics,    │
-            │ event: break  │  │   coins, #general │
-            │ event: price  │  │ auto-reconnect    │
-            └────────────┬──┘  └─┬────────────────┘
-                         │       │
-                         ▼       ▼
-                   ┌─────────────────┐
-                   │  News pipeline  │
-                   │  (RSS ingest +  │
-                   │   archive sync) │
-                   └─────────────────┘
-```
+| Stream | Content |
+|--------|---------|
+| `/api/sse` | New and breaking articles, checked every 60 seconds |
+| `/api/news/stream` | New articles |
+| `/api/prices/stream` | Prices of chosen coins |
+| `/api/market/stream` | Market overview |
 
-- **SSE** (Server-Sent Events) — primary real-time channel on Vercel (Edge Runtime, no WebSocket support)
-- **WebSocket** — full-duplex channel available on Railway / Docker / self-hosted deployments
-- **Push notifications** — VAPID-based web push via Service Worker
+These are Server-Sent Events. The public site has no WebSocket endpoint; `ws-server.js` is a separate Node.js process for people who host their own copy. Browser push notifications use VAPID keys and the service worker. See [Real-Time](REALTIME.md).
 
 ---
 
-## Error handling strategy
+## Errors
 
-### API routes
-
-All API routes follow a consistent error response format:
+Most routes answer errors in this form (`src/lib/api-error.ts`):
 
 ```json
 {
-  "error": "Human-readable message",
+  "error": "Rate limit exceeded",
   "code": "RATE_LIMIT_EXCEEDED",
-  "status": 429,
-  "timestamp": "2026-03-01T12:00:00Z"
+  "message": "Additional details",
+  "timestamp": "2026-03-01T12:00:00.000Z",
+  "retryAfter": 1800
 }
 ```
 
-Standard HTTP status codes:
-
-| Code | Meaning |
-|------|---------|
-| 200 | Success |
-| 400 | Bad request (invalid parameters) |
-| 401 | Authentication required |
-| 402 | Payment required (x402 premium endpoints) |
-| 404 | Resource not found |
+| Status | Meaning |
+|--------|---------|
+| 400 | Invalid parameters |
+| 401 | Missing or invalid key |
+| 402 | Payment required (x402) |
+| 404 | Not found |
+| 422 | Valid request that cannot be answered |
 | 429 | Rate limit exceeded |
-| 500 | Internal server error |
-| 503 | Upstream source unavailable |
+| 500 | Internal error |
+| 502, 503, 504 | An upstream source or a required service is not available |
 
-### Graceful degradation
-
-The app is designed to work with **zero external dependencies**:
-
-- No Redis → in-memory cache
-- No database → archive JSON as primary store
-- No AI key → AI endpoints return helpful error messages
-- No upstream RSS → serves cached/archived articles
+The app starts without any external service: no Redis means memory caching, no database means file-based archive reads, and no AI key means AI routes answer with an error while the rest works.
 
 ---
 
 ## Observability
 
-### OpenTelemetry
-
-Instrumentation is configured in `instrumentation.ts`:
-
-```
-App → OTLP HTTP exporter → Collector → Backend (Jaeger, Grafana, etc.)
-```
-
-Traces cover:
-- Incoming HTTP requests
-- Outgoing fetch calls (RSS feeds, price APIs)
-- Cache hits/misses
-- Database queries
-
-### Structured logging
-
-[Pino](https://github.com/pinojs/pino) is used for JSON-structured logs:
-
-```json
-{"level":30,"time":1709312400,"msg":"RSS fetch completed","source":"coindesk","articles":12,"duration":340}
-```
-
-### Health endpoint
-
-`/api/health` returns system status:
-
-```json
-{
-  "status": "healthy",
-  "uptime": 86400,
-  "cache": "redis",
-  "version": "1.x.x",
-  "timestamp": "2026-03-01T12:00:00Z"
-}
-```
+- **Tracing**: `instrumentation.ts` exports OpenTelemetry data over OTLP HTTP.
+- **Logs**: Pino writes JSON logs.
+- **`/api/health`**: `status` (`healthy`, `degraded` or `unhealthy`), `version`, `build`, `uptime` and one entry per check under `checks`.
+- **`/api/version`**: version, commit and build time.
 
 ---
 
-## Security architecture
+## Security
 
-### Defence in depth
+- Content Security Policy and other security headers set in the middleware
+- CORS preflight for GET, POST and OPTIONS
+- Request validation in the middleware and Zod schemas in routes
+- Sanitizing of HTML from feeds
+- Secrets only in environment variables
+- CodeQL, Gitleaks and dependency updates on GitHub
 
-```
-Client → Vercel Edge CDN (DDoS protection, WAF)
-       → Security headers middleware (CSP, HSTS, X-Frame-Options)
-       → Rate limiter (sliding-window, per-IP or per-key)
-       → Input validation (Zod schemas)
-       → Route handler logic
-       → Output sanitization
-```
-
-Key security measures:
-- **Content Security Policy** — restrictive CSP via middleware
-- **CORS** — configurable allowed origins
-- **Input validation** — Zod schemas on all user input
-- **Output encoding** — prevents XSS in rendered content
-- **Dependency scanning** — Dependabot + CodeQL
-- **Secret management** — environment variables only, never committed
-
-See [Security Policy](SECURITY.md) for vulnerability reporting.
+See [Security Policy](SECURITY.md) for how to report a problem.
 
 ---
 
-## CI/CD pipeline
+## Checks and build
 
-The project deploys via **platform-native CI/CD** (no GitHub Actions):
-
-| Platform | Trigger | Pipeline |
-|----------|---------|----------|
-| Vercel | Git push to `main` | Build → Deploy → Health check |
-| Railway | Git push to `main` | Nixpacks build → Deploy |
-| Docker | Manual `docker build` | Multi-stage Dockerfile |
-
-### Build process
+`.github/workflows/ci.yml` runs lint, type check, unit tests and a build on pushes and pull requests to `main`. Deploying is a separate step on the server (see Hosting).
 
 ```bash
-pnpm install          # Install dependencies
-bun run build         # Next.js production build (standalone output)
-bun run start         # Start production server
+pnpm install       # Install dependencies
+pnpm run build     # Production build
+pnpm run start     # Start the production server
 ```
 
-The standalone output (`next.config.js: output: 'standalone'`) produces a minimal Node.js server with all dependencies bundled — ideal for Docker containers.
+With `DOCKER_BUILD=1` the build produces a standalone server for the Docker image.
 
 ---
 
 ## Related docs
 
-- [Scaling](SCALING.md) — caching tiers, edge runtime, load handling
-- [Database](DATABASE.md) — storage backends, Drizzle ORM, migrations
-- [Developer Guide](DEVELOPER-GUIDE.md) — component reference, extending the app
-- [API Reference](API.md) — endpoint catalogue (398 endpoints)
-- [Deployment](DEPLOYMENT.md) — hosting options and configuration
-- [Real-Time](REALTIME.md) — SSE, WebSocket, push notifications
-- [Security](SECURITY.md) — security policy and reporting
+- [Scaling](SCALING.md): caching, replicas, load tests
+- [Database](DATABASE.md): storage backends, Drizzle ORM, migrations
+- [Developer Guide](DEVELOPER-GUIDE.md): components, extending the app
+- [API Reference](API.md): endpoint catalogue
+- [Deployment](DEPLOYMENT.md): hosting options and configuration
+- [Real-Time](REALTIME.md): event streams, WebSocket server, push notifications
+- [Security](SECURITY.md): security policy and reporting

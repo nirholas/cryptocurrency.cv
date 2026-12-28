@@ -82,7 +82,7 @@ def get_exchange_flows(coin=None):
 
 
 def get_whales(coin=None, min_usd=None, limit=None):
-    """Large transfers. min_usd is in USD."""
+    """Large BTC and ETH transfers. min_usd is in USD."""
     return request("GET", "/api/whales", coin=coin, min_usd=min_usd, limit=limit)
 
 

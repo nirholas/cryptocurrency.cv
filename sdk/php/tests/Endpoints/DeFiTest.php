@@ -10,7 +10,7 @@ class DeFiTest extends TestCase
 {
     public function testTvlReturnsResponse(): void
     {
-        $http = $this->mockHttp(['totalTvl' => 180000000000, 'chains' => []]);
+        $http = $this->mockHttp(['totalTvl' => 180000000000, 'topProtocols' => []]);
         $defi = new DeFi($http);
         $response = $defi->tvl();
 

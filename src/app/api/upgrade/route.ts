@@ -43,7 +43,7 @@ const UPGRADE_PRICING = {
     price: '29.00',
     tier: 'pro' as const,
     duration: 30, // days
-    description: 'Pro Monthly Subscription - 10,000 requests/day',
+    description: `Pro Monthly Subscription - ${API_KEY_TIERS.pro.requestsPerDay.toLocaleString('en-US')} requests/day`,
   },
 } as const;
 

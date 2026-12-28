@@ -46,7 +46,7 @@ export async function GET(request: NextRequest) {
     rateLimit: keyData.rateLimit ?? 100,
     payment: {
       scheme: 'x402',
-      note: 'Premium endpoints require per-request USDC payment on Base.',
+      note: 'Premium endpoints require per-request USDC payment.',
     },
   });
 }

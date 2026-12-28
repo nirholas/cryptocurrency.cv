@@ -227,7 +227,8 @@ Params: `limit`, `threshold`
 Estimates whether a text is AI-written. JSON body: `text` or `texts` (array), `quick`. GET returns usage.
 
 ### GET /api/citations
-Citation and source verification for claims.
+Academic papers recorded as citing this dataset. Empty until papers are added.
+Params: `action` (stats, papers, paper, author, citing-us, export)
 
 ### GET /api/compare
 Compare two assets or topics by news coverage and sentiment.
@@ -263,7 +264,8 @@ AI-generated market predictions from news analysis.
 Historical AI predictions with outcome tracking.
 
 ### GET /api/predictions/markets
-Prediction market data aggregation.
+Open crypto prediction markets on Polymarket with their probabilities, most traded today first. Read-only.
+Params: `tag` (such as bitcoin), `id`, `limit` (1-200, default 50)
 
 ---
 
@@ -480,7 +482,7 @@ Correlation between on-chain metrics and news sentiment.
 
 ### GET /api/whale-alerts
 On-chain large-transaction news and alerts.
-Params: `symbol`, `blockchain`, `minValue` (USD), `limit`
+Params: `blockchain`, `minValue` (USD), `limit`
 
 ### GET /api/whale-alerts/context
 AI-generated context for whale transactions.

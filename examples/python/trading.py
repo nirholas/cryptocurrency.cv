@@ -90,10 +90,10 @@ def get_orderbook(symbol=None, exchanges=None, depth=None, market=None):
         symbol=symbol, exchanges=exchanges, depth=depth, market=market)
 
 
-def get_whale_alerts(symbol=None, blockchain=None, min_value=None, limit=None):
-    """Large transfers. minValue is in USD."""
+def get_whale_alerts(blockchain=None, min_value=None, limit=None):
+    """Large BTC and ETH transfers. blockchain: bitcoin or ethereum. minValue is in USD."""
     return request("GET", "/api/whale-alerts",
-        symbol=symbol, blockchain=blockchain, minValue=min_value, limit=limit)
+        blockchain=blockchain, minValue=min_value, limit=limit)
 
 
 def get_unlocks(project=None, days=None, limit=None):
@@ -102,7 +102,7 @@ def get_unlocks(project=None, days=None, limit=None):
 
 
 def run_backtest(strategy=None, asset=None, start=None, end=None, capital=None):
-    """News strategy tested against past prices."""
+    """Fear and Greed strategy replayed over past prices."""
     return request("GET", "/api/backtest",
         strategy=strategy, asset=asset, start=start, end=end, capital=capital)
 

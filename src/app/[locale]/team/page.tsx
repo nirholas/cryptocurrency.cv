@@ -26,10 +26,10 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
   return generateSEOMetadata({
     title: 'Our Team',
     description:
-      'Meet the people behind Crypto Vision. Our leadership, core contributors, and open source community building the free crypto news infrastructure.',
+      'Meet the people behind Crypto Vision. Our leadership, and core contributors building the free crypto news infrastructure.',
     path: '/team',
     locale,
-    tags: ['team', 'contributors', 'masthead', 'open source', 'crypto news'],
+    tags: ['team', 'contributors', 'masthead', 'crypto news'],
   });
 }
 

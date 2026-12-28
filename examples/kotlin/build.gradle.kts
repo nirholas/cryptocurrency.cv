@@ -12,11 +12,9 @@ dependencies {
     implementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.7.3")
 }
 
-kotlin {
-    sourceSets.main {
-        kotlin.setSrcDirs(listOf(projectDir))
-        kotlin.include("CryptoNews.kt")
-    }
+kotlin.sourceSets["main"].kotlin {
+    setSrcDirs(listOf(projectDir))
+    include("CryptoNews.kt")
 }
 
 application {

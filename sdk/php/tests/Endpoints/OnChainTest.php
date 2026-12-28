@@ -12,7 +12,7 @@ class OnChainTest extends TestCase
     {
         $http = $this->mockHttp([
             'alerts' => [
-                ['hash' => '0xabc', 'amount' => 5000000, 'token' => 'USDT'],
+                ['hash' => '0xabc', 'amount' => 500, 'symbol' => 'BTC'],
             ],
         ]);
         $onchain = new OnChain($http);
@@ -24,11 +24,11 @@ class OnChainTest extends TestCase
 
     public function testGasReturnsResponse(): void
     {
-        $http = $this->mockHttp(['fast' => 25, 'standard' => 15, 'slow' => 8]);
+        $http = $this->mockHttp(['low' => ['gwei' => 8], 'medium' => ['gwei' => 15], 'high' => ['gwei' => 25]]);
         $onchain = new OnChain($http);
         $response = $onchain->gas();
 
         $this->assertInstanceOf(Response::class, $response);
-        $this->assertSame(25, $response->get('fast'));
+        $this->assertSame(25, $response->get('high')['gwei']);
     }
 }

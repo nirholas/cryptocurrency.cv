@@ -608,7 +608,7 @@ export const PAY_PER_REQUEST: PayPerRequestInfo = {
     'No subscription needed! Pay only for what you use with cryptocurrency micropayments. Perfect for occasional users and AI agents.',
   benefits: [
     'No monthly commitment',
-    'Pay in USDC on Base network',
+    'Pay in USDC',
     'Prices as low as $0.001 per request',
     'Perfect for AI agents and bots',
     'Instant access - no signup required',

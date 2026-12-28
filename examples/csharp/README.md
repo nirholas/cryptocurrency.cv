@@ -1,105 +1,54 @@
-# C# / .NET Examples
+# C# example
 
-Comprehensive C# examples for the Free Crypto News API.
+A client in one file, [`Program.cs`](Program.cs), with a short demo. It needs the .NET 8 SDK.
 
-## Requirements
-
-- .NET 8.0+
-
-## Quick Start
+## Run
 
 ```bash
 cd examples/csharp
-dotnet run
+dotnet run          # headlines, prices, Fear & Greed, large transfers
+dotnet run stream   # new articles as they arrive
 ```
 
-## Usage
+| Variable | Use |
+| -------- | --- |
+| `CRYPTO_NEWS_API_KEY` | Your key. Without one, `/api/news` returns at most 3 articles and `/api/prices` 3 coins |
+| `CRYPTO_NEWS_URL` | Your own server, for example `http://localhost:3000` |
+
+## Use the client
 
 ```csharp
-using FreeCryptoNews;
-
-// Initialize client
 using var client = new CryptoNewsClient();
 
-// Get latest news
-var news = await client.GetNewsAsync(10);
-foreach (var article in news.Data)
-{
-    Console.WriteLine($"📰 {article.Title}");
-}
+foreach (var article in await client.GetNewsAsync(limit: 3, category: "bitcoin"))
+    Console.WriteLine($"{article.Source}: {article.Title}");
 
-// Get Fear & Greed Index
-var fg = await client.GetFearGreedAsync();
-Console.WriteLine($"😰 {fg.Classification}: {fg.Value}");
+var prices = await client.GetPricesAsync("bitcoin", "ethereum");
+Console.WriteLine(prices["bitcoin"].Usd);
 
-// Get Bitcoin sentiment
-var sentiment = await client.GetSentimentAsync("BTC");
-Console.WriteLine($"🎯 {sentiment.Label} ({sentiment.Score:F2})");
+var mood = await client.GetFearGreedAsync();
+Console.WriteLine($"{mood.Value} {mood.ValueClassification}");
 
-// Search news
-var results = await client.SearchNewsAsync("ethereum ETF");
-
-// Get trading signals
-var signals = await client.GetSignalsAsync();
-
-// Get whale alerts
-var whales = await client.GetWhaleAlertsAsync();
+// Any other route
+var gas = await client.GetAsync<JsonElement>("/api/gas");
 ```
 
-## WebSocket Streaming
+| Method | Route |
+| ------ | ----- |
+| `GetNewsAsync` | `/api/news` |
+| `SearchAsync` | `/api/search` |
+| `GetTrendingAsync` | `/api/trending` |
+| `GetPricesAsync` | `/api/prices` |
+| `GetFearGreedAsync` | `/api/fear-greed` |
+| `GetSignalsAsync` | `/api/signals` |
+| `GetWhaleAlertsAsync` | `/api/whale-alerts` |
+| `AskAsync` | `/api/ask` |
+| `StreamNewsAsync` | `/api/sse` |
 
-```csharp
-using var stream = new CryptoNewsStream();
+`StreamNewsAsync` reads the event stream. The server looks for new articles every 60 seconds and closes long connections, so call it again when it returns. There is no hosted WebSocket.
 
-stream.OnNews += article => Console.WriteLine($"📰 {article.Title}");
-stream.OnPrice += price => Console.WriteLine($"💹 {price.Symbol}: ${price.Price}");
-stream.OnWhale += whale => Console.WriteLine($"🐋 {whale.Symbol}: ${whale.UsdValue:N0}");
+## Other routes and limits
 
-await stream.ConnectAsync();
-await stream.SubscribeAsync("news");
-await stream.SubscribeAsync("prices");
-await stream.SubscribeAsync("whales");
+The client covers the most used routes. For any other, use its general `GetAsync` method with a path from the [endpoint list](../../docs/reference/endpoints.md).
 
-// Keep running
-await Task.Delay(TimeSpan.FromMinutes(5));
-await stream.DisconnectAsync();
-```
-
-## Available Methods
-
-### News
-| Method | Description |
-|--------|-------------|
-| `GetNewsAsync(limit, source)` | Get latest news |
-| `SearchNewsAsync(query, limit)` | Search news |
-| `GetBitcoinNewsAsync(limit)` | Bitcoin-specific news |
-| `GetBreakingNewsAsync()` | Breaking news only |
-| `GetTrendingAsync(hours)` | Trending topics |
-
-### Market
-| Method | Description |
-|--------|-------------|
-| `GetFearGreedAsync()` | Fear & Greed Index |
-| `GetPricesAsync(symbols)` | Current prices |
-| `GetCoinAsync(symbol)` | Single coin details |
-
-### AI
-| Method | Description |
-|--------|-------------|
-| `GetSentimentAsync(asset)` | Sentiment analysis |
-| `GetDailyDigestAsync()` | AI-generated digest |
-| `AskQuestionAsync(question)` | Ask AI about crypto |
-
-### Trading
-| Method | Description |
-|--------|-------------|
-| `GetSignalsAsync(limit)` | Trading signals |
-| `GetWhaleAlertsAsync(limit)` | Large transactions |
-
-## NuGet Package
-
-Coming soon: `Install-Package FreeCryptoNews`
-
-## License
-
-MIT
+Without a key an IP address gets 120 requests an hour on news, prices, signals and trending topics, and 20 an hour on search, transfers and questions. Keys: https://cryptocurrency.cv/keys. A failed request throws `HttpRequestException` with the status code.

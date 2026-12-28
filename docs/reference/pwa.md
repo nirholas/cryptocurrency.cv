@@ -1,71 +1,36 @@
 # Progressive Web App
 
-> The installable PWA: offline support, install prompts, keyboard shortcuts, and the service worker behaviour of the web app.
->
-> Moved here from the project README. Back to the [reference index](https://github.com/nirholas/cryptocurrency.cv/blob/main/README.md).
+> cryptocurrency.cv can be installed as an app. It keeps recently read pages for offline use.
 
-## 📱 Progressive Web App (PWA)
+## Install
 
-Free Crypto News is a **fully installable PWA** that works offline!
+- **Chrome or Edge on a computer:** open [cryptocurrency.cv](https://cryptocurrency.cv) and select the install icon in the address bar.
+- **iPhone and iPad:** open the site in Safari, tap Share, then **Add to Home Screen**.
+- **Android:** open the site in Chrome, then menu, **Install app**.
 
-### Features
+The app has shortcuts to the latest, breaking and Bitcoin news, and accepts links shared from other apps.
 
-| Feature                   | Description                                     |
-| ------------------------- | ----------------------------------------------- |
-| 📲 **Installable**        | Add to home screen on any device                |
-| 📴 **Offline Mode**       | Read cached news without internet               |
-| 🔔 **Push Notifications** | Get breaking news alerts                        |
-| ⚡ **Lightning Fast**     | Aggressive caching strategies                   |
-| 🔄 **Background Sync**    | Auto-updates when back online                   |
-| 🎯 **App Shortcuts**      | Quick access to Latest, Breaking, Bitcoin       |
-| 📤 **Share Target**       | Share links directly to the app                 |
-| 🚨 **Real-Time Alerts**   | Configurable alerts for price & news conditions |
+## Offline
 
-### Install the App
+The service worker ([`public/sw.js`](https://github.com/nirholas/cryptocurrency.cv/blob/main/public/sw.js)) keeps what you have opened:
 
-**Desktop (Chrome/Edge):**
+| Content | Rule | Kept for |
+| ------- | ---- | -------- |
+| API answers | Network first, saved copy when offline | 5 minutes |
+| Styles, scripts, fonts | Saved copy first | 7 days |
+| Images | Saved copy first | 30 days |
+| Pages | Network first, then the saved copy or an offline page | 24 hours |
 
-1. Visit [cryptocurrency.cv](https://cryptocurrency.cv)
-2. Click the install icon (⊕) in the address bar
-3. Click "Install"
+## Keyboard shortcuts
 
-**iOS Safari:**
+| Keys | Action |
+| ---- | ------ |
+| `Ctrl` or `Cmd` + `K`, or `/` | Search |
+| `j`, `k` | Scroll down, up |
+| `r` | Refresh |
+| `t` | Change theme |
+| `g` then `h`, `m`, `d`, `s`, `a`, `b`, `p`, `c` or `l` | Go to a page |
+| `?` | Show every shortcut |
+| `Esc` | Close |
 
-1. Visit the site in Safari
-2. Tap Share (📤) → "Add to Home Screen"
-
-**Android Chrome:**
-
-1. Visit the site
-2. Tap the install banner or Menu → "Install app"
-
-### Service Worker Caching
-
-The PWA uses smart caching strategies:
-
-| Content       | Strategy                         | Cache Duration |
-| ------------- | -------------------------------- | -------------- |
-| API responses | Network-first                    | 5 minutes      |
-| Static assets | Cache-first                      | 7 days         |
-| Images        | Cache-first                      | 30 days        |
-| Navigation    | Network-first + offline fallback | 24 hours       |
-
-### Keyboard Shortcuts
-
-Power through news with keyboard navigation:
-
-| Shortcut  | Action                  |
-| --------- | ----------------------- |
-| `j` / `k` | Next / previous article |
-| `/`       | Focus search            |
-| `Enter`   | Open selected article   |
-| `d`       | Toggle dark mode        |
-| `g h`     | Go to Home              |
-| `g t`     | Go to Trending          |
-| `g s`     | Go to Sources           |
-| `g b`     | Go to Bookmarks         |
-| `?`       | Show all shortcuts      |
-| `Escape`  | Close modal             |
-
-📖 **Full user guide:** [docs/USER-GUIDE.md](../USER-GUIDE.md)
-
+More: [User Guide](../USER-GUIDE.md).

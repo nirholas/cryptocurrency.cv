@@ -260,7 +260,7 @@ export async function generateSignals(request: NextRequest): Promise<NextRespons
   // Validate query parameters - note: using 'coins' instead of 'coin' for backwards compatibility
   const searchParams = request.nextUrl.searchParams;
   const coinsParam = searchParams.get('coins');
-  const coins = coinsParam?.split(',') || ['bitcoin', 'ethereum'];
+  let coins = coinsParam?.split(',') || ['bitcoin', 'ethereum'];
   
   // Validate individual coin parameter if provided
   const coinParam = searchParams.get('coin');
@@ -270,6 +270,7 @@ export async function generateSignals(request: NextRequest): Promise<NextRespons
     if (!validation.success) {
       return validation.error;
     }
+    if (!coinsParam) coins = [coinParam];
   }
 
   try {

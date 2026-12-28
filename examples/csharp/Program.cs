@@ -101,7 +101,7 @@ public sealed class CryptoNewsClient : IDisposable
     public Task<Signal[]> GetSignalsAsync(int limit = 10) =>
         GetFieldAsync<Signal[]>($"/api/signals?limit={limit}", "signals");
 
-    /// <summary>Large transfers.</summary>
+    /// <summary>Large BTC and ETH transfers.</summary>
     public Task<WhaleAlert[]> GetWhaleAlertsAsync(long minUsd = 1_000_000, int limit = 20) =>
         GetFieldAsync<WhaleAlert[]>($"/api/whale-alerts?minValue={minUsd}&limit={limit}", "alerts");
 

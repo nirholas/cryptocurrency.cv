@@ -1,191 +1,39 @@
-# 🌍 Internationalization (i18n) Guide
+# Internationalization (i18n) Guide
 
-Free Crypto News supports **100+ languages** with full UI translations, API response translation, real-time content translation, and localized documentation.
-
----
-
-## 🌐 Language Coverage
-
-### Total Languages: 100+
-
-We support the widest language coverage of any crypto news aggregator, covering:
-
-- **7 RTL languages**: Arabic, Persian/Farsi, Hebrew, Kurdish, Pashto, Urdu, Yiddish
-- **15 Regional groupings**: Europe, Asia, Middle East, Africa, Americas, South Asia, Southeast Asia, Pacific & Oceania, Central Asia, Caribbean, Nordic, Baltics, Balkans, Caucasus
-- **Native script display**: All languages displayed in their native writing systems
-
-### Core Languages (Top 20 by Users)
-
-| Code | Language | Native Name | Direction | Status |
-|------|----------|-------------|-----------|--------|
-| `en` | English | English | LTR | ✅ Complete |
-| `es` | Spanish | Español | LTR | ✅ Complete |
-| `zh-CN` | Chinese (Simplified) | 简体中文 | LTR | ✅ Complete |
-| `zh-TW` | Chinese (Traditional) | 繁體中文 | LTR | ✅ Complete |
-| `hi` | Hindi | हिन्दी | LTR | ✅ Complete |
-| `ar` | Arabic | العربية | RTL | ✅ Complete |
-| `pt` | Portuguese | Português | LTR | ✅ Complete |
-| `bn` | Bengali | বাংলা | LTR | ✅ Complete |
-| `ru` | Russian | Русский | LTR | ✅ Complete |
-| `ja` | Japanese | 日本語 | LTR | ✅ Complete |
-| `ko` | Korean | 한국어 | LTR | ✅ Complete |
-| `fr` | French | Français | LTR | ✅ Complete |
-| `de` | German | Deutsch | LTR | ✅ Complete |
-| `it` | Italian | Italiano | LTR | ✅ Complete |
-| `tr` | Turkish | Türkçe | LTR | ✅ Complete |
-| `vi` | Vietnamese | Tiếng Việt | LTR | ✅ Complete |
-| `th` | Thai | ไทย | LTR | ✅ Complete |
-| `id` | Indonesian | Bahasa Indonesia | LTR | ✅ Complete |
-| `fa` | Persian | فارسی | RTL | ✅ Complete |
-| `he` | Hebrew | עברית | RTL | ✅ Complete |
-
-### All Supported Languages by Region
-
-<details>
-<summary><b>🇪🇺 Europe (25 languages)</b></summary>
-
-| Code | Language | Native Name |
-|------|----------|-------------|
-| `en` | English | English |
-| `de` | German | Deutsch |
-| `fr` | French | Français |
-| `es` | Spanish | Español |
-| `it` | Italian | Italiano |
-| `pt` | Portuguese | Português |
-| `nl` | Dutch | Nederlands |
-| `pl` | Polish | Polski |
-| `ru` | Russian | Русский |
-| `uk` | Ukrainian | Українська |
-| `cs` | Czech | Čeština |
-| `sk` | Slovak | Slovenčina |
-| `hu` | Hungarian | Magyar |
-| `ro` | Romanian | Română |
-| `bg` | Bulgarian | Български |
-| `hr` | Croatian | Hrvatski |
-| `sr` | Serbian | Српски |
-| `sl` | Slovenian | Slovenščina |
-| `mk` | Macedonian | Македонски |
-| `bs` | Bosnian | Bosanski |
-| `sq` | Albanian | Shqip |
-| `el` | Greek | Ελληνικά |
-| `be` | Belarusian | Беларуская |
-| `ga` | Irish | Gaeilge |
-| `cy` | Welsh | Cymraeg |
-
-</details>
-
-<details>
-<summary><b>🇯🇵 Asia (15 languages)</b></summary>
-
-| Code | Language | Native Name |
-|------|----------|-------------|
-| `zh-CN` | Chinese (Simplified) | 简体中文 |
-| `zh-TW` | Chinese (Traditional) | 繁體中文 |
-| `ja` | Japanese | 日本語 |
-| `ko` | Korean | 한국어 |
-| `mn` | Mongolian | Монгол |
-| `vi` | Vietnamese | Tiếng Việt |
-| `th` | Thai | ไทย |
-| `id` | Indonesian | Bahasa Indonesia |
-| `ms` | Malay | Bahasa Melayu |
-| `tl` | Filipino | Tagalog |
-| `my` | Burmese | မြန်မာ |
-| `km` | Khmer | ខ្មែរ |
-| `lo` | Lao | ລາວ |
-
-</details>
-
-<details>
-<summary><b>🇮🇳 South Asia (10 languages)</b></summary>
-
-| Code | Language | Native Name |
-|------|----------|-------------|
-| `hi` | Hindi | हिन्दी |
-| `bn` | Bengali | বাংলা |
-| `ta` | Tamil | தமிழ் |
-| `te` | Telugu | తెలుగు |
-| `mr` | Marathi | मराठी |
-| `gu` | Gujarati | ગુજરાતી |
-| `kn` | Kannada | ಕನ್ನಡ |
-| `ml` | Malayalam | മലയാളം |
-| `pa` | Punjabi | ਪੰਜਾਬੀ |
-| `ur` | Urdu | اردو |
-| `si` | Sinhala | සිංහල |
-| `ne` | Nepali | नेपाली |
-
-</details>
-
-<details>
-<summary><b>🇸🇦 Middle East (7 languages)</b></summary>
-
-| Code | Language | Native Name | Direction |
-|------|----------|-------------|-----------|
-| `ar` | Arabic | العربية | RTL |
-| `fa` | Persian | فارسی | RTL |
-| `he` | Hebrew | עברית | RTL |
-| `tr` | Turkish | Türkçe | LTR |
-| `ku` | Kurdish | Kurdî | RTL |
-| `ps` | Pashto | پښتو | RTL |
-
-</details>
-
-<details>
-<summary><b>🌍 Africa (15 languages)</b></summary>
-
-| Code | Language | Native Name |
-|------|----------|-------------|
-| `sw` | Swahili | Kiswahili |
-| `am` | Amharic | አማርኛ |
-| `ha` | Hausa | Hausa |
-| `yo` | Yoruba | Yorùbá |
-| `ig` | Igbo | Igbo |
-| `zu` | Zulu | isiZulu |
-| `xh` | Xhosa | isiXhosa |
-| `af` | Afrikaans | Afrikaans |
-| `sn` | Shona | chiShona |
-| `rw` | Kinyarwanda | Kinyarwanda |
-| `so` | Somali | Soomaali |
-| `mg` | Malagasy | Malagasy |
-| `ny` | Chichewa | Chichewa |
-| `lg` | Luganda | Luganda |
-
-</details>
-
-<details>
-<summary><b>🌎 Americas (5 languages)</b></summary>
-
-| Code | Language | Native Name |
-|------|----------|-------------|
-| `en` | English | English |
-| `es` | Spanish | Español |
-| `pt` | Portuguese | Português |
-| `fr` | French | Français |
-| `ht` | Haitian Creole | Kreyòl Ayisyen |
-
-</details>
-
-<details>
-<summary><b>🏝️ Pacific & Oceania</b></summary>
-
-| Code | Language | Native Name |
-|------|----------|-------------|
-| `mi` | Māori | Te Reo Māori |
-| `sm` | Samoan | Gagana Samoa |
-| `to` | Tongan | Lea Faka-Tonga |
-| `fj` | Fijian | Vosa Vakaviti |
-
-</details>
+The website has 98 interface languages, and news routes can translate headlines and descriptions.
 
 ---
 
-## 🔄 Real-time Translation API
+## Interface languages
 
-For dynamic content that can't be pre-translated, we provide a real-time translation API.
+The list is `locales` in `src/i18n/config.ts`:
 
-### Translation Endpoint
+| Region | Codes |
+|--------|-------|
+| Western Europe | `en` `de` `fr` `es` `pt` `pt-BR` `it` `nl` `da` `sv` `no` `fi` `is` |
+| Eastern Europe | `ru` `pl` `cs` `sk` `hu` `ro` `bg` `hr` `sl` `sr` `bs` `mk` `uk` `be` `lt` `lv` `et` |
+| Middle East | `ar` `fa` `he` `tr` `ku` `ps` |
+| South Asia | `hi` `bn` `pa` `gu` `mr` `ta` `te` `kn` `ml` `or` `ne` `si` `ur` |
+| East Asia | `zh-CN` `zh-TW` `ja` `ko` `mn` |
+| Southeast Asia | `vi` `th` `id` `ms` `tl` `my` `km` `lo` `jv` `su` `ceb` |
+| Central Asia | `kk` `uz` `tg` `ky` `tk` `az` |
+| Africa | `sw` `am` `ha` `yo` `ig` `zu` `xh` `af` `mg` `rw` `so` |
+| Celtic and regional | `ga` `gd` `cy` `eu` `ca` `gl` `lb` `fy` `mt` |
+| Other | `eo` `la` `hy` `ka` `sq` `yi` |
+
+Seven of them are written right to left: `ar`, `fa`, `he`, `ku`, `ps`, `ur` and `yi`.
+
+The translations are made by machine and coverage differs by language. Text without a translation appears in English.
+
+---
+
+## Translating your own text
+
+`POST /api/translate` translates text you send. `GET /api/translate` lists the languages it accepts.
+
+### One text
 
 ```bash
-# Translate single text
 curl -X POST "https://cryptocurrency.cv/api/translate" \
   -H "Content-Type: application/json" \
   -d '{
@@ -193,20 +41,20 @@ curl -X POST "https://cryptocurrency.cv/api/translate" \
     "targetLocale": "ja",
     "context": "cryptocurrency news headline"
   }'
+```
 
-# Response
+```json
 {
   "original": "Bitcoin reaches new all-time high",
   "translation": "ビットコインが史上最高値を更新",
   "locale": "ja",
-  "language": "Japanese"
+  "language": "日本語"
 }
 ```
 
-### Batch Translation
+### Several texts
 
 ```bash
-# Translate multiple texts at once
 curl -X POST "https://cryptocurrency.cv/api/translate" \
   -H "Content-Type: application/json" \
   -d '{
@@ -218,8 +66,9 @@ curl -X POST "https://cryptocurrency.cv/api/translate" \
     "targetLocale": "ko",
     "context": "cryptocurrency headlines"
   }'
+```
 
-# Response
+```json
 {
   "translations": [
     "비트코인 가격 급등",
@@ -227,124 +76,41 @@ curl -X POST "https://cryptocurrency.cv/api/translate" \
     "DeFi 프로토콜 인기 상승"
   ],
   "locale": "ko",
-  "language": "Korean",
+  "language": "한국어",
   "count": 3
 }
 ```
 
-### Supported Features
-
-| Feature | Description |
-|---------|-------------|
-| **Single Translation** | Translate one text at a time |
-| **Batch Translation** | Translate up to 50 texts in one request |
-| **Context Awareness** | Provide context for better translations |
-| **Caching** | Translations are cached for 1 hour |
-| **100+ Languages** | All supported UI languages |
-
-### Translation Libraries
-
-```typescript
-// Using the content translation library
-import { translateText, translateBatch, translateArticle } from '@/lib/content-translation';
-
-// Single text
-const translated = await translateText(
-  'Breaking: Bitcoin hits $100k',
-  'es'
-);
-
-// Batch translation
-const headlines = await translateBatch(
-  ['Headline 1', 'Headline 2'],
-  'fr'
-);
-
-// Full article translation
-const article = await translateArticle({
-  title: 'Bitcoin Analysis',
-  description: 'In-depth look at BTC',
-  content: 'Full article content...',
-}, 'de');
-```
-
----
-
-## 🛠️ API Response Translation
-
-All API responses can be translated using the `Accept-Language` header or `lang` query parameter.
-
-### Using Headers
-
-```bash
-# Get news in Spanish
-curl -H "Accept-Language: es" "https://cryptocurrency.cv/api/news"
-
-# Get market data in Japanese
-curl -H "Accept-Language: ja" "https://cryptocurrency.cv/api/markets"
-```
-
-### Using Query Parameter
-
-```bash
-# Get news in Arabic
-curl "https://cryptocurrency.cv/api/news?lang=ar"
-
-# Get AI brief in Korean
-curl "https://cryptocurrency.cv/api/ai/brief?lang=ko"
-```
-
-### Localized Error Messages
-
-```typescript
-import { createLocalizedError, getErrorMessage } from '@/lib/api-translations';
-
-// Returns error in user's language
-return createLocalizedError('notFound', locale, 404);
-
-// Get translated message
-const msg = getErrorMessage('rateLimited', 'ja');
-// Returns: "レート制限を超えました。後でもう一度お試しください。"
-```
+Each text is a separate AI call, so keep batches small. A text that cannot be translated comes back unchanged. The route answers `503` when no AI provider is configured.
 
 ---
 
 ## International News Sources
 
-In addition to UI translations, we aggregate news from **75 native-language crypto news sources** across all 18 supported languages:
+The site also collects news from about 75 sources that write in 18 languages other than English:
 
-### Source Count by Language
+| Language | Notable sources |
+|----------|-----------------|
+| Chinese (`zh`) | 8BTC, Jinse Finance, Odaily, ChainNews, PANews, TechFlow, BlockBeats |
+| Korean (`ko`) | Block Media, TokenPost, CoinDesk Korea, Decenter |
+| Japanese (`ja`) | CoinPost, CoinDesk Japan, Cointelegraph Japan |
+| Spanish (`es`) | Cointelegraph Español, Diario Bitcoin, CriptoNoticias |
+| Portuguese (`pt`) | Cointelegraph Brasil, Livecoins, Portal do Bitcoin |
+| German (`de`) | BTC-ECHO, Cointelegraph Deutsch, CryptoMonday |
+| French (`fr`) | Journal du Coin, Cryptonaute, Cryptoast |
+| Italian (`it`) | Cointelegraph Italia, The Cryptonomist |
+| Russian (`ru`) | ForkLog, Bits.Media |
+| Turkish (`tr`) | Cointelegraph Türkçe, Koin Medya |
+| Dutch (`nl`) | Bitcoin Magazine NL, Crypto Insiders |
+| Polish (`pl`) | Kryptowaluty.pl, Bitcoin.pl |
+| Indonesian (`id`) | Cointelegraph Indonesia, Blockchain Media |
+| Vietnamese (`vi`) | Tạp chí Bitcoin, Coin68 |
+| Thai (`th`) | Siam Blockchain, Bitcoin Addict Thailand |
+| Arabic (`ar`) | Cointelegraph Arabic, ArabiCrypto |
+| Hindi (`hi`) | CoinSwitch, CoinDCX, WazirX, ZebPay |
+| Persian (`fa`) | Arz Digital, Mihan Blockchain, Nobitex |
 
-| Language | Sources | Notable Outlets |
-|----------|---------|-----------------|
-| Chinese (zh) | 10 | 8BTC (巴比特), Jinse Finance (金色财经), Odaily (星球日报), ChainNews, PANews, TechFlow, BlockBeats, MarsBit, Wu Blockchain, Foresight News |
-| Korean (ko) | 9 | Block Media, TokenPost, CoinDesk Korea, Decenter, Cobak, The B.Chain, Upbit Blog, Blockchain Today Korea, CryptoQuant Blog |
-| Japanese (ja) | 6 | CoinPost, CoinDesk Japan, Cointelegraph Japan, btcnews.jp, Crypto Times Japan, CoinJinja |
-| Portuguese (pt) | 5 | Cointelegraph Brasil, Livecoins, Portal do Bitcoin, BeInCrypto Brasil, Bitcoin Block |
-| Hindi (hi) | 5 | CoinSwitch, CoinDCX, WazirX, ZebPay, Crypto News India |
-| Spanish (es) | 5 | Cointelegraph Español, Diario Bitcoin, CriptoNoticias, BeInCrypto Español, Bitcoiner Today |
-| German (de) | 4 | BTC-ECHO, Cointelegraph Deutsch, Coincierge, CryptoMonday |
-| French (fr) | 4 | Journal du Coin, Cryptonaute, Cointelegraph France, Cryptoast |
-| Persian (fa) | 4 | Arz Digital (ارز دیجیتال), Mihan Blockchain, Ramz Arz, Nobitex |
-| Turkish (tr) | 3 | Cointelegraph Türkçe, Koin Medya, Coinsider |
-| Russian (ru) | 3 | ForkLog, Cointelegraph Russia, Bits.Media |
-| Italian (it) | 3 | Cointelegraph Italia, The Cryptonomist, Criptovalute.it |
-| Indonesian (id) | 3 | Cointelegraph Indonesia, Blockchain Media, Pintu Academy |
-| Vietnamese (vi) | 2 | Tạp chí Bitcoin, Coin68 |
-| Thai (th) | 2 | Siam Blockchain, Bitcoin Addict Thailand |
-| Polish (pl) | 2 | Kryptowaluty.pl, Bitcoin.pl |
-| Dutch (nl) | 2 | Bitcoin Magazine NL, Crypto Insiders |
-| Arabic (ar) | 2 | Cointelegraph Arabic, ArabiCrypto |
-
-### Regional Coverage
-
-| Region | Languages | Total Sources |
-|--------|-----------|---------------|
-| Asia | Korean, Chinese, Japanese, Hindi | 30 |
-| Europe | German, French, Russian, Turkish, Italian, Dutch, Polish | 23 |
-| Latin America | Spanish, Portuguese | 10 |
-| Southeast Asia | Indonesian, Vietnamese, Thai | 7 |
-| MENA | Arabic, Persian | 6 |
+The `language` parameter accepts all of these except `hi` and `fa`, whose articles appear when `language` is left out. `region` accepts `asia`, `europe`, `latam`, `sea` and `mena`.
 
 ### Using International Sources
 
@@ -355,44 +121,33 @@ curl "https://cryptocurrency.cv/api/news/international"
 # Get Korean news with English translation
 curl "https://cryptocurrency.cv/api/news/international?language=ko&translate=true"
 
-# Get Asian region news
+# Get news from Asia
 curl "https://cryptocurrency.cv/api/news/international?region=asia&limit=20"
 
-# Get European news without translation
+# Get European news
 curl "https://cryptocurrency.cv/api/news/international?region=europe"
 ```
 
-See [API.md](API.md#get-apinewsinternational) for full endpoint documentation.
+Articles are under `articles`. `translate=true` adds English text when translation is available; `meta.translated` tells whether it happened. `sources=true` lists the sources instead.
 
 ---
 
 ## URL Structure
 
-### Web App Routes
-
-The web app uses locale-prefixed URLs:
-
-| Locale | URL Pattern | Example |
-|--------|-------------|---------|
-| English (default) | `/` or `/en/` | `https://freecryptonews.app/` |
-| Spanish | `/es/` | `https://freecryptonews.app/es/` |
-| Japanese | `/ja/` | `https://freecryptonews.app/ja/` |
-| Arabic (RTL) | `/ar/` | `https://freecryptonews.app/ar/` |
-
-### Examples
+English has no prefix; other languages have their code in front:
 
 ```
-https://freecryptonews.app/          # English (default)
-https://freecryptonews.app/es/       # Spanish home
-https://freecryptonews.app/ja/news   # Japanese news page
-https://freecryptonews.app/ar/about  # Arabic about page (RTL)
+https://cryptocurrency.cv/            English (default)
+https://cryptocurrency.cv/es          Spanish home page
+https://cryptocurrency.cv/ja/markets  Japanese markets page
+https://cryptocurrency.cv/ar/about    Arabic about page (right to left)
 ```
 
 ---
 
 ## API Translation
 
-The API supports response translation via the `lang` parameter:
+Some news routes translate titles and descriptions when you pass `lang`:
 
 ### Basic Usage
 
@@ -407,41 +162,28 @@ curl "https://cryptocurrency.cv/api/news?lang=ja"
 curl "https://cryptocurrency.cv/api/news?lang=ar"
 ```
 
-### Response Format
+The answer's `lang` field tells which language you got. When translation fails or takes too long, the articles stay in English and `lang` is `en`.
 
 ```json
 {
   "articles": [
     {
-      "title": "Bitcoin alcanza nuevo máximo histórico",
-      "description": "El precio de Bitcoin superó los $100,000...",
+      "title": "Bitcoin alcanza un nuevo máximo histórico",
+      "description": "El precio de Bitcoin superó...",
       "source": "CoinDesk",
-      "pubDate": "2026-01-23T12:00:00Z"
+      "pubDate": "2026-01-23T12:00:00.000Z"
     }
   ],
-  "lang": "es",
-  "availableLanguages": ["en", "es", "fr", "de", "pt", "ja", "zh-CN", "zh-TW", "ko", "ar", "ru", "it", "nl", "pl", "tr", "vi", "th", "id"]
+  "totalCount": 1,
+  "lang": "es"
 }
 ```
 
-### Endpoints Supporting Translation
+An unknown code answers `400`; for `/api/news` the message lists the codes it accepts (more than 60).
 
-| Endpoint | Translation Support |
-|----------|---------------------|
-| `/api/news` | ✅ Full |
-| `/api/breaking` | ✅ Full |
-| `/api/defi` | ✅ Full |
-| `/api/bitcoin` | ✅ Full |
-| `/api/search` | ✅ Full |
-| `/api/digest` | ✅ Full |
-| `/api/archive` | ✅ Full |
-| `/api/archive/v2` | ✅ Redirect to /api/archive |
+Routes that read `lang`: `/api/news`, `/api/breaking`, `/api/bitcoin`, `/api/defi`, `/api/search`, `/api/archive`, `/api/v1/news` and `/api/v1/bitcoin`. Other routes ignore it, and no route translates by the `Accept-Language` header.
 
-### Translation Requirements
-
-- **API Key**: Requires `GROQ_API_KEY` environment variable (FREE at [console.groq.com](https://console.groq.com/keys))
-- **Auto-enabled**: Translation activates automatically when `GROQ_API_KEY` is set
-- **Fallback**: Returns English if translation fails
+If you host your own copy, translation needs at least one AI provider key, for example `GROQ_API_KEY`.
 
 ---
 
@@ -450,42 +192,18 @@ curl "https://cryptocurrency.cv/api/news?lang=ar"
 ### Project Structure
 
 ```
-free-crypto-news/
-├── messages/                    # UI translation files
-│   ├── en.json                 # English (base)
-│   ├── es.json                 # Spanish
-│   ├── fr.json                 # French
-│   ├── de.json                 # German
-│   ├── ja.json                 # Japanese
-│   ├── zh-CN.json              # Chinese Simplified
-│   ├── zh-TW.json              # Chinese Traditional
-│   ├── ko.json                 # Korean
-│   ├── ar.json                 # Arabic (RTL)
-│   ├── ru.json                 # Russian
-│   ├── it.json                 # Italian
-│   ├── nl.json                 # Dutch
-│   ├── pl.json                 # Polish
-│   ├── tr.json                 # Turkish
-│   ├── vi.json                 # Vietnamese
-│   ├── th.json                 # Thai
-│   └── id.json                 # Indonesian
-├── src/
-│   ├── i18n/                   # i18n configuration
-│   │   ├── config.ts           # Locale configuration
-│   │   ├── request.ts          # next-intl request config
-│   │   ├── navigation.ts       # i18n-aware navigation
-│   │   └── index.ts            # Exports
-│   ├── lib/
-│   │   ├── translate.ts        # API translation service
-│   │   └── source-translator.ts # International source translator
-│   └── middleware.ts           # Locale detection middleware
-├── scripts/i18n/               # Translation scripts
-│   ├── translate.js            # Auto-translate documentation
-│   └── validate.js             # Validate translation files
-├── README.md                   # English README
-├── README.es.md                # Spanish README
-├── README.ja.md                # Japanese README
-└── ...                         # Other language READMEs
+messages/                       # UI text, one JSON file per locale (en.json is the base)
+src/i18n/
+├── config.ts                   # Locale list, names, text direction
+├── request.ts                  # next-intl request config
+├── navigation.ts               # Locale-aware links and routing
+└── translated-locales.generated.ts
+src/middleware/intl.ts          # Locale routing for pages
+src/lib/
+├── translate.ts                # Translation of API answers (lang)
+├── source-translator.ts        # Translation of international news
+└── international-sources.ts    # International source list
+scripts/i18n/                   # translate.ts, validate.ts, watch.ts
 ```
 
 ### Using Translations in Components
@@ -613,24 +331,12 @@ This ensures links automatically include the current locale prefix.
 
 ### Adding RTL Support
 
-Arabic is an RTL (right-to-left) language. The layout handles this automatically:
+The layout sets `dir` from the locale. Use the helper instead of comparing codes:
 
 ```typescript
-// src/app/[locale]/layout.tsx
-import { useLocale } from 'next-intl';
+import { getLocaleDirection } from '@/i18n/config';
 
-export default function Layout({ children }) {
-  const locale = useLocale();
-  const isRTL = locale === 'ar';
-  
-  return (
-    <html lang={locale} dir={isRTL ? 'rtl' : 'ltr'}>
-      <body className={isRTL ? 'rtl' : 'ltr'}>
-        {children}
-      </body>
-    </html>
-  );
-}
+getLocaleDirection('ar'); // 'rtl'
 ```
 
 CSS considerations for RTL:
@@ -664,7 +370,7 @@ CSS considerations for RTL:
 
 ### Step 2: Add to all other locale files
 
-Add the same keys with translated values to all 17 other files.
+Add the same keys to the other files, or let the script below translate them. Missing keys show the English text.
 
 ### Step 3: Use in components
 
@@ -698,22 +404,22 @@ This checks:
 - Interpolation placeholders preserved
 - Valid JSON syntax
 
-### Auto-Translate Documentation
+### Translate the interface
 
-Translate README and documentation files:
+`i18n:translate` fills missing strings in `messages/` from `en.json`. It uses Google Gemini and reads its keys from `GOOGLE_API_KEYS` (comma-separated):
 
 ```bash
-# Translate all files
-npm run i18n:translate
+# Every locale
+GOOGLE_API_KEYS="key1,key2" npm run i18n:translate
 
-# Translate specific file
-node scripts/i18n/translate.js --file README.md
+# One locale
+GOOGLE_API_KEYS="key1" npm run i18n:translate -- --locale=ja
 
-# Translate to specific language
-node scripts/i18n/translate.js --lang ja
+# Show what would be done
+GOOGLE_API_KEYS="key1" npm run i18n:translate -- --dry-run
 ```
 
-Requires `OPENAI_API_KEY` environment variable.
+`npm run docs:translate` translates files in `docs/`.
 
 ---
 
@@ -750,7 +456,7 @@ Tests:
 
 ## Contributing Translations
 
-We welcome translation contributions! Here's how:
+Corrections from native speakers are welcome:
 
 ### 1. Fork the Repository
 
@@ -771,9 +477,9 @@ Edit files in the `messages/` directory. Each file is a JSON object with namespa
   - API, JSON, SDK, HTTP, URL
   - Bitcoin, Ethereum (cryptocurrency names)
   - DeFi, NFT, TVL (crypto acronyms)
-  - GitHub, Twitter, Discord (brand names)
+  - GitHub, CoinDesk (brand names)
 - **Match tone**: Keep the same informal but professional tone as English
-- **Test RTL**: For Arabic, ensure layout works correctly
+- **Test RTL**: For right-to-left languages, check that the layout works
 
 ### 4. Validate Your Changes
 
@@ -794,14 +500,14 @@ Create a PR with your translation improvements. Include:
 
 | Variable | Required | Description |
 |----------|----------|-------------|
-| `GROQ_API_KEY` | For API translation | Free API key from [console.groq.com](https://console.groq.com/keys). Translation is auto-enabled when set. |
-| `OPENAI_API_KEY` | For doc translation | Required for `npm run i18n:translate` script |
+| `GROQ_API_KEY` or another AI provider key | For API translation | See the AI section of `.env.example` |
+| `GOOGLE_API_KEYS` | For `npm run i18n:translate` | Google Gemini keys, comma-separated |
 
 ---
 
 ## Locale Detection
 
-The middleware automatically detects the user's preferred language:
+For pages, the middleware picks the language in this order:
 
 1. **URL path**: `/es/` → Spanish
 2. **Cookie**: `NEXT_LOCALE` cookie value
@@ -824,13 +530,13 @@ export const defaultLocale = 'es'; // Change from 'en'
 
 1. Add locale code to `src/i18n/config.ts`
 2. Create `messages/{locale}.json` with all translations
-3. Create `README.{locale}.md` (optional)
-4. Run validation: `npm run i18n:validate`
+3. Run validation: `npm run i18n:validate`
 
 ### Why isn't translation working on the API?
 
-1. Check `GROQ_API_KEY` is set
-2. Check the `lang` parameter is a supported locale
+1. Check that the route reads `lang` (see [API Translation](#api-translation))
+2. Check the `lang` value: an unknown one answers `400`
+3. On your own copy, check that an AI provider key is set
 
 ### How do I handle missing translations?
 
@@ -844,7 +550,7 @@ npm run i18n:validate
 
 ## Resources
 
-- [next-intl Documentation](https://next-intl-docs.vercel.app/)
+- [next-intl Documentation](https://next-intl.dev/)
 - [BCP 47 Language Tags](https://www.w3.org/International/articles/language-tags/)
 - [RTL Styling Guide](https://rtlstyling.com/)
 - [ICU Message Format](https://unicode-org.github.io/icu/userguide/format_parse/messages/)

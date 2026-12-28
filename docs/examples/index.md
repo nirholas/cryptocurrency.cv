@@ -1,101 +1,60 @@
 # Examples Overview
 
-Ready-to-use examples for common integrations.
+Small programs that call the API. The source of each is in [`examples/`](https://github.com/nirholas/cryptocurrency.cv/tree/main/examples).
 
-## Frontend Frameworks
+## Languages
 
-Build crypto news apps with popular frameworks.
+| Example | Contents |
+|---------|----------|
+| [React](react.md) | Components for news, prices, charts and live updates |
+| [Rust](rust.md) | News, trading data, AI routes, portfolio and streaming |
+| [C#](csharp.md) | Client in one file |
+| [Kotlin](kotlin.md) | Client in one file, for the JVM and Android |
+| [Swift](swift.md) | Client in one file |
 
-| Example | Framework | Language |
-|---------|-----------|----------|
-| [React Components](react.md) | React | TypeScript |
-| [Rust Examples](rust.md) | Tokio/Reqwest | Rust |
+Python, JavaScript, TypeScript, Go and shell examples are in the [`examples/`](https://github.com/nirholas/cryptocurrency.cv/tree/main/examples) folder. Packages for more languages: [SDKs](../sdks/index.md).
 
-## Chat Bots
+## AI
 
-Build bots that deliver crypto news to your community.
+| Example | Contents |
+|---------|----------|
+| [AI platforms](ai-platforms.md) | Set-up for Claude, ChatGPT, Cursor and others |
+| [Agents](agents.md) | Research, alert, digest and sentiment agents |
+| [LangChain](langchain.md) | News tools for LangChain |
 
-| Example | Platform | Language |
-|---------|----------|----------|
-| [Discord Bot](discord.md) | Discord | JavaScript |
-| [Slack Bot](slack.md) | Slack | JavaScript |
-| [Telegram Bot](telegram.md) | Telegram | Python |
+## Chat bots
 
-## AI & LLM
+| Example | Language |
+|---------|----------|
+| [Slack](slack.md) | JavaScript |
+| [Discord](discord.md) | JavaScript |
+| [Telegram](telegram.md) | Python |
 
-Integrate crypto news into AI workflows.
+## Quick start
 
-| Example | Framework | Language |
-|---------|-----------|----------|
-| [LangChain Tool](langchain.md) | LangChain | Python |
+=== "Python"
 
-## Quick Start
+    ```python
+    import requests
 
-### Discord Bot
+    response = requests.get("https://cryptocurrency.cv/api/news", params={"limit": 3}, timeout=30)
+    response.raise_for_status()
+    for article in response.json()["articles"]:
+        print(article["title"], article["link"])
+    ```
 
-```javascript
-const { Client, GatewayIntentBits } = require('discord.js');
+=== "JavaScript"
 
-const client = new Client({ intents: [GatewayIntentBits.Guilds] });
+    ```javascript
+    const response = await fetch('https://cryptocurrency.cv/api/news?limit=3');
+    const { articles } = await response.json();
+    for (const article of articles) console.log(article.title, article.link);
+    ```
 
-client.on('interactionCreate', async interaction => {
-  if (interaction.commandName === 'news') {
-    const res = await fetch('https://cryptocurrency.cv/api/news?limit=5');
-    const { articles } = await res.json();
-    
-    const embed = {
-      title: '📰 Latest Crypto News',
-      fields: articles.map(a => ({
-        name: a.title,
-        value: `[Read more](${a.url}) • ${a.source}`
-      }))
-    };
-    
-    await interaction.reply({ embeds: [embed] });
-  }
-});
+=== "cURL"
 
-client.login(process.env.DISCORD_TOKEN);
-```
+    ```bash
+    curl "https://cryptocurrency.cv/api/news?limit=3"
+    ```
 
-### Telegram Bot
-
-```python
-from telegram import Update
-from telegram.ext import Application, CommandHandler
-import httpx
-
-async def news(update: Update, context):
-    async with httpx.AsyncClient() as client:
-        r = await client.get("https://cryptocurrency.cv/api/news?limit=5")
-        articles = r.json()["articles"]
-    
-    message = "📰 *Latest Crypto News*\n\n"
-    for a in articles:
-        message += f"• [{a['title']}]({a['url']})\n"
-    
-    await update.message.reply_markdown(message)
-
-app = Application.builder().token(TOKEN).build()
-app.add_handler(CommandHandler("news", news))
-app.run_polling()
-```
-
-### LangChain Tool
-
-```python
-from langchain.tools import tool
-import requests
-
-@tool
-def get_crypto_news(query: str = "") -> str:
-    """Get latest cryptocurrency news. Optionally filter by search query."""
-    url = "https://cryptocurrency.cv/api/news"
-    if query:
-        url = f"https://cryptocurrency.cv/api/search?q={query}"
-    
-    response = requests.get(url)
-    articles = response.json()["articles"][:5]
-    
-    return "\n".join([f"- {a['title']} ({a['source']})" for a in articles])
-```
+Without a key an IP address gets 120 requests an hour on news and market routes and 20 an hour on most others, and `/api/news` returns at most 3 articles. A [key](https://cryptocurrency.cv/keys) raises the limits.

@@ -51,14 +51,14 @@ export async function GET(_request: NextRequest) {
       sample: true,
       notice:
         'This is a free preview with minimal data. ' +
-        'For full access to 300+ endpoints, use x402 micropayment ($0.001/req in USDC on Base) ' +
+        'For full access to 300+ endpoints, use x402 micropayment ($0.001/req in USDC) ' +
         'or subscribe to a Pro key ($29/mo) at /api/keys/upgrade.',
       data: {
         headlines,
         coins: prices,
       },
       upgrade: {
-        x402: 'Include x402 payment header — $0.001 per request in USDC on Base',
+        x402: 'Include x402 payment header — $0.001 per request in USDC',
         pro: '$29/month — 50,000 req/day, all endpoints, AI access',
         enterprise: '$99/month — 500,000 req/day, priority routing, SLA',
         docs: '/api/docs',

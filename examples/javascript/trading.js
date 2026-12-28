@@ -91,7 +91,7 @@ function getOrderbook(options = {}) {
   return request('GET', '/api/orderbook', options);
 }
 
-/** Large transfers. minValue is in USD. Options: symbol, blockchain, minValue, limit. */
+/** Large BTC and ETH transfers. minValue is in USD. Options: blockchain, minValue, limit. */
 function getWhaleAlerts(options = {}) {
   return request('GET', '/api/whale-alerts', options);
 }
@@ -101,7 +101,7 @@ function getUnlocks(options = {}) {
   return request('GET', '/api/unlocks', options);
 }
 
-/** News strategy tested against past prices. Options: strategy, asset, start, end, capital. */
+/** Fear and Greed strategy replayed over past prices. Options: strategy, asset, start, end, capital. */
 function runBacktest(options = {}) {
   return request('GET', '/api/backtest', options);
 }

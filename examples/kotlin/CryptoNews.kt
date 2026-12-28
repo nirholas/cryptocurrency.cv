@@ -122,7 +122,7 @@ class CryptoNewsClient(
     fun signals(limit: Int = 10): List<Signal> =
         get("/api/signals", "limit" to limit).field("signals")
 
-    /** Large transfers. */
+    /** Large BTC and ETH transfers. */
     fun whaleAlerts(minUsd: Long = 1_000_000, limit: Int = 20): List<WhaleAlert> =
         get("/api/whale-alerts", "minValue" to minUsd, "limit" to limit).field("alerts")
 

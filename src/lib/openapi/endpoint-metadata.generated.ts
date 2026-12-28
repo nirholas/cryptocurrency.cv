@@ -8,7 +8,7 @@
  * AUTO-GENERATED — Do not edit manually.
  * Run: node scripts/generate-endpoint-metadata.js
  *
- * Generated: 2026-12-28T07:43:24.217Z
+ * Generated: 2026-12-28T07:49:00.261Z
  * Total endpoints: 399
  *
  * Comprehensive endpoint metadata for OpenAPI spec generation,
@@ -1405,11 +1405,6 @@ export const ENDPOINT_METADATA_FULL: Record<string, EndpointMetaExtended> = {
 
   "/api/keys": {
     description: "API key management",
-    methods: ["GET", "POST", "DELETE"],
-    parameters: {
-      id: { type: "string", description: "Unique identifier" },
-    },
-    outputSchemas: {"GET":{"type":"object","properties":{"keys":{},"total":{"type":"number"}}},"DELETE":{"type":"object","properties":{"success":{"type":"boolean"},"message":{"type":"string"}}}},
   },
 
   "/api/knowledge-graph": {
@@ -2056,15 +2051,12 @@ export const ENDPOINT_METADATA_FULL: Record<string, EndpointMetaExtended> = {
 
   "/api/predictions/markets": {
     description: "Prediction market listings and odds",
-    methods: ["GET", "POST"],
     parameters: {
-      action: { type: "string", description: "API action to perform", default: "list" },
-      userId: { type: "string", description: "User identifier", default: "demo_user" },
       id: { type: "string", description: "Unique identifier" },
-      status: { type: "string", description: "Filter by status" },
-      category: { type: "string", description: "Filter by category" },
+      tag: { type: "string", description: "Filter by tag" },
+      limit: { type: "number", description: "Maximum number of results to return", default: "50" },
     },
-    outputSchemas: {"GET":{"type":"object","properties":{"success":{"type":"boolean"},"leaderboard":{},"period":{"type":"string"},"bets":{},"stats":{"type":"object"},"market":{},"markets":{},"categories":{"type":"array"}}},"POST":{"type":"object","properties":{"success":{"type":"boolean"},"bet":{},"market":{}}}},
+    outputSchemas: {"GET":{"type":"object","properties":{"success":{"type":"boolean"},"market":{},"source":{"type":"string"},"markets":{"type":"array"},"stats":{"type":"object"}}}},
   },
 
   "/api/premium": {

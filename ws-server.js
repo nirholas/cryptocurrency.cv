@@ -2408,12 +2408,13 @@ function cleanupStale() {
 async function pollPrices() {
   try {
     const response = await fetch(
-      `${NEWS_API}/api/market?coins=bitcoin,ethereum,solana,cardano,polkadot,avalanche-2,chainlink,polygon`,
+      `${NEWS_API}/api/prices?coins=bitcoin,ethereum,solana,cardano,polkadot,avalanche-2,chainlink,polygon-ecosystem-token`,
     );
     const data = await response.json();
 
-    if (data.coins) {
-      priceCache = data.coins;
+    // Without prices the answer is a notice, not a map of coins
+    if (data.bitcoin) {
+      priceCache = data;
       publishBroadcast(WS_MSG_TYPES.PRICES, { prices: priceCache }, { broadcastKind: 'prices' });
     }
   } catch (error) {
@@ -2468,7 +2469,7 @@ async function pollSentiment() {
           broadcastKind: 'sentiment',
         });
         console.log(
-          `[${new Date().toISOString()}] Broadcast sentiment update: ${sentimentCache.value} (${sentimentCache.classification})`,
+          `[${new Date().toISOString()}] Broadcast sentiment update: ${sentimentCache.value} (${sentimentCache.valueClassification})`,
         );
       }
     }

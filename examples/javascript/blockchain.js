@@ -83,7 +83,7 @@ function getExchangeFlows(options = {}) {
   return request('GET', '/api/onchain/exchange-flows', options);
 }
 
-/** Large transfers. min_usd is in USD. Options: coin, min_usd, limit. */
+/** Large BTC and ETH transfers. min_usd is in USD. Options: coin, min_usd, limit. */
 function getWhales(options = {}) {
   return request('GET', '/api/whales', options);
 }

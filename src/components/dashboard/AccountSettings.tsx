@@ -150,7 +150,7 @@ export default function AccountSettings() {
             <span className="text-blue-500 font-semibold">
               x402 micropayments
             </span>{" "}
-            — pay per request with USDC on Base.
+            — pay per request with USDC.
           </p>
           <p>No credit card. No subscriptions. Pay only for what you use.</p>
           <div className="mt-4 p-4 rounded-lg bg-muted/30 border border-border">

@@ -10,7 +10,7 @@ Decentralized features for Web3-native news consumption. Archive news to IPFS/Ar
 | IPFS Archive | `/api/archive/ipfs` | Archive to IPFS/Arweave |
 | Chainlink Oracle | `/api/oracle/chainlink` | On-chain sentiment data |
 | Farcaster Frames | `/api/frames` | Interactive Farcaster frames |
-| Prediction Markets | `/api/predictions/markets` | Bet on news outcomes |
+| Prediction Markets | `/api/predictions/markets` | Open crypto markets on Polymarket |
 | AI Anchor | `/api/ai-anchor` | News script for a presenter |
 
 ---
@@ -262,50 +262,43 @@ https://cryptocurrency.cv/api/frames
 
 ## 🎰 Prediction Markets
 
-Bet on crypto news outcomes and track prediction accuracy.
-
-### Get Active Markets
+Open crypto prediction markets on Polymarket, most traded today first. The endpoint is read-only: it takes no bets.
 
 ```bash
-curl "https://cryptocurrency.cv/api/predictions/markets"
+curl "https://cryptocurrency.cv/api/predictions/markets?tag=bitcoin&limit=1"
 ```
 
-### Response
+| Parameter | Meaning |
+| --- | --- |
+| `tag` | A Polymarket tag, such as `bitcoin` or `ethereum` |
+| `limit` | 1 to 200, default 50 |
+| `id` | One market |
+
+The answer looks like this (values are examples):
 
 ```json
 {
+  "success": true,
   "markets": [
     {
-      "id": "mkt_eth_etf_q1",
-      "question": "Will a spot ETH ETF be approved by Q1 2026?",
-      "category": "regulatory",
+      "id": "2463838",
+      "question": "Will Bitcoin dip to $60,000 by December 31, 2026?",
+      "event": "What price will Bitcoin hit in 2026?",
       "status": "open",
-      "options": {
-        "yes": { "odds": 1.85, "volume": 1890000 },
-        "no": { "odds": 2.10, "volume": 1450000 }
-      },
-      "totalVolume": 3340000,
-      "resolvesAt": "2026-03-31T23:59:59Z"
+      "resolvesAt": "2027-01-01T05:00:00Z",
+      "outcomes": [
+        { "name": "Yes", "probability": 0.02 },
+        { "name": "No", "probability": 0.98 }
+      ],
+      "totalVolume": 921124,
+      "volume24h": 48210,
+      "liquidity": 105332,
+      "url": "https://polymarket.com/event/what-price-will-bitcoin-hit-before-2027"
     }
   ],
-  "stats": {
-    "totalMarkets": 15,
-    "totalVolume": 12500000,
-    "resolvedAccuracy": 0.78
-  }
+  "stats": { "openMarkets": 1, "volume24h": 48210 },
+  "source": "polymarket"
 }
-```
-
-### Place a Bet (POST)
-
-```bash
-curl -X POST "https://cryptocurrency.cv/api/predictions/markets" \
-  -H "Content-Type: application/json" \
-  -d '{
-    "marketId": "mkt_eth_etf_q1",
-    "position": "yes",
-    "amount": 100
-  }'
 ```
 
 ---

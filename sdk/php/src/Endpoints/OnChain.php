@@ -15,23 +15,23 @@ class OnChain
     }
 
     /**
-     * Get whale alert data.
+     * Get large BTC and ETH transfers.
      *
      * @param int $limit Maximum results
      * @return Response
      */
     public function whaleAlerts(int $limit = 10): Response
     {
-        return new Response($this->http->get('/api/onchain/whale-alerts', ['limit' => $limit]));
+        return new Response($this->http->get('/api/whale-alerts', ['limit' => $limit]));
     }
 
     /**
-     * Get gas price data.
+     * Get Ethereum gas prices.
      *
      * @return Response
      */
     public function gas(): Response
     {
-        return new Response($this->http->get('/api/onchain/gas'));
+        return new Response($this->http->get('/api/gas'));
     }
 }

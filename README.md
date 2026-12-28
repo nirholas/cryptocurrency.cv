@@ -113,7 +113,7 @@ Python, Go, PHP, Rust, Ruby, Swift, Kotlin, Java, C#, and R clients live in [`sd
 | Capability | Details |
 | --- | --- |
 | **Sources** | 300+ sources, including 77 international outlets in 18 languages (KO, ZH, JA, ES and more) with on-the-fly translation. Tiered by credibility. [Details](docs/reference/international-sources.md) |
-| **Endpoints** | 450+ routes: news, search, categories, market data, DeFi, whales, regulatory, portfolio, trading signals, feeds. [Catalog](docs/reference/endpoints.md) |
+| **Endpoints** | 450+ routes: news, search, categories, market data, DeFi, whales, regulatory, portfolio, trading signals, feeds. [Main routes](docs/reference/endpoints.md) |
 | **Historical archive** | 662,047 articles from September 2017 onward, searchable by date, ticker, sentiment and full text. [Archive](docs/reference/archive.md) |
 | **AI endpoints** | Summaries, sentiment, fact-checks, narratives, research mode, RAG over the archive, daily briefs. Run on a configurable provider (OpenAI, Anthropic, Groq, OpenRouter or Gemini); anonymous callers share the 20 requests/hour limit. [AI docs](docs/AI-FEATURES.md) |
 | **MCP server** | Hosted Streamable-HTTP endpoint (69 tools) plus a local stdio server (59 tools). [Below](#-mcp-server) |
@@ -150,7 +150,7 @@ Pricing and limits of other providers change, so compare against their own pages
 
 ## 🔌 Endpoints
 
-A compact map of the API, grouped by area. The interactive explorer is at **[cryptocurrency.cv/developers](https://cryptocurrency.cv/developers)**, the narrative reference is [docs/API.md](docs/API.md), and the complete 450+ route catalog is [docs/reference/endpoints.md](docs/reference/endpoints.md).
+A compact map of the API, grouped by area. The interactive explorer is at **[cryptocurrency.cv/developers](https://cryptocurrency.cv/developers)**, the main routes are in [docs/reference/endpoints.md](docs/reference/endpoints.md), and the complete reference is [docs/API.md](docs/API.md).
 
 | Area | Endpoints | Notes |
 | --- | --- | --- |

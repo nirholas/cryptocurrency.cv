@@ -40,7 +40,7 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
   return generateSEOMetadata({
     title: "Crypto Vision Hub — Live Market Intelligence & Developer Platform",
     description:
-      "Real-time crypto intelligence: AI market briefs, whale alerts, trading signals, on-chain analytics, and 477 free API endpoints. Bitcoin, Ethereum, DeFi & more.",
+      "Real-time crypto intelligence: AI market briefs, whale alerts, trading signals, on-chain analytics, and a free public API. Bitcoin, Ethereum, DeFi & more.",
     path: "/hub",
     locale,
     tags: [

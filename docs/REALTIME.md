@@ -1,6 +1,6 @@
 # 🔌 Real-Time Features Guide
 
-Guide for WebSocket, Server-Sent Events (SSE), real-time news updates, and configurable alerts.
+Event streams (SSE), the WebSocket server for self-hosting, alerts and push notifications.
 
 ---
 
@@ -18,20 +18,29 @@ Guide for WebSocket, Server-Sent Events (SSE), real-time news updates, and confi
 
 ## Overview
 
-Free Crypto News supports multiple real-time delivery methods:
-
-| Method | Best For | Supported Platforms |
-|--------|----------|---------------------|
-| **SSE** | Simple streaming | Vercel, Cloudflare, all Edge |
-| **WebSocket** | Bi-directional, subscriptions, alerts | Railway, Render, VPS |
-| **Alerts** | Configurable conditions | All platforms |
-| **Push** | Mobile/browser notifications | All with service worker |
+| Method | Use it for | Where it runs |
+|--------|------------|---------------|
+| **SSE** | News and price updates in one direction | The public site and your own copy |
+| **WebSocket** | Two-way subscriptions | Only your own copy (`ws-server.js`) |
+| **Alerts** | Your own conditions | See [Alert System](#alert-system) |
+| **Push** | Browser notifications | Your own copy, with VAPID keys |
 
 ---
 
 ## Server-Sent Events (SSE)
 
-SSE is the recommended method for Vercel deployments.
+The public site has these streams:
+
+| Stream | Events | Checked every |
+|--------|--------|---------------|
+| `/api/sse` | `news`, `breaking` | 60 s |
+| `/api/news/stream` | `news`, `breaking` | 60 s |
+| `/api/prices/stream?symbols=bitcoin,ethereum` | `price`: `[{symbol, price, change24h, timestamp}]` | 5 s |
+| `/api/market/stream` | `market` | 30 s |
+
+A stream closes itself after a few minutes. `EventSource` reconnects on its own; other clients must do it themselves. Each connection counts as one request toward the hourly limit, so do not reconnect in a tight loop.
+
+The rest of this section describes `/api/sse`.
 
 ### Endpoint
 
@@ -43,14 +52,14 @@ GET /api/sse
 
 | Parameter | Type | Default | Description |
 |-----------|------|---------|-------------|
-| `sources` | string | all | Comma-separated source keys (e.g., `coindesk,theblock`) |
+| `sources` | string | all | One source key, for example `coindesk` |
 | `categories` | string | all | Comma-separated categories (e.g., `bitcoin,defi`) |
 | `breaking` | boolean | true | Include breaking news events (`false` to disable) |
 
 **Example with filters:**
 
 ```bash
-curl -N "https://cryptocurrency.cv/api/sse?sources=coindesk,theblock&categories=bitcoin&breaking=true"
+curl -N "https://cryptocurrency.cv/api/sse?categories=bitcoin,defi&breaking=false"
 ```
 
 ### Events
@@ -58,23 +67,23 @@ curl -N "https://cryptocurrency.cv/api/sse?sources=coindesk,theblock&categories=
 | Event | Payload | Description |
 |-------|---------|-------------|
 | `connected` | `{message, timestamp, config}` | Connection established |
-| `news` | `{type, articles[], timestamp}` | New articles available |
-| `breaking` | `{type, articles[], timestamp}` | Breaking news alerts |
-| `heartbeat` | `{timestamp}` | Keep-alive ping (every 30s) |
-| `error` | `{message, timestamp}` | Error notification |
+| `news` | `{type, articles[], timestamp}` | Up to 5 new articles |
+| `breaking` | `{type, articles[], timestamp}` | Current breaking news, repeated on each check |
+| `heartbeat` | `{timestamp}` | Sent after each check (60 s) |
+| `error` | `{message, timestamp}` | A check failed; the stream goes on |
+| `close` | `{reason, message, retryMs}` | The stream is about to close; reconnect |
 
 ### Usage
 
 **JavaScript/Browser:**
 
 ```javascript
-const eventSource = new EventSource('/api/sse');
+const eventSource = new EventSource('https://cryptocurrency.cv/api/sse');
 
 // Breaking news
 eventSource.addEventListener('breaking', (event) => {
   const data = JSON.parse(event.data);
-  console.log('Breaking news:', data);
-  showNotification(data.title);
+  for (const article of data.articles) showNotification(article.title);
 });
 
 // Regular news updates
@@ -136,7 +145,7 @@ export function useRealTimeNews() {
 
     eventSource.addEventListener('breaking', (event) => {
       const data = JSON.parse(event.data);
-      setBreaking(data);
+      setBreaking(data.articles[0] ?? null);
       // Clear after 30 seconds
       setTimeout(() => setBreaking(null), 30000);
     });
@@ -155,80 +164,66 @@ export function useRealTimeNews() {
 **Python Client:**
 
 ```python
-import sseclient
-import requests
+# pip install requests sseclient-py
 import json
 
-def stream_news():
-    url = 'https://cryptocurrency.cv/api/sse'
-    
-    with requests.get(url, stream=True) as response:
-        client = sseclient.SSEClient(response)
-        
-        for event in client.events():
-            if event.event == 'news':
-                articles = json.loads(event.data)
-                for article in articles.get('articles', []):
-                    print(f"📰 {article['title']}")
-            
-            elif event.event == 'breaking':
-                data = json.loads(event.data)
-                print(f"🚨 BREAKING: {data['title']}")
+import requests
+import sseclient
 
-if __name__ == '__main__':
+
+def stream_news():
+    url = "https://cryptocurrency.cv/api/sse"
+    response = requests.get(url, stream=True, timeout=(10, 120))
+    response.raise_for_status()
+
+    for event in sseclient.SSEClient(response).events():
+        if event.event in ("news", "breaking"):
+            for article in json.loads(event.data)["articles"]:
+                print(event.event, article["title"])
+
+
+if __name__ == "__main__":
     stream_news()
 ```
 
 ---
 
+---
+
 ## WebSocket Server
 
-Full bi-directional communication with subscriptions, live prices, whale alerts, and topic channels.
+`ws-server.js` is a separate Node.js process that polls the API and passes the results on over WebSocket. The public site does not run it, so there is no public `wss://` address: run it next to your own copy.
 
-### Features (v2.0)
+| Data | Polled every |
+|------|--------------|
+| News and breaking news | 30 s |
+| Prices | 10 s |
+| Large transfers ($1M and more) | 60 s |
+| Fear & Greed Index | 5 min |
+| Alert rules | 30 s |
 
-| Feature | Update Interval | Description |
-|---------|-----------------|-------------|
-| 📰 **News Streaming** | 30s | Real-time news from 358 sources |
-| 🚨 **Breaking News** | 30s | Urgent breaking news alerts |
-| 💰 **Price Streaming** | 10s | Live prices (BTC, ETH, SOL, etc.) |
-| 🐳 **Whale Alerts** | 60s | Large transactions ($1M+) |
-| 😱 **Fear & Greed** | 5m | Market sentiment index |
-| 📺 **Topic Channels** | Real-time | Bitcoin, DeFi, NFT, Regulation, etc. |
-| 🔔 **Custom Alerts** | 30s | Your own alert rules |
-| ⚡ **Compression** | - | WebSocket per-message deflate |
-| 🛡️ **Rate Limiting** | - | 60 messages/minute protection |
-
-### Standalone Server
-
-The WebSocket server runs separately (for Railway, Render, VPS):
+### Start it
 
 ```bash
-# Start WebSocket server
-node ws-server.js
+npm install ws
+PORT=8080 NEWS_API=http://localhost:3000 node ws-server.js
 ```
 
-**Environment Variables:**
-
-```env
-PORT=8080
-NEWS_API=https://cryptocurrency.cv
-```
+| Variable | Default | Meaning |
+|----------|---------|---------|
+| `PORT` | `8080` | WebSocket port |
+| `WS_HEALTH_PORT` | `8081` | HTTP port for health and statistics |
+| `NEWS_API` | `https://cryptocurrency.cv` | API to poll. Use your own copy: the polling exceeds the public limits for callers without a key |
+| `REDIS_URL` | none | Shares messages between several instances |
+| `WS_MAX_CONNECTIONS` | `10000` | Connection limit |
 
 ### HTTP Endpoints
 
 ```bash
-# Health check
-curl http://localhost:8080/health
-
-# Server statistics
-curl http://localhost:8080/stats
-
-# Available topic channels
-curl http://localhost:8080/channels
-
-# Current price cache
-curl http://localhost:8080/prices
+curl http://localhost:8081/health     # Health check
+curl http://localhost:8081/stats      # Statistics
+curl http://localhost:8081/channels   # Topic channels
+curl http://localhost:8081/prices     # Last prices
 ```
 
 ### WebSocket Protocol
@@ -236,7 +231,7 @@ curl http://localhost:8080/prices
 **Connect:**
 
 ```javascript
-const ws = new WebSocket('wss://your-ws-server.railway.app');
+const ws = new WebSocket('ws://localhost:8080');
 
 ws.onopen = () => {
   console.log('Connected to WebSocket');
@@ -311,8 +306,8 @@ ws.onmessage = (event) => {
 };
 
 ws.onclose = () => {
-  console.log('Disconnected, reconnecting...');
-  setTimeout(connect, 5000);
+  // Open a new WebSocket after a pause
+  console.log('Disconnected');
 };
 ```
 
@@ -407,52 +402,48 @@ ws.onclose = () => {
   "type": "sentiment",
   "payload": {
     "value": 72,
-    "classification": "Greed",
+    "valueClassification": "Greed",
     "timestamp": "2026-02-02T00:00:00Z"
   },
   "timestamp": "2026-02-02T10:00:00Z"
 }
 ```
 
-### Subscribe Message:
+### Subscribe Message
 
 ```json
 {
   "type": "subscribe",
-  "sources": ["coindesk", "theblock"],
-  "categories": ["defi", "bitcoin", "regulation"],
-  "coins": ["BTC", "ETH", "SOL"],
-  "keywords": ["SEC", "BlackRock", "ETF"]
+  "payload": {
+    "sources": ["coindesk", "theblock"],
+    "categories": ["defi", "bitcoin"],
+    "coins": ["BTC", "ETH"],
+    "keywords": ["SEC", "ETF"]
+  }
 }
 ```
 
-**News Update:**
+### News Message
 
 ```json
 {
   "type": "news",
-  "articles": [
-    {
-      "title": "Bitcoin ETF Approval Expected",
-      "link": "https://...",
-      "source": "CoinDesk",
-      "pubDate": "2026-01-22T10:00:00Z",
-      "categories": ["bitcoin", "regulation"]
-    }
-  ],
-  "timestamp": "2026-01-22T10:00:05Z"
+  "payload": {
+    "articles": [
+      {
+        "title": "Example headline",
+        "link": "https://example.com/article",
+        "source": "CoinDesk",
+        "category": "bitcoin",
+        "pubDate": "2026-01-22T10:00:00.000Z"
+      }
+    ]
+  },
+  "timestamp": "2026-01-22T10:00:05.000Z"
 }
 ```
 
-### Health Endpoints
-
-```bash
-# Health check
-curl https://your-ws-server.railway.app/health
-
-# Statistics (includes alert subscribers)
-curl https://your-ws-server.railway.app/stats
-```
+See [WebSocket client guide](./WEBSOCKET.md) for reconnecting.
 
 ---
 
@@ -669,7 +660,7 @@ Each alert has a configurable cooldown period (in seconds) to prevent spam:
 ### React Real-Time Component
 
 ```tsx
-import { useRealTimeNews } from '@/hooks/useRealTimeNews';
+import { useRealTimeNews } from './useRealTimeNews'; // the hook above
 
 export function LiveNewsFeed() {
   const { articles, breaking, connected } = useRealTimeNews();
@@ -713,7 +704,7 @@ class CryptoNewsStream {
   }
 
   connect() {
-    this.eventSource = new EventSource('/api/sse');
+    this.eventSource = new EventSource('https://cryptocurrency.cv/api/sse');
 
     this.eventSource.addEventListener('connected', () => {
       this.onConnect();
@@ -745,8 +736,8 @@ const stream = new CryptoNewsStream({
   onNews: (data) => {
     console.log('New articles:', data.articles);
   },
-  onBreaking: (article) => {
-    alert(`🚨 Breaking: ${article.title}`);
+  onBreaking: (data) => {
+    for (const article of data.articles) console.log('Breaking:', article.title);
   },
   onConnect: () => {
     document.getElementById('status').textContent = 'Live';
@@ -764,7 +755,7 @@ stream.connect();
 
 ## Push Notifications
 
-Web Push for browser/mobile notifications even when the app is closed.
+Web Push shows notifications even when the page is closed. `/api/push` answers `503` until VAPID keys are set.
 
 ### Setup
 
@@ -778,7 +769,7 @@ npx web-push generate-vapid-keys
 **2. Set Environment Variables:**
 
 ```env
-VAPID_PUBLIC_KEY=BNx...
+VAPID_PUBLIC_KEY=your-public-key
 VAPID_PRIVATE_KEY=your-private-key
 VAPID_SUBJECT=mailto:your-email@example.com
 ```
@@ -806,13 +797,9 @@ if ('serviceWorker' in navigator && 'PushManager' in window) {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({
-      action: 'subscribe',
       subscription,
-      filters: {
-        sources: ['coindesk'],
-        keywords: ['bitcoin'],
-        breakingOnly: false,
-      },
+      // bitcoin, ethereum, defi, nft, regulation, exchange, altcoin, breaking, all
+      topics: ['bitcoin', 'breaking'],
     }),
   });
 }
@@ -866,60 +853,19 @@ self.addEventListener('notificationclick', (event) => {
 
 ## Deployment
 
-### SSE on Vercel
+The event streams run inside the app and need no extra setup. If you put a proxy in front, turn off response buffering for them.
 
-SSE works out of the box on Vercel Edge Runtime:
-
-```typescript
-// src/app/api/sse/route.ts
-export const runtime = 'edge';
-```
-
-### WebSocket on Railway
-
-```yaml
-# railway.toml
-[build]
-  builder = "NIXPACKS"
-
-[deploy]
-  startCommand = "node ws-server.js"
-  healthcheckPath = "/health"
-  healthcheckTimeout = 10
-
-[[services]]
-  name = "websocket"
-  port = 8080
-```
-
-### WebSocket on Render
-
-```yaml
-# render.yaml
-services:
-  - type: web
-    name: crypto-news-ws
-    env: node
-    plan: starter
-    buildCommand: npm install
-    startCommand: node ws-server.js
-    healthCheckPath: /health
-```
-
-### WebSocket on Docker
-
-```dockerfile
-FROM node:20-alpine
-WORKDIR /app
-COPY ws-server.js package.json ./
-RUN npm install ws
-EXPOSE 8080
-CMD ["node", "ws-server.js"]
-```
+For the WebSocket server, `docker-compose.yml` starts it together with the app, nginx and Redis:
 
 ```bash
-docker build -t crypto-news-ws .
-docker run -p 8080:8080 -e NEWS_API_URL=https://cryptocurrency.cv crypto-news-ws
+docker compose up -d
+```
+
+To build only that image:
+
+```bash
+docker build -f Dockerfile.ws -t crypto-news-ws .
+docker run -p 8080:8080 -p 8081:8081 -e NEWS_API=http://your-app:3000 crypto-news-ws
 ```
 
 ---
@@ -951,13 +897,12 @@ docker run -p 8080:8080 -e NEWS_API_URL=https://cryptocurrency.cv crypto-news-ws
 
 ---
 
-## Rate Limits
+## Limits
 
 | Method | Limit |
 |--------|-------|
-| SSE | Unlimited connections |
-| WebSocket | 1000 concurrent |
-| Push | 10,000 subscribers |
+| SSE | 500 open `/api/sse` connections per replica (`SSE_MAX_CONNECTIONS`), then `503`; the usual request limits per IP apply |
+| WebSocket | `WS_MAX_CONNECTIONS`, 10,000 by default |
 
 ---
 

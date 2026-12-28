@@ -1,29 +1,21 @@
-# 🚀 Advanced Features
+# Advanced Features
 
-Free Crypto News offers cutting-edge features that set it apart from other crypto news platforms.
+Less common parts of cryptocurrency.cv.
 
-## 🖥️ Terminal Dashboard (CLI)
+## Command line
 
-A beautiful terminal-based dashboard with real-time updates.
+`fcn` shows news, prices and market data in a terminal. It needs Node.js 22.20 or newer and no key.
 
 ```bash
 git clone https://github.com/nirholas/cryptocurrency.cv.git
-cd cryptocurrency.cv/cli && npm install && node index.js
+cd cryptocurrency.cv/cli
+node index.js news
+node index.js prices
+node index.js fear-greed
+node index.js watch eth
 ```
 
-**Features:**
-- Fear & Greed gauge
-- Live news feed
-- Trending topics
-- Price tickers
-- Sentiment analysis
-- Real-time SSE updates
-
-**Commands:**
-- `node index.js` - Full dashboard
-- `node index.js --watch` - Auto-refresh mode
-- `node index.js --minimal` - Headlines only
-- Press `q` to quit, `r` to refresh
+See [cli/README.md](https://github.com/nirholas/cryptocurrency.cv/blob/main/cli/README.md) for every command.
 
 ## 📊 Trading Strategy Backtester
 
@@ -60,11 +52,7 @@ Interactive frames for the Farcaster social network.
 
 **Endpoint:** `GET /api/frames`
 
-**Features:**
-- Browse news directly in Farcaster
-- Vote on sentiment (bullish/bearish)
-- Navigate through articles
-- Real-time market data
+The frame shows the latest headlines and market sentiment, with buttons to move between them.
 
 ## 🤖 GitHub Copilot Extension
 
@@ -82,36 +70,31 @@ Get crypto news directly in VS Code through Copilot Chat.
 @cryptonews /trending
 ```
 
-## 📦 On-chain Archive (IPFS/Arweave)
+## 📦 IPFS Archive
 
-Permanently archive news to decentralized storage.
+Pins articles to IPFS. It is for people who host their own copy: set `NFT_STORAGE_API_KEY` or `PINATA_JWT`, otherwise `POST` answers `503`.
 
-**Endpoint:** `GET /api/archive/ipfs` (public), `POST /api/archive/ipfs` (admin key required)
-
-**Features:**
-- Archive articles to IPFS
-- Permanent storage on Arweave
-- Daily snapshots
-- Verification proofs
-- Multiple gateway support
+**Endpoint:** `GET /api/archive/ipfs` (list), `POST /api/archive/ipfs` (admin key required)
 
 ```bash
 # Archive an article
-curl -X POST /api/archive/ipfs \
+curl -X POST http://localhost:3000/api/archive/ipfs \
   -H "Authorization: Bearer $ADMIN_API_KEY" \
   -H "Content-Type: application/json" \
-  -d '{"action": "archive", "url": "...", "title": "..."}'
+  -d '{"action": "archive", "url": "https://example.com/article", "title": "Example"}'
 
-# Create daily snapshot
-curl -X POST /api/archive/ipfs \
+# Pin the published archive for the month of a date
+curl -X POST http://localhost:3000/api/archive/ipfs \
   -H "Authorization: Bearer $ADMIN_API_KEY" \
   -H "Content-Type: application/json" \
-  -d '{"action": "snapshot", "date": "2026-10-30"}'
+  -d '{"action": "snapshot", "date": "2025-10-30"}'
 ```
+
+The list of pinned items is kept in memory and is empty after a restart.
 
 ## ⛓️ Chainlink Oracle
 
-On-chain sentiment data for smart contracts.
+Sentiment data in the format of a Chainlink external adapter. A contract sees it only if a Chainlink node job reads this route.
 
 **Endpoint:** `GET /api/oracle/chainlink`
 
@@ -128,25 +111,15 @@ On-chain sentiment data for smart contracts.
 - Breaking news count
 - Market narrative (BULLISH/NEUTRAL/BEARISH)
 
-## 📡 Nostr Integration
+## 📡 Nostr
 
-Publish and consume news on the Nostr protocol.
+Publishes news to Nostr relays (notes and NIP-23 articles) and answers NIP-05 checks. It is for people who host their own copy: set `NOSTR_PRIVATE_KEY` and `NOSTR_PUBKEY`. Publishing needs `ADMIN_TOKEN`.
 
-**Endpoint:** `GET /api/nostr`
-
-**Features:**
-- Publish news to Nostr relays
-- NIP-05 verification
-- Long-form articles (NIP-23)
-- Relay discovery
+**Endpoint:** `GET /api/nostr`, `POST /api/nostr`
 
 ```bash
-# Get relay info
-curl /api/nostr?action=relays
-
-# Publish news
-curl -X POST /api/nostr \
-  -d '{"action": "publish", "articles": [...]}'
+# Relays in use
+curl "https://cryptocurrency.cv/api/nostr?action=relays"
 ```
 
 ## 🎬 AI News Anchor
@@ -156,69 +129,36 @@ Writes a read-aloud news script from the latest headlines, in a professional, ca
 **Endpoint:** `GET /api/ai-anchor`, `POST /api/ai-anchor`
 
 ```bash
-curl -X POST /api/ai-anchor \
+curl -X POST https://cryptocurrency.cv/api/ai-anchor \
+  -H "Content-Type: application/json" \
   -d '{"action": "preview", "style": "professional"}'
 ```
 
-## 🎰 Prediction Markets
+## 🐋 Whale Transfers
 
-Bet on news outcomes and track predictions.
-
-**Endpoint:** `GET /api/predictions/markets`
-
-**Market Categories:**
-- Price predictions
-- Regulatory outcomes
-- Adoption events
-- Technology milestones
-
-```bash
-# Get open markets
-curl /api/predictions/markets?status=open
-
-# Place a bet
-curl -X POST /api/predictions/markets \
-  -d '{"action": "bet", "marketId": "...", "position": "yes", "amount": 100}'
-
-# View leaderboard
-curl /api/predictions/markets?action=leaderboard
-```
-
-## 🐋 Whale Wallet Tracking
-
-Monitor large crypto transactions and correlate with news.
+Large Bitcoin and Ethereum transfers, read from both chains. Known exchange addresses are named.
 
 **Endpoint:** `GET /api/whales`
 
-**Features:**
-- Known whale wallets database
-- Real-time transaction alerts
-- Exchange flow analysis
-- News correlation insights
+| Parameter | Default | Description |
+|-----------|---------|-------------|
+| `coin` | both | `BTC` or `ETH` |
+| `min_usd` | 1000000 | Smallest transfer in US dollars |
+| `limit` | 10 | 1 to 100 |
 
 ```bash
-# Get whale activity
-curl /api/whales?limit=20&min_usd=10000000
-
-# Get correlation analysis
-curl /api/whales?action=correlation
+curl "https://cryptocurrency.cv/api/whales?coin=BTC&min_usd=10000000&limit=20"
 ```
+
+`/api/whale-alerts` returns the same transfers with full addresses.
 
 ## 🌐 Browser Extension
 
-Overlay crypto news on any website.
-
-**Features:**
-- Floating news ticker
-- Quick price checks
-- Breaking news alerts
-- Sentiment indicators
-
-See `/extension` folder for source code.
+A toolbar popup with prices, the latest headlines and notifications for breaking news. Load it unpacked in Chrome or Edge; see [extension/README.md](https://github.com/nirholas/cryptocurrency.cv/blob/main/extension/README.md).
 
 ## 🔊 Alexa Voice Skill
 
-Voice-activated crypto news.
+The backend of an Alexa skill. The route answers requests that Alexa sends.
 
 **Endpoint:** `POST /api/alexa`
 
@@ -241,10 +181,5 @@ Voice-activated crypto news.
 | Nostr | `/api/nostr` | GET/POST |
 | AI Anchor | `/api/ai-anchor` | GET/POST |
 | IPFS Archive | `/api/archive/ipfs` | GET/POST |
-| Prediction Markets | `/api/predictions/markets` | GET/POST |
-| Whale Tracking | `/api/whales` | GET |
+| Whale transfers | `/api/whales` | GET |
 | Alexa Skill | `/api/alexa` | GET/POST |
-
----
-
-*These features make Free Crypto News the most feature-rich crypto news platform available!*

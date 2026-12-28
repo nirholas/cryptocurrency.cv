@@ -151,7 +151,7 @@ const commands = {
     if (fearGreed) {
       embed.addFields({
         name: '😱 Fear & Greed',
-        value: `${fearGreed.value || 'N/A'} — ${fearGreed.classification || ''}`,
+        value: `${fearGreed.current?.value ?? 'N/A'} ${fearGreed.current?.valueClassification || ''}`,
         inline: true,
       });
     }
@@ -161,8 +161,8 @@ const commands = {
 
   async sentiment(interaction) {
     await interaction.deferReply();
-    const asset = interaction.options?.getString('asset') || 'bitcoin';
-    const data = await apiFetch('/api/sentiment', { asset, period: '24h' });
+    const asset = interaction.options?.getString('asset') || 'BTC';
+    const data = await apiFetch('/api/sentiment', { asset });
 
     const embed = new EmbedBuilder()
       .setTitle(`📊 Sentiment: ${asset}`)
@@ -211,8 +211,8 @@ const commands = {
     if (data?.alerts) {
       for (const alert of data.alerts.slice(0, 8)) {
         embed.addFields({
-          name: alert.asset || alert.symbol || 'Unknown',
-          value: truncate(`${alert.amount || ''} — ${alert.description || alert.type || ''}`, 200),
+          name: alert.symbol,
+          value: `${Math.round(alert.amount)} ($${Math.round(alert.amountUsd).toLocaleString()}), ${alert.transactionType.replaceAll('_', ' ')}`,
         });
       }
     } else {
@@ -224,18 +224,18 @@ const commands = {
 
   async trending(interaction) {
     await interaction.deferReply();
-    const data = await apiFetch('/api/trending', { limit: '10', period: '24h' });
+    const data = await apiFetch('/api/trending', { limit: '10', hours: '24' });
 
     const embed = new EmbedBuilder()
       .setTitle('🔥 Trending Topics')
       .setColor(0xe74c3c)
       .setTimestamp();
 
-    if (data?.topics) {
-      for (const topic of data.topics.slice(0, 10)) {
+    if (data?.trending) {
+      for (const topic of data.trending.slice(0, 10)) {
         embed.addFields({
-          name: topic.name || topic.topic || 'Topic',
-          value: truncate(topic.description || topic.sentiment || `Score: ${topic.score || 'N/A'}`, 200),
+          name: topic.topic,
+          value: `${topic.count} mentions, ${topic.sentiment}`,
         });
       }
     } else {
@@ -257,8 +257,8 @@ const commands = {
     if (data?.signals) {
       for (const signal of data.signals.slice(0, 8)) {
         embed.addFields({
-          name: `${signal.asset || signal.symbol || 'N/A'} — ${signal.action || signal.type || ''}`,
-          value: truncate(signal.reason || signal.description || `Confidence: ${signal.confidence || 'N/A'}`, 200),
+          name: `${signal.ticker}: ${signal.signal} (${signal.confidence}%)`,
+          value: truncate(signal.reasoning || 'No reason given', 200),
         });
       }
     } else {
@@ -270,10 +270,7 @@ const commands = {
 
   async defisummary(interaction) {
     await interaction.deferReply();
-    const [summary, yields] = await Promise.all([
-      apiFetch('/api/defi/summary'),
-      apiFetch('/api/yields/stats'),
-    ]);
+    const summary = await apiFetch('/api/defi/summary');
 
     const embed = new EmbedBuilder()
       .setTitle('🏦 DeFi Summary')
@@ -284,15 +281,12 @@ const commands = {
     if (summary) {
       embed.addFields(
         { name: 'Total TVL', value: `$${((summary.totalTvl || 0) / 1e9).toFixed(2)}B`, inline: true },
-        { name: 'Protocols', value: `${summary.protocolCount || 'N/A'}`, inline: true },
-        { name: '24h Change', value: `${(summary.tvlChange24h || 0).toFixed(2)}%`, inline: true },
+        { name: 'Protocols', value: `${summary.totalProtocols || 'N/A'}`, inline: true },
+        { name: '24h Change', value: `${(summary.totalTvlChange24h || 0).toFixed(2)}%`, inline: true },
       );
     }
-    if (yields) {
-      embed.addFields(
-        { name: 'Avg Yield', value: `${(yields.avgApy || 0).toFixed(2)}%`, inline: true },
-        { name: 'Median Yield', value: `${(yields.medianApy || 0).toFixed(2)}%`, inline: true },
-      );
+    for (const pool of (summary?.topYields || []).slice(0, 3)) {
+      embed.addFields({ name: `${pool.project} ${pool.symbol}`, value: `${(pool.apy || 0).toFixed(2)}% APY on ${pool.chain}` });
     }
 
     await interaction.editReply({ embeds: [embed] });
@@ -308,11 +302,11 @@ const commands = {
       .setTimestamp()
       .setFooter({ text: 'cryptocurrency.cv' });
 
-    const coins = Array.isArray(data) ? data : data?.stablecoins || [];
+    const coins = data?.data || [];
     for (const coin of coins.slice(0, 10)) {
       embed.addFields({
         name: coin.name || coin.symbol || 'Unknown',
-        value: `Mkt Cap: $${((coin.marketCap || 0) / 1e9).toFixed(2)}B | Price: $${(coin.price || 1).toFixed(4)}`,
+        value: `Mkt Cap: $${((coin.circulatingUsd || 0) / 1e9).toFixed(2)}B | Price: $${(coin.price || 1).toFixed(4)}`,
       });
     }
 
@@ -360,10 +354,9 @@ const commands = {
 
     if (data) {
       embed.addFields(
-        { name: '🐢 Slow', value: `${data.slow || 'N/A'} Gwei`, inline: true },
-        { name: '🚶 Standard', value: `${data.standard || 'N/A'} Gwei`, inline: true },
-        { name: '🏃 Fast', value: `${data.fast || 'N/A'} Gwei`, inline: true },
-        { name: '⚡ Instant', value: `${data.instant || 'N/A'} Gwei`, inline: true },
+        { name: 'Low', value: `${data.low.gwei.toFixed(2)} gwei`, inline: true },
+        { name: 'Medium', value: `${data.medium.gwei.toFixed(2)} gwei`, inline: true },
+        { name: 'High', value: `${data.high.gwei.toFixed(2)} gwei`, inline: true },
       );
     } else {
       embed.setDescription('Could not fetch gas data.');
@@ -396,7 +389,7 @@ const commands = {
   async oracle(interaction) {
     await interaction.deferReply();
     const asset = interaction.options?.getString('asset') || 'bitcoin';
-    const data = await apiFetch('/api/ai/oracle', { asset });
+    const data = await apiFetch('/api/ai/oracle', { q: `What is the outlook for ${asset}?` });
 
     const embed = new EmbedBuilder()
       .setTitle(`🔮 AI Oracle: ${asset}`)
@@ -404,14 +397,8 @@ const commands = {
       .setTimestamp()
       .setFooter({ text: 'cryptocurrency.cv' });
 
-    if (data?.prediction) {
-      embed.setDescription(truncate(data.prediction, 2000));
-      if (data.confidence) {
-        embed.addFields({ name: 'Confidence', value: `${data.confidence}`, inline: true });
-      }
-      if (data.timeframe) {
-        embed.addFields({ name: 'Timeframe', value: data.timeframe, inline: true });
-      }
+    if (data?.answer) {
+      embed.setDescription(truncate(data.answer, 2000));
     } else {
       embed.setDescription(data ? JSON.stringify(data).slice(0, 2000) : 'No oracle data.');
     }
@@ -438,7 +425,7 @@ const commands = {
     if (fearGreed) {
       embed.addFields({
         name: '😱 Fear & Greed',
-        value: `${fearGreed.value || 'N/A'} — ${fearGreed.classification || ''}`,
+        value: `${fearGreed.current?.value ?? 'N/A'} ${fearGreed.current?.valueClassification || ''}`,
         inline: true,
       });
     }

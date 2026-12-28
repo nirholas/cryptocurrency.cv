@@ -1,222 +1,108 @@
-# Advanced Features
+# Advanced Features (reference)
 
-> Content-addressable storage, citation graphs, provenance, premium tiers, and the other advanced capabilities beyond the core news feed.
->
-> Moved here from the project README. Back to the [reference index](https://github.com/nirholas/cryptocurrency.cv/blob/main/README.md).
+> Exports, regulation, protocol risk, predictions, coverage gaps, content addressing and academic access. The command line tool, backtester, Farcaster frames, IPFS, Chainlink adapter, Nostr and Alexa skill are in [Advanced Features](../ADVANCED-FEATURES.md).
 
-## ✨ Advanced Features
+## Exports
 
-### 📦 Content-Addressable Storage (CAS)
-
-IPFS-style content addressing for articles:
+One request, one file:
 
 ```bash
-# Store content with automatic hash
-curl -X POST https://cryptocurrency.cv/api/storage/cas \
+curl "https://cryptocurrency.cv/api/export?type=news&format=csv&limit=500&download=true" -o news.csv
+```
+
+| Parameter | Values |
+|-----------|--------|
+| `type` | `news` (default), `market`, `predictions`, `social` |
+| `format` | `json` (default), `csv`, `ndjson`, `parquet`, `sqlite` |
+| `from`, `to` | Dates, for news |
+| `limit` | 1 to 10000, default 100 |
+
+For news from past years use the [archive](archive.md).
+
+`/api/exports` does the same as a background job:
+
+```bash
+# Create the job
+curl -X POST https://cryptocurrency.cv/api/exports \
   -H "Content-Type: application/json" \
-  -d '{"content": "Article content here"}'
+  -d '{"dataType": "news", "format": "csv", "startDate": "2026-12-01", "endDate": "2026-12-07"}'
 
-# Returns: {"hash": "bafybei..."}
-
-# Retrieve by hash
-curl https://cryptocurrency.cv/api/storage/cas?hash=bafybei...
+# Check it, then download the file (use the id from the first answer)
+curl "https://cryptocurrency.cv/api/exports/JOB_ID"
+curl "https://cryptocurrency.cv/api/exports/JOB_ID?download=true" -o news.csv
 ```
 
-### 📊 Data Export Formats
-
-Export news data in multiple formats:
-
-**Supported Formats:**
-
-- JSON (structured)
-- CSV (spreadsheet-compatible)
-- Parquet (analytics/big data)
+## Regulation
 
 ```bash
-# Create export job
-curl -X POST https://cryptocurrency.cv/api/export \
-  -H "Content-Type: application/json" \
-  -d '{
-    "format": "csv",
-    "dateFrom": "2026-01-01",
-    "dateTo": "2026-01-31",
-    "sources": ["coindesk", "theblock"]
-  }'
-
-# Returns: {"exportId": "exp_123"}
-
-# Download export
-curl https://cryptocurrency.cv/api/exports/exp_123 -o news.csv
+curl "https://cryptocurrency.cv/api/regulatory?jurisdiction=us&days=7"
+curl "https://cryptocurrency.cv/api/regulatory?action=jurisdictions"
+curl "https://cryptocurrency.cv/api/regulatory?action=agencies"
+curl "https://cryptocurrency.cv/api/regulatory?action=deadlines"
+curl "https://cryptocurrency.cv/api/regulatory?action=summary"
 ```
 
-**Bulk Export Management:**
+The default `action`, `events`, also accepts `agency`, `actionType`, `impact` and `sector`.
+
+## Protocol risk
 
 ```bash
-# List all exports
-curl https://cryptocurrency.cv/api/exports
-
-# Get export status
-curl https://cryptocurrency.cv/api/exports/exp_123
-
-# Delete export
-curl -X DELETE https://cryptocurrency.cv/api/exports/exp_123
-```
-
-### 🏛️ Regulatory Intelligence
-
-Multi-jurisdictional regulatory tracking:
-
-**Coverage:**
-
-- **15 jurisdictions** (US, EU, UK, CN, JP, KR, SG, etc.)
-- **30+ agencies** (SEC, CFTC, FCA, ESMA, etc.)
-- **Compliance deadlines** tracking
-- **Regulatory change detection**
-
-```bash
-# Get regulatory news
-curl https://cryptocurrency.cv/api/regulatory
-
-# Get jurisdiction profiles
-curl https://cryptocurrency.cv/api/regulatory?action=jurisdictions
-
-# Get agency information
-curl https://cryptocurrency.cv/api/regulatory?action=agencies
-
-# Get upcoming deadlines
-curl https://cryptocurrency.cv/api/regulatory?action=deadlines
-
-# Get intelligence summary
-curl https://cryptocurrency.cv/api/regulatory?action=summary
-```
-
-### 🏥 DeFi Protocol Health Monitoring
-
-**Features:**
-
-- Protocol health & risk scoring
-- Security incident tracking
-- TVL monitoring
-- Smart contract risk assessment
-- Protocol safety rankings
-
-```bash
-# Get protocol health score
+# Risk score of one protocol
 curl "https://cryptocurrency.cv/api/defi/protocol-health?protocol=aave-v3"
 
-# Get safety rankings by category
+# Ranking in a category
 curl "https://cryptocurrency.cv/api/defi/protocol-health?action=ranking&category=lending"
 
-# Get recent security incidents
+# Security incidents
 curl "https://cryptocurrency.cv/api/defi/protocol-health?action=incidents&limit=20"
 ```
 
-### 🐋 Whale Alert Features
+The score is an estimate from public data, not an audit.
 
-**Capabilities:**
-
-- Large transaction monitoring
-- Multi-blockchain support (ETH, BTC, SOL, etc.)
-- Exchange flow tracking
-- Wallet address identification
-- Historical whale activity
+## Predictions and influencers
 
 ```bash
-# Get recent whale transactions
-curl "https://cryptocurrency.cv/api/whale-alerts?limit=50"
-
-# Filter by blockchain and minimum value
-curl "https://cryptocurrency.cv/api/whale-alerts?blockchain=ethereum&minUsd=1000000"
+curl "https://cryptocurrency.cv/api/predictions?limit=20"
+curl "https://cryptocurrency.cv/api/predictions?view=leaderboard"
+curl "https://cryptocurrency.cv/api/influencers?ticker=BTC&limit=10"
 ```
 
-### 🎯 Prediction Tracking System
+`/api/predictions` holds predictions that users record with `POST`.
 
-**Features:**
-
-- Timestamped prediction registry
-- Accuracy scoring and leaderboards
-- Influencer reliability tracking
-- Outcome resolution
-- Historical performance analysis
+## Coverage gaps
 
 ```bash
-# Get predictions
-curl https://cryptocurrency.cv/api/predictions
-
-# Get prediction leaderboard
-curl https://cryptocurrency.cv/api/predictions?action=leaderboard
-
-# Get influencer track record
-curl https://cryptocurrency.cv/api/influencers?username=crypto_analyst
+curl "https://cryptocurrency.cv/api/coverage-gap?period=7d"
+curl "https://cryptocurrency.cv/api/coverage-gap?action=topic&topic=restaking"
 ```
 
-### 📈 Strategy Backtesting
+`action` is `report` (default), `gaps`, `trends`, `topic` or `sources`; `period` is `24h`, `7d` or `30d`.
 
-Backtest news-based trading strategies:
+## Content addressing
 
-**Available Strategies:**
-
-- Sentiment momentum
-- News volume signals
-- Narrative tracking
-- Entity mention correlation
-- Breaking news reaction
+`/api/storage/cas` stores a text under the hash of its content and returns it by that hash.
 
 ```bash
-curl -X POST https://cryptocurrency.cv/api/research/backtest \
+curl -X POST https://cryptocurrency.cv/api/storage/cas \
   -H "Content-Type: application/json" \
-  -d '{
-    "strategy": "sentiment_momentum",
-    "asset": "BTC",
-    "period": "1y",
-    "capital": 10000
-  }'
+  -d '{"content": "Article text"}'
+
+# Use the cid from the answer
+curl "https://cryptocurrency.cv/api/storage/cas?cid=CID"
 ```
 
-**Returns:**
+## Academic access
 
-- Total return & annualized return
-- Sharpe ratio & max drawdown
-- Win rate & profit factor
-- Trade-by-trade breakdown
-
-### 🔍 Coverage Gap Analysis
-
-Identify under-covered topics and assets:
+Researchers can register an institution, then themselves, and receive a key for the academic routes, sent as `X-Academic-Key`.
 
 ```bash
-# Analyze coverage gaps
-curl https://cryptocurrency.cv/api/coverage-gap
-
-# Returns:
-# - Under-covered assets
-# - Emerging topics with low coverage
-# - Source diversity metrics
-# - Recommended coverage expansions
-```
-
-### 🎓 Academic Access Program
-
-Free access for researchers:
-
-```bash
-# Register for academic access
 curl -X POST https://cryptocurrency.cv/api/academic \
   -H "Content-Type: application/json" \
-  -d '{
-    "institution": "University Name",
-    "email": "researcher@university.edu",
-    "purpose": "Research on crypto market sentiment"
-  }'
+  -d '{"action": "register-institution", "name": "Example University", "type": "university", "country": "US", "domains": ["example.edu"]}'
+
+curl -X POST https://cryptocurrency.cv/api/academic \
+  -H "Content-Type: application/json" \
+  -d '{"action": "register-researcher", "email": "researcher@example.edu", "name": "A. Researcher", "title": "PhD student", "institutionId": "INSTITUTION_ID"}'
 ```
 
-**Benefits:**
-
-- Unlimited API access
-- Historical data exports
-- Citation network access
-- Priority support
-
----
-
-## Integration Examples
+Registrations are kept in memory and are lost when the server restarts. This key does not raise the limits of the other routes.

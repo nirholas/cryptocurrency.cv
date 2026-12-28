@@ -28,170 +28,14 @@ import {
   type CitationNode,
   type ExportFormat,
 } from '@/lib/citation-network';
+import { requireAdminAuth } from '@/lib/admin-auth';
 import { intParam } from '@/lib/query-params';
 import { readJsonBody } from '@/lib/json-body';
 
 export const runtime = 'edge';
 
-// Add sample citation data
-function initializeSampleCitations() {
-  const graph = getCitationGraph();
-  const ourId = getOurDatasetId();
-
-  // Check if already initialized
-  if (graph.getAllNodes().length > 1) return;
-
-  // Sample papers that cite our dataset
-  const samplePapers: Omit<CitationNode, 'citedBy' | 'addedAt' | 'updatedAt'>[] = [
-    {
-      nodeId: 'paper:chen2025',
-      nodeType: 'paper',
-      title: 'Sentiment Analysis of Cryptocurrency News Using Deep Learning',
-      authors: [
-        { name: 'Wei Chen', affiliations: ['MIT'], orcid: '0000-0001-2345-6789' },
-        { name: 'Sarah Johnson', affiliations: ['Stanford'] },
-      ],
-      year: 2025,
-      venue: 'Journal of Financial Data Science',
-      doi: '10.1234/jfds.2025.001',
-      abstract: 'We present a deep learning approach for cryptocurrency news sentiment analysis...',
-      keywords: ['sentiment analysis', 'cryptocurrency', 'deep learning', 'NLP'],
-      citationCount: 15,
-      references: [ourId],
-      metadata: {
-        source: 'manual',
-        openAccess: true,
-        peerReviewed: true,
-        language: 'en',
-        fieldsOfStudy: ['Computer Science', 'Finance'],
-        volume: '12',
-        issue: '3',
-        pages: '45-67',
-      },
-    },
-    {
-      nodeId: 'paper:smith2025',
-      nodeType: 'paper',
-      title: 'Market Manipulation Detection in Cryptocurrency Markets',
-      authors: [
-        { name: 'John Smith', affiliations: ['Oxford'], orcid: '0000-0002-3456-7890' },
-        { name: 'Emma Williams', affiliations: ['Cambridge'] },
-      ],
-      year: 2025,
-      venue: 'Conference on Financial Cryptography',
-      doi: '10.1234/fc.2025.042',
-      abstract: 'This paper presents methods for detecting market manipulation using news data...',
-      keywords: ['market manipulation', 'cryptocurrency', 'detection', 'anomaly'],
-      citationCount: 8,
-      references: [ourId, 'paper:chen2025'],
-      metadata: {
-        source: 'manual',
-        openAccess: false,
-        peerReviewed: true,
-        language: 'en',
-        fieldsOfStudy: ['Computer Science', 'Finance', 'Security'],
-      },
-    },
-    {
-      nodeId: 'paper:kumar2024',
-      nodeType: 'paper',
-      title: 'Predicting Bitcoin Price Movements from News Headlines',
-      authors: [
-        { name: 'Raj Kumar', affiliations: ['IIT Delhi'] },
-        { name: 'Priya Sharma', affiliations: ['IIT Delhi'] },
-      ],
-      year: 2024,
-      venue: 'ACM Conference on Economics and Computation',
-      arxivId: '2401.12345',
-      abstract: 'We develop a model to predict Bitcoin price movements using news headlines...',
-      keywords: ['bitcoin', 'price prediction', 'news', 'machine learning'],
-      citationCount: 22,
-      references: [ourId],
-      metadata: {
-        source: 'arxiv',
-        openAccess: true,
-        peerReviewed: true,
-        language: 'en',
-        fieldsOfStudy: ['Computer Science', 'Economics'],
-      },
-    },
-    {
-      nodeId: 'paper:garcia2025',
-      nodeType: 'paper',
-      title: 'The Impact of Regulatory News on Cryptocurrency Volatility',
-      authors: [
-        { name: 'Maria Garcia', affiliations: ['LSE'] },
-        { name: 'David Brown', affiliations: ['NYU'] },
-      ],
-      year: 2025,
-      venue: 'Review of Financial Studies',
-      doi: '10.1234/rfs.2025.789',
-      abstract: 'This study examines how regulatory announcements affect crypto market volatility...',
-      keywords: ['regulation', 'cryptocurrency', 'volatility', 'news impact'],
-      citationCount: 35,
-      references: ['paper:kumar2024', ourId],
-      metadata: {
-        source: 'manual',
-        openAccess: false,
-        peerReviewed: true,
-        language: 'en',
-        fieldsOfStudy: ['Finance', 'Economics'],
-        volume: '38',
-        issue: '1',
-        pages: '112-156',
-      },
-    },
-    {
-      nodeId: 'paper:lee2025',
-      nodeType: 'paper',
-      title: 'Cross-Market Contagion in Cryptocurrency News Coverage',
-      authors: [
-        { name: 'Hyun-Joo Lee', affiliations: ['KAIST'] },
-        { name: 'Seung-Min Park', affiliations: ['Seoul National University'] },
-      ],
-      year: 2025,
-      venue: 'Journal of Financial Markets',
-      doi: '10.1234/jfm.2025.033',
-      abstract: 'We analyze how news coverage spreads across different cryptocurrency markets...',
-      keywords: ['contagion', 'cryptocurrency', 'news coverage', 'cross-market'],
-      citationCount: 12,
-      references: ['paper:chen2025', 'paper:garcia2025'],
-      metadata: {
-        source: 'manual',
-        openAccess: true,
-        peerReviewed: true,
-        language: 'en',
-        fieldsOfStudy: ['Finance', 'Data Science'],
-      },
-    },
-  ];
-
-  for (const paper of samplePapers) {
-    graph.addNode({
-      ...paper,
-      citedBy: [],
-      addedAt: new Date(),
-      updatedAt: new Date(),
-    });
-  }
-
-  // Add citation edges
-  for (const paper of samplePapers) {
-    for (const refId of paper.references) {
-      graph.addEdge({
-        fromNodeId: paper.nodeId,
-        toNodeId: refId,
-        strength: 1,
-        createdAt: new Date(),
-      });
-    }
-  }
-}
-
 export async function GET(request: NextRequest) {
   try {
-    initializeSampleCitations();
-
     const { searchParams } = new URL(request.url);
     const action = searchParams.get('action') || 'stats';
     const graph = getCitationGraph();
@@ -406,9 +250,11 @@ export async function GET(request: NextRequest) {
 }
 
 export async function POST(request: NextRequest) {
-  try {
-    initializeSampleCitations();
+  // Papers added here are shown to everyone
+  const denied = requireAdminAuth(request);
+  if (denied) return denied;
 
+  try {
     const jsonBody = await readJsonBody(request);
     if (!jsonBody.ok) return jsonBody.response;
     const body = jsonBody.body;

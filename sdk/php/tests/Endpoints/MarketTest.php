@@ -12,9 +12,16 @@ class MarketTest extends TestCase
     public function testPricesReturnsPriceModels(): void
     {
         $http = $this->mockHttp([
-            'prices' => [
-                ['symbol' => 'BTC', 'price' => 100000, 'change24h' => 2.5, 'marketCap' => 2000000000000, 'volume24h' => 50000000000],
-                ['symbol' => 'ETH', 'price' => 5000, 'change24h' => -1.2],
+            'coins' => [
+                [
+                    'symbol' => 'btc',
+                    'current_price' => 100000,
+                    'price_change_percentage_24h' => 2.5,
+                    'market_cap' => 2000000000000,
+                    'total_volume' => 50000000000,
+                ],
+                ['symbol' => 'usdt', 'current_price' => 1],
+                ['symbol' => 'eth', 'current_price' => 5000, 'price_change_percentage_24h' => -1.2],
             ],
         ]);
         $market = new Market($http);
@@ -30,22 +37,22 @@ class MarketTest extends TestCase
 
     public function testFearGreedReturnsResponse(): void
     {
-        $http = $this->mockHttp(['value' => 72, 'label' => 'Greed']);
+        $http = $this->mockHttp(['current' => ['value' => 72, 'valueClassification' => 'Greed']]);
         $market = new Market($http);
         $response = $market->fearGreed();
 
         $this->assertInstanceOf(Response::class, $response);
-        $this->assertSame(72, $response->get('value'));
-        $this->assertSame('Greed', $response->get('label'));
+        $this->assertSame(72, $response->get('current')['value']);
+        $this->assertSame('Greed', $response->get('current')['valueClassification']);
     }
 
     public function testTrendingReturnsResponse(): void
     {
-        $http = $this->mockHttp(['trending' => [['symbol' => 'SOL', 'mentions' => 150]]]);
+        $http = $this->mockHttp(['trending' => [['topic' => 'Solana', 'count' => 150]]]);
         $market = new Market($http);
         $response = $market->trending(10);
 
         $this->assertInstanceOf(Response::class, $response);
-        $this->assertSame('SOL', $response->get('trending')[0]['symbol']);
+        $this->assertSame('Solana', $response->get('trending')[0]['topic']);
     }
 }

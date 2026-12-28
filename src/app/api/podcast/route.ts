@@ -18,8 +18,6 @@
  *   &voice=male|female|neutral (default: neutral)
  *   &audio=true|false (default: true, set false for script-only)
  *
- * GET /api/podcast/feed — Podcast RSS feed for podcast apps
- *
  * Returns:
  *   - With audio=true: audio/mpeg binary
  *   - With audio=false: JSON script

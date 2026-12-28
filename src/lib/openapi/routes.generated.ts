@@ -2,7 +2,7 @@
 	 * AUTO-GENERATED — Do not edit manually.
 	 * Run: node scripts/generate-route-manifest.js
 	 *
-	 * Generated: 2026-12-28T07:43:23.799Z
+	 * Generated: 2026-12-28T07:48:59.836Z
 	 * Total routes: 399
 	 */
 

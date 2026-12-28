@@ -19,7 +19,7 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
   return generateSEOMetadata({
     title: 'Ethics Statement',
     description:
-      'Core ethical principles and compliance standards for Crypto Vision News. Accuracy, transparency, independence, accessibility, privacy, and open source.',
+      'Core ethical principles and compliance standards for Crypto Vision News. Accuracy, transparency, independence, accessibility, privacy, and public source code.',
     path: '/ethics',
     locale,
     tags: [
@@ -28,7 +28,7 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
       'compliance',
       'GDPR',
       'transparency',
-      'open source',
+      'source available',
       'crypto news',
     ],
   });
@@ -131,9 +131,9 @@ export default async function EthicsPage({ params }: Props) {
                     6
                   </span>
                   <div>
-                    <h3 className="mb-1 font-serif text-lg font-semibold">Open Source</h3>
+                    <h3 className="mb-1 font-serif text-lg font-semibold">Public Source Code</h3>
                     <p>
-                      Our code is publicly auditable on{' '}
+                      Our code is public on{' '}
                       <a
                         href="https://github.com/nirholas/cryptocurrency.cv"
                         target="_blank"
@@ -141,8 +141,8 @@ export default async function EthicsPage({ params }: Props) {
                       >
                         GitHub
                       </a>
-                      . Anyone can inspect, fork, self-host, or contribute to the project.
-                      Transparency through code.
+                      . Anyone can read it, check it and contribute. The license sets the terms
+                      for running your own copy.
                     </p>
                   </div>
                 </div>

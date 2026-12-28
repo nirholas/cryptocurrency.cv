@@ -88,14 +88,14 @@ def get_protocols(category=None, chain=None, chains=None):
 
 
 def get_whale_transactions(limit=None, min_amount=None, token=None, chain=None, type_=None):
-    """Large transactions."""
+    """Large BTC and ETH transfers of the last 24 hours."""
     return request("GET", "/api/premium/whales/transactions",
         limit=limit, minAmount=min_amount, token=token, chain=chain, type=type_)
 
 
-def get_smart_money(token=None, timeframe=None):
-    """Large holder activity for a token."""
-    return request("GET", "/api/premium/smart-money", token=token, timeframe=timeframe)
+def get_smart_money(token=None):
+    """Net flow of large BTC and ETH transfers to and from exchanges. token: BTC or ETH."""
+    return request("GET", "/api/premium/smart-money", token=token)
 
 
 def screen_coins(filters, sort=None, limit=None, offset=None):

@@ -1,10 +1,6 @@
 # ERC-8004 Keywords and SEO Terms
 
-> Keyword list for the ERC-8004 Trustless Agents ecosystem, kept out of the README so the front page stays readable.
->
-> Moved here from the project README. Back to the [reference index](https://github.com/nirholas/cryptocurrency.cv/blob/main/README.md).
-
-> Comprehensive keyword list for ERC-8004 Trustless Agents ecosystem
+> Terms used around ERC-8004, the Ethereum standard for finding and rating AI agents. This is a word list: it does not describe features of cryptocurrency.cv. Back to the [reference index](README.md).
 
 ---
 

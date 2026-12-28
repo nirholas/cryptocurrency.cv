@@ -17,7 +17,7 @@
  * when changes are detected. Perfect for development workflow.
  * 
  * Usage:
- *   GROQ_API_KEY=your-key npx tsx scripts/i18n/watch.ts
+ *   GOOGLE_API_KEYS=your-key npx tsx scripts/i18n/watch.ts
  * 
  * Get your FREE Groq API key at: https://console.groq.com/keys
  */
@@ -55,7 +55,7 @@ function runTranslation() {
   isTranslating = true;
   log('🌍', `${colors.cyan}Starting translation...${colors.reset}`);
 
-  const child = spawn('npx', ['tsx', 'scripts/i18n/translate.ts'], {
+  const child = spawn('bun', ['run', 'scripts/i18n/translate.ts'], {
     stdio: 'inherit',
     env: process.env,
     cwd: process.cwd(),
@@ -95,14 +95,14 @@ function handleFileChange(eventType: string, filename: string | null) {
 
 function main() {
   console.log('\n' + '='.repeat(50));
-  console.log('🌍 i18n Watch Mode (Groq - FREE)');
+  console.log('🌍 i18n Watch Mode');
   console.log('='.repeat(50) + '\n');
 
   // Check API key
-  if (!process.env.GROQ_API_KEY) {
-    console.log(`${colors.yellow}⚠️  GROQ_API_KEY not set${colors.reset}`);
-    console.log('   Get your FREE key at: https://console.groq.com/keys\n');
-    console.log('   Run with: GROQ_API_KEY=your-key npx tsx scripts/i18n/watch.ts\n');
+  if (!process.env.GOOGLE_API_KEYS && !process.env.GOOGLE_API_KEY) {
+    console.log(`${colors.yellow}⚠️  GOOGLE_API_KEYS not set${colors.reset}`);
+    console.log('   Get a key at: https://aistudio.google.com/apikey\n');
+    console.log('   Run with: GOOGLE_API_KEYS=your-key npx tsx scripts/i18n/watch.ts\n');
     process.exit(1);
   }
 

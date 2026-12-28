@@ -5,14 +5,14 @@
 ## Features
 
 - **Live Price Bar** — BTC, ETH, SOL prices with 24h change percentage
-- **Latest Headlines** — 5 most recent articles from 130+ trusted sources
+- **Latest Headlines** — 5 most recent articles from 300+ trusted sources
 - **Breaking News Alerts** — Desktop notifications for urgent news
 - **Badge Count** — Unread breaking news count on the toolbar icon
 - **Quick Links** — One-click access to FCN, Markets, Search, Portfolio
 - **Theme Support** — Dark, Light, or System preference
 - **Offline Mode** — Cached data shown when network is unavailable
 - **Configurable Refresh** — 1, 5, 15, or 30 minute intervals
-- **Zero API Keys** — 100% free, no registration required
+- **Zero API Keys** — no registration required
 
 ## Screenshots
 

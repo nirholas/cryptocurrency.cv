@@ -260,7 +260,7 @@ export class CryptoNewsAPI {
     return this.get<Answer>('/api/ask', { q: question });
   }
 
-  /** Large transfers. */
+  /** Large BTC and ETH transfers. */
   async whaleAlerts(options: { minUsd?: number; limit?: number } = {}) {
     const { minUsd = 1_000_000, limit = 20 } = options;
     const result = await this.get<{ alerts: WhaleAlert[] }>('/api/whale-alerts', {

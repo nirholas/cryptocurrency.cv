@@ -1,203 +1,66 @@
-# React Examples
+# React examples
 
-Comprehensive examples for the Free Crypto News React SDK.
+Components for news, prices and market data, with a demo page. They need React and one small hook, [`use-api.jsx`](use-api.jsx).
 
-## Installation
+## Run
 
 ```bash
-npm install @nirholas/react-crypto-news
-# or
-yarn add @nirholas/react-crypto-news
-# or
-pnpm add @nirholas/react-crypto-news
+cd examples/react
+npm install
+npm run dev
 ```
 
-## Examples
+Set `VITE_CRYPTO_NEWS_URL` to use your own server, for example `http://localhost:3000`.
 
-### Basic Usage ([basic.tsx](./basic.tsx))
-Simple news feed components and hooks.
+## Files
 
-```tsx
-import { CryptoNews, useCryptoNews } from '@nirholas/react-crypto-news';
+| File | Components |
+| ---- | ---------- |
+| [`basic.jsx`](basic.jsx) | `LatestNews`, `NewsSearch`, `TrendingTopics`, `NewsSentiment` |
+| [`market-data.jsx`](market-data.jsx) | `Prices`, `PriceChart`, `FearAndGreed`, `TopCoins` |
+| [`trading.jsx`](trading.jsx) | `Signals`, `FundingRates`, `Liquidations`, `OrderBook`, `WhaleAlerts` |
+| [`defi.jsx`](defi.jsx) | `DefiSummary`, `Yields`, `Stablecoins`, `DexVolumes` |
+| [`blockchain.jsx`](blockchain.jsx) | `GasPrices`, `Layer2`, `TokenUnlocks` |
+| [`portfolio.jsx`](portfolio.jsx) | `Portfolio`, with holdings kept in the browser |
+| [`streaming.jsx`](streaming.jsx) | `LiveNews`, `LivePrices` |
 
-// Drop-in component
-<CryptoNews limit={10} showSource showTime />
+Copy the files you need together with `use-api.jsx`. Each component has plain HTML and no styles.
 
-// Custom hook for full control
-const { articles, loading, error, refresh } = useCryptoNews({ limit: 10 });
-```
+```jsx
+import { LatestNews } from './basic.jsx';
+import { Prices } from './market-data.jsx';
 
-### Market Data ([market-data.tsx](./market-data.tsx))
-Price tickers, charts, market cap, and Fear & Greed.
-
-```tsx
-import { 
-  usePrices, 
-  useMarketData, 
-  useFearGreed,
-  PriceChart 
-} from '@nirholas/react-crypto-news';
-
-const { prices } = usePrices({ symbols: ['BTC', 'ETH'] });
-<PriceChart symbol="BTC" timeframe="7d" />
-```
-
-### Trading Dashboard ([trading.tsx](./trading.tsx))
-Signals, whale alerts, funding rates, liquidations, orderbook.
-
-```tsx
-import { 
-  useSignals, 
-  useWhaleAlerts, 
-  useFundingRates,
-  useOrderbook 
-} from '@nirholas/react-crypto-news';
-
-const { signals } = useSignals({ limit: 10 });
-const { alerts } = useWhaleAlerts({ minValue: 1000000 });
-```
-
-### Real-Time Streaming ([streaming.tsx](./streaming.tsx))
-WebSocket connections for live updates.
-
-```tsx
-import { 
-  useNewsStream, 
-  usePriceStream, 
-  useWhaleStream 
-} from '@nirholas/react-crypto-news';
-
-const { articles, status } = useNewsStream({ maxItems: 50 });
-const { prices } = usePriceStream({ symbols: ['BTC', 'ETH'] });
-```
-
-### Portfolio Management ([portfolio.tsx](./portfolio.tsx))
-Portfolio tracking, watchlists, alerts, and performance.
-
-```tsx
-import { 
-  usePortfolio, 
-  useWatchlist, 
-  usePriceAlerts 
-} from '@nirholas/react-crypto-news';
-
-const { portfolio } = usePortfolio({ holdings });
-const { watchlist } = useWatchlist({ items });
-```
-
-## Quick Start
-
-```tsx
-import React from 'react';
-import { CryptoNews, CryptoNewsTicker, useCryptoNews } from '@nirholas/react-crypto-news';
-
-function App() {
+export function Sidebar() {
   return (
-    <div>
-      {/* Breaking news ticker */}
-      <CryptoNewsTicker endpoint="breaking" />
-      
-      {/* Main news feed */}
-      <CryptoNews 
-        limit={10}
-        variant="cards"
-        showSource
-        showDescription
-        refreshInterval={60000}
-      />
-    </div>
+    <aside>
+      <Prices coins={['bitcoin', 'ethereum']} />
+      <LatestNews category="bitcoin" />
+    </aside>
   );
 }
 ```
 
-## Available Hooks
+## Load any route
 
-### News Hooks
-| Hook | Description |
-|------|-------------|
-| `useCryptoNews` | Fetch news articles |
-| `useTrendingTopics` | Get trending tickers/topics |
-| `useNewsStream` | Real-time news WebSocket |
+```jsx
+import { Result, useApi } from './use-api.jsx';
 
-### Market Hooks
-| Hook | Description |
-|------|-------------|
-| `usePrices` | Current prices for symbols |
-| `useMarketData` | Market cap, volume, dominance |
-| `useFearGreed` | Fear & Greed Index |
-| `usePriceStream` | Real-time price WebSocket |
-
-### Trading Hooks
-| Hook | Description |
-|------|-------------|
-| `useSignals` | Trading signals |
-| `useWhaleAlerts` | Large transactions |
-| `useFundingRates` | Perpetual funding rates |
-| `useLiquidations` | Liquidation data |
-| `useOrderbook` | Order book depth |
-| `useArbitrage` | Arbitrage opportunities |
-
-### Portfolio Hooks
-| Hook | Description |
-|------|-------------|
-| `usePortfolio` | Portfolio valuation |
-| `useWatchlist` | Watchlist with targets |
-| `usePriceAlerts` | Price alert management |
-| `usePortfolioHistory` | Historical performance |
-
-## Components
-
-### Ready-to-Use Components
-| Component | Description |
-|-----------|-------------|
-| `<CryptoNews />` | News feed widget |
-| `<CryptoNewsTicker />` | Scrolling news ticker |
-| `<PriceTicker />` | Price bar |
-| `<PriceChart />` | Interactive price chart |
-| `<FearGreedGauge />` | Fear & Greed visualization |
-| `<OrderbookDepth />` | Order book display |
-| `<AllocationPieChart />` | Portfolio allocation |
-| `<PortfolioChart />` | Performance chart |
-
-## Theming
-
-```tsx
-<CryptoNews 
-  theme="dark"  // 'light' | 'dark' | 'auto'
-  className="my-custom-class"
-  style={{ borderRadius: '12px' }}
-/>
+export function Headlines() {
+  const news = useApi('/api/news?limit=3', { refreshMs: 5 * 60_000 });
+  return (
+    <Result result={news}>
+      {(data) => <ul>{data.articles.map((a) => <li key={a.link}>{a.title}</li>)}</ul>}
+    </Result>
+  );
+}
 ```
 
-## Custom Rendering
+`useApi` returns `data`, `error`, `loading` and `reload`. `Result` shows the loading and error states.
 
-```tsx
-<CryptoNews 
-  renderArticle={(article, index) => (
-    <div key={index} className="my-article">
-      <h3>{article.title}</h3>
-      <span>{article.source}</span>
-    </div>
-  )}
-  renderLoading={() => <MySpinner />}
-  renderError={(error) => <MyError error={error} />}
-  renderEmpty={() => <div>No news available</div>}
-/>
-```
+## Limits and keys
 
-## TypeScript Support
+Without a key a visitor gets 120 requests an hour on news, prices and market routes and 10 an hour on the others, `/api/news` returns at most 3 articles and `/api/prices` at most 3 coins. Keep `refreshMs` at several minutes.
 
-Full TypeScript support with exported types:
+Do not put an API key in browser code, where anyone can read it. Call the API from your own server and point `VITE_CRYPTO_NEWS_URL` at that server.
 
-```tsx
-import type { 
-  NewsArticle, 
-  TrendingTopic,
-  UseCryptoNewsOptions,
-  UseCryptoNewsResult,
-} from '@nirholas/react-crypto-news';
-```
-
-## API Reference
-
-See the [full documentation](https://cryptocurrency.cv/docs/sdk/react).
+All routes: [endpoint list](../../docs/reference/endpoints.md).

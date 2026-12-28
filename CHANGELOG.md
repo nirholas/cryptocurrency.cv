@@ -13,6 +13,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **The Claude Code plugin ships the five API skills** (briefing, coin research, sentiment, historical trends, rug-pull check), rewritten against the real endpoints. Before, it had one general skill.
 - **Documents for agents match the API** - `llms.txt`, `llms-full.txt`, `agent.json`, SKILLS.md, AGENTS.md, the skills and the integration guides named endpoints, methods and parameters that do not exist. They are corrected, and a test now checks each against the route code. `npm run agents:sync` rewrites the generated parts.
 
+### No invented data
+- **`/api/predictions/markets` lists real markets** - it served made-up markets, volumes and a leaderboard, and accepted bets on them. It now returns the open crypto markets on Polymarket, read-only.
+- **`/api/citations` no longer lists invented papers** - five made-up studies, credited to named universities, were shown as citing this dataset. Adding papers needs admin access.
+- **`/api/keys` no longer hands out keys that do not work** - it also showed every key holder's entries to any caller. It points to `/api/register`.
+- **`/api/premium/ai/signals?coin=`** uses the coin, `/api/news/international` accepts Hindi and Persian, and the self-hosted WebSocket server streams prices again.
+
 ### Newsletter, exports and prices
 - **The newsletter form saves signups** - it reported success, wrote the address to the server log and stored nothing. Addresses are stored now, never logged, and the form says so when no confirmation email could be sent. Subscribing again resends a confirmation that never arrived.
 - **No prices for endpoints that do not exist** - `/api/v1`, `/api/premium` and the x402 listings offered 35 paths that answer 404, including the hour, day and week passes. A test now checks every price against the routes.

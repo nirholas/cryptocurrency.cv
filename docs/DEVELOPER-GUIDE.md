@@ -1,6 +1,6 @@
 # Developer Guide
 
-Technical documentation for developers working on or extending Free Crypto News.
+Technical documentation for developers working on or extending cryptocurrency.cv.
 
 ## Table of Contents
 
@@ -19,28 +19,29 @@ Technical documentation for developers working on or extending Free Crypto News.
 
 ## 🏗️ Architecture Overview
 
-Free Crypto News is built with:
+cryptocurrency.cv is built with:
 
 | Technology | Version | Purpose |
 |------------|---------|---------|
 | **Next.js** | 16.x | React framework with App Router |
 | **React** | 19.x | UI library |
-| **TypeScript** | 5.9 | Type safety |
+| **TypeScript** | 6.x | Type safety |
 | **Tailwind CSS** | 4.x | Utility-first styling |
-| **Drizzle ORM** | - | Database (Neon Postgres) |
-| **Upstash Redis** | - | Distributed caching & rate limiting |
-| **next-intl** | - | Internationalisation (42 locales) |
-| **next-themes** | - | Dark mode support |
-| **Zod** | - | Runtime schema validation |
-| **Pino** | - | Structured JSON logging |
-| **OpenTelemetry** | - | Distributed tracing |
-| **Inngest** | - | Background job orchestration |
+| **Drizzle ORM** | 0.45 | Postgres access (optional) |
+| **Redis or Valkey** | - | Shared cache and rate limits (optional) |
+| **next-intl** | - | Internationalization |
+| **Zod** | 4.x | Runtime schema validation |
+| **Pino** | - | JSON logging |
+| **OpenTelemetry** | - | Tracing |
+| **Inngest** | 4.x | Background jobs (optional) |
+
+See [Architecture](ARCHITECTURE.md) for how the parts fit together.
 
 ### Key Patterns
 
 - **Server Components** - Default for data fetching
 - **Client Components** - Interactive features (`'use client'`)
-- **API Routes** - Serverless functions in `/api`
+- **API Routes** - One `route.ts` per path in `src/app/api`
 - **Providers** - Context for global state
 
 ---
@@ -49,59 +50,36 @@ Free Crypto News is built with:
 
 ```
 src/
-├── app/                         # Next.js App Router
-│   ├── [locale]/                # i18n wrapper — all user-facing pages
-│   │   ├── page.tsx             # Homepage — latest news feed
-│   │   ├── article/[slug]/      # Article detail
-│   │   ├── category/[slug]/     # Category feed
-│   │   ├── source/[source]/     # Source filter
-│   │   ├── coin/[coinId]/       # Coin-specific news
-│   │   ├── search/              # Full-text search
-│   │   └── ...
-│   ├── api/                     # 150+ API routes (mostly Edge Runtime)
-│   │   ├── news/                # Main news feed
-│   │   ├── search/              # Search articles
-│   │   ├── article/             # AI summary, extraction
-│   │   ├── market/              # Price data, charts, fear & greed
-│   │   ├── ai/                  # Sentiment, summaries, RAG
-│   │   ├── onchain/             # On-chain metrics, whale alerts
-│   │   ├── defi/                # Yields, TVL, DEX volumes
-│   │   ├── sse/                 # Server-Sent Events stream
-│   │   ├── rss/ , atom/         # Feed endpoints
-│   │   ├── v1/ , v2/            # Versioned endpoints
-│   │   ├── og/                  # Dynamic OpenGraph images
-│   │   ├── cron/                # Scheduled jobs
-│   │   └── ...
-│   └── layout.tsx               # Root layout + providers
-├── components/                  # 170+ React components
-│   ├── cards/                   # Article card variants
-│   ├── charts/                  # Market charts (Recharts)
-│   ├── rag-chat/                # RAG chat interface
-│   ├── admin/                   # Admin dashboard
-│   ├── ui/                      # Base UI primitives
-│   └── ...
-├── hooks/                       # Custom React hooks
-├── i18n/                        # Internationalization config
-├── types/                       # TypeScript type definitions
-├── __tests__/                   # Unit tests
-└── lib/                         # 200+ library modules
-    ├── api.ts                   # API client functions
-    ├── archive-v2.ts            # Archive read/write helpers
-    ├── distributed-cache.ts     # Redis / in-memory cache
-    ├── news-sources.ts          # Source registry (300+ feeds)
-    ├── rate-limiter.ts          # Distributed rate limiting
-    ├── reading-time.ts          # Reading time utilities
+├── proxy.ts                     # Middleware pipeline
+├── middleware/                  # Its steps: keys, x402, rate limits, CORS
+├── app/
+│   ├── [locale]/                # User-facing pages
+│   ├── embed/                   # Embeddable views
+│   └── api/                     # API routes
+├── components/                  # React components
+├── hooks/                       # React hooks
+├── i18n/                        # Locale list and routing
+├── types/                       # TypeScript types
+├── __tests__/                   # Unit tests (others sit next to their code)
+└── lib/                         # Library modules
+    ├── crypto-news.ts           # Source list, feed fetching, aggregation
+    ├── distributed-cache.ts     # Cache with stale-while-revalidate
+    ├── archive-v2.ts            # Archive queries
+    ├── ai-provider.ts           # AI provider chain
+    ├── db/                      # Drizzle schema and migrations
+    ├── openapi/                 # OpenAPI document
+    ├── x402/                    # Payment gate and prices
     └── ...
 
-archive/                         # Static JSON data store
-mcp/                             # Claude MCP server
-sdk/                             # Official SDKs (13 languages)
-widget/                          # Embeddable HTML widgets
-scripts/                         # Build & automation scripts
-messages/                        # i18n translation files (42 locales)
-drizzle/                         # Database migrations
-e2e/                             # Playwright E2E tests
-stories/                         # Storybook component stories
+mcp/                             # Local MCP server package
+sdk/                             # Client libraries
+widget/                          # Embeddable widgets
+examples/                        # Example programs
+scripts/                         # Build and maintenance scripts
+messages/                        # UI translations, one JSON file per locale
+e2e/                             # Playwright tests
+deploy/oracle/                   # Scripts for the server
+docs/                            # Documentation (MkDocs)
 ```
 
 ---
@@ -110,185 +88,81 @@ stories/                         # Storybook component stories
 
 ### NewsCard
 
-The primary article display component with multiple variants.
+The article card, in four variants.
 
 ```tsx
-import { NewsCard } from '@/components/NewsCard';
+import NewsCard from '@/components/NewsCard';
 
-<NewsCard
-  article={article}
-  variant="default"      // 'default' | 'compact' | 'featured' | 'horizontal'
-  showImage={true}
-  showDescription={true}
-  showReadingTime={true}
-  priority={false}       // Image loading priority
-/>
+<NewsCard article={article} variant="default" />
 ```
-
-**Props:**
 
 | Prop | Type | Default | Description |
 |------|------|---------|-------------|
-| `article` | `Article` | required | Article data object |
-| `variant` | `string` | `'default'` | Display variant |
-| `showImage` | `boolean` | `true` | Show thumbnail |
-| `showDescription` | `boolean` | `true` | Show excerpt |
-| `showReadingTime` | `boolean` | `true` | Show reading time badge |
-| `priority` | `boolean` | `false` | Next.js Image priority |
-
-**Data Attributes:**
-
-- `data-article` - Article identifier for keyboard navigation
-
----
-
-### ArticleCardLarge
-
-Premium horizontal card for featured sections like Editor's Picks.
-
-```tsx
-import { ArticleCardLarge } from '@/components/cards/ArticleCardLarge';
-
-<ArticleCardLarge
-  article={article}
-  imagePosition="left"   // 'left' | 'right'
-/>
-```
-
----
-
-### HeroArticle
-
-Full-width hero section for the most important story.
-
-```tsx
-import { HeroArticle } from '@/components/HeroArticle';
-
-<HeroArticle article={featuredArticle} />
-```
+| `article` | `NewsArticle` | required | Article to show |
+| `variant` | `'featured' \| 'default' \| 'compact' \| 'headline'` | `'default'` | Layout |
 
 ---
 
 ### ReadingProgress
 
-Scroll progress indicator for article pages.
+A bar that shows how far down an article page the reader is.
 
 ```tsx
-import { ReadingProgress } from '@/components/ReadingProgress';
+import { ReadingProgressBar } from '@/components/ReadingProgress';
 
-// Add to article layout
-<ReadingProgress />
+<ReadingProgressBar />
 ```
-
-**Features:**
-- Throttled scroll listener (16ms)
-- Gradient background (blue → purple)
-- Fixed position at top
-- Auto-hides at 0%
-
----
-
-### SearchAutocomplete
-
-Debounced search input with dropdown suggestions.
-
-```tsx
-import { SearchAutocomplete } from '@/components/SearchAutocomplete';
-
-<SearchAutocomplete
-  placeholder="Search news..."
-  className="w-full"
-/>
-```
-
-**Features:**
-- 300ms debounce
-- Keyboard navigation (↑/↓/Enter/Escape)
-- Click outside to close
-- Loading state
-- Mobile responsive
-
----
-
-### ThemeToggle
-
-Dark mode toggle button.
-
-```tsx
-import { ThemeToggle } from '@/components/ThemeToggle';
-
-<ThemeToggle />
-```
-
-**States:**
-- ☀️ Light mode
-- 🌙 Dark mode
-- System preference (auto)
-
----
-
-### KeyboardShortcuts
-
-Global keyboard navigation provider with help modal.
-
-```tsx
-// In layout.tsx
-import { KeyboardShortcutsProvider } from '@/components/KeyboardShortcuts';
-
-<KeyboardShortcutsProvider>
-  {children}
-</KeyboardShortcutsProvider>
-```
-
-**Registered Shortcuts:**
-
-| Key | Action |
-|-----|--------|
-| `j` | Select next `[data-article]` element |
-| `k` | Select previous `[data-article]` element |
-| `Enter` | Navigate to selected article |
-| `/` | Focus search input |
-| `d` | Toggle dark mode |
-| `g h` | Navigate to home |
-| `g t` | Navigate to trending |
-| `g s` | Navigate to sources |
-| `g b` | Navigate to bookmarks |
-| `?` | Toggle help modal |
 
 ---
 
 ### BreakingNewsBanner
 
-Animated banner for urgent news.
+A banner for urgent news. The page passes the articles in.
 
 ```tsx
-import { BreakingNewsBanner } from '@/components/BreakingNewsBanner';
+import BreakingNewsBanner from '@/components/BreakingNewsBanner';
 
-<BreakingNewsBanner />
+<BreakingNewsBanner articles={breakingArticles} />
 ```
-
-**Features:**
-- Auto-fetches from `/api/breaking`
-- Animated red pulsing dot
-- Auto-dismissible
-- Links to full article
 
 ---
 
 ### BookmarkButton
 
-Toggle bookmark state for articles.
+Adds an article to the reader's bookmarks or removes it. Needs `BookmarksProvider` above it.
 
 ```tsx
 import { BookmarkButton } from '@/components/BookmarkButton';
 
-<BookmarkButton articleId={article.id} />
+<BookmarkButton article={article} />
 ```
 
-**Features:**
-- Uses `BookmarksProvider` context
-- Persists to localStorage
-- Animated state change
+`article` needs `link`, `title`, `source` and `category`; `imageUrl` is optional.
+
+---
+
+### Keyboard shortcuts
+
+`KeyboardShortcutsProvider` (in `src/components/KeyboardShortcuts.tsx`) registers:
+
+| Key | Action |
+|-----|--------|
+| `Ctrl`/`Cmd` + `K` or `/` | Open search |
+| `j` / `k` | Scroll down / up |
+| `r` | Refresh the page |
+| `t` | Toggle theme |
+| `g h` | Home |
+| `g m` | Markets |
+| `g d` | DeFi |
+| `g s` | Sources |
+| `g a` | Alerts |
+| `g b` | Bookmarks |
+| `g p` | Portfolio |
+| `g c` | Calculator |
+| `g l` | Learn |
+| `?` | Show all shortcuts |
+
+See [Components](COMPONENTS.md) for the rest.
 
 ---
 
@@ -296,30 +170,17 @@ import { BookmarkButton } from '@/components/BookmarkButton';
 
 ### ThemeProvider
 
-Manages dark/light mode state.
+Manages dark and light mode.
 
 ```tsx
-// layout.tsx
-import { ThemeProvider } from 'next-themes';
-
-<ThemeProvider attribute="class" defaultTheme="system">
-  {children}
-</ThemeProvider>
-```
-
-**Usage in components:**
-
-```tsx
-import { useTheme } from 'next-themes';
-
-const { theme, setTheme, resolvedTheme } = useTheme();
+import { useTheme } from '@/components/ThemeProvider';
 ```
 
 ---
 
 ### BookmarksProvider
 
-Manages bookmarked articles.
+Keeps bookmarked articles in the browser (localStorage). Articles are identified by their `link`.
 
 ```tsx
 // layout.tsx
@@ -335,7 +196,7 @@ import { BookmarksProvider } from '@/components/BookmarksProvider';
 ```tsx
 import { useBookmarks } from '@/components/BookmarksProvider';
 
-const { bookmarks, addBookmark, removeBookmark, isBookmarked } = useBookmarks();
+const { bookmarks, addBookmark, removeBookmark, isBookmarked, clearAll } = useBookmarks();
 ```
 
 ---
@@ -358,54 +219,27 @@ import { KeyboardShortcutsProvider } from '@/components/KeyboardShortcuts';
 
 ### reading-time.ts
 
-Calculate and estimate reading times.
+Reading times for article cards and pages.
 
 ```typescript
-import { 
-  calculateReadingTime, 
-  estimateReadingTime, 
-  getReadingTimeBadgeColor 
+import {
+  calculateReadingTime,
+  estimateReadingTime,
+  getReadingTimeBadgeColor,
 } from '@/lib/reading-time';
 
-// From full text
-const minutes = calculateReadingTime(articleContent);
-// => 5
+// From the full text
+const { minutes, text, words } = calculateReadingTime(articleContent);
 
-// Estimate from title + description
-const estimated = estimateReadingTime(title, description);
-// => 3
+// Estimate from title and description
+const estimate = estimateReadingTime(title, description);
+// estimate.text => '~3 min read'
 
-// Get badge color class
-const colorClass = getReadingTimeBadgeColor(minutes);
-// => 'bg-green-100 text-green-800' (1-3 min)
-// => 'bg-yellow-100 text-yellow-800' (4-7 min)
-// => 'bg-red-100 text-red-800' (8+ min)
+// Tailwind classes for the badge
+const className = getReadingTimeBadgeColor(minutes);
 ```
 
----
-
-### api.ts
-
-API client functions.
-
-```typescript
-import { 
-  fetchNews, 
-  fetchArticle, 
-  searchNews,
-  fetchBreaking,
-  fetchSources 
-} from '@/lib/api';
-
-// Fetch latest news
-const { articles } = await fetchNews({ limit: 10 });
-
-// Search
-const results = await searchNews('bitcoin ETF');
-
-// Get single article with AI summary
-const article = await fetchArticle(articleId);
-```
+See [Libraries](LIBRARIES.md) for other modules.
 
 ---
 
@@ -415,25 +249,26 @@ Copy `.env.example` to `.env.local` and configure:
 
 | Variable | Required | Description |
 |----------|----------|-------------|
-| `KV_REST_API_URL` | No | Upstash Redis / Vercel KV URL |
-| `KV_REST_API_TOKEN` | No | Redis auth token |
-| `DATABASE_URL` | No | Neon Postgres connection string |
-| `GROQ_API_KEY` | No | Groq AI (free, recommended for dev) |
+| `REDIS_URL` | No | Redis or Valkey connection |
+| `KV_REST_API_URL` | No | KV REST store (API keys, cache) |
+| `KV_REST_API_TOKEN` | No | Token for that store |
+| `DATABASE_URL` | No | Postgres connection string |
+| `GROQ_API_KEY` | No | Groq (has a free tier) |
 | `OPENAI_API_KEY` | No | OpenAI GPT models |
 | `ANTHROPIC_API_KEY` | No | Anthropic Claude models |
-| `GOOGLE_GENERATIVE_AI_API_KEY` | No | Google Gemini AI |
+| `GEMINI_API_KEY` | No | Google Gemini |
 | `INNGEST_EVENT_KEY` | No | Background job orchestration |
 | `SENTRY_DSN` | No | Error monitoring |
 | `VAPID_PUBLIC_KEY` | No | Web push notifications |
 | `VAPID_PRIVATE_KEY` | No | Web push notifications |
 
-> **Tip:** The app runs with **zero environment variables** for basic development. Without Redis, it uses in-memory caching. Without a database, it reads from the static archive. Without AI keys, AI endpoints return helpful error messages.
+> **Tip:** The app starts without any environment variables. Without Redis it caches in memory, without a database it reads the published archive, and without AI keys the AI routes may answer with an error.
 
 ---
 
 ## 🛣️ API Routes
 
-All API routes are in `src/app/api/`. The project has **394 discoverable endpoints** organised by category (the count is generated into `src/lib/openapi/routes.generated.ts`):
+All API routes are in `src/app/api/`. The [API Reference](API.md) lists every one; the main ones are below. Limits for callers without a key are in [Architecture](ARCHITECTURE.md).
 
 ### Core
 
@@ -441,8 +276,8 @@ All API routes are in `src/app/api/`. The project has **394 discoverable endpoin
 |-------|--------|-------------|
 | `/api/news` | GET | Latest news feed |
 | `/api/search` | GET | Full-text search |
-| `/api/article` | GET | Article with AI summary |
-| `/api/breaking` | GET | Breaking news (last 2h) |
+| `/api/article` | GET | Article text and summary |
+| `/api/breaking` | GET | Breaking news |
 | `/api/trending` | GET | Trending topics |
 | `/api/digest` | GET | AI-generated daily digest |
 | `/api/sources` | GET | Available news sources |
@@ -475,20 +310,19 @@ All API routes are in `src/app/api/`. The project has **394 discoverable endpoin
 
 | Route | Method | Description |
 |-------|--------|-------------|
-| `/api/ai` | POST | Multi-action AI endpoint |
+| `/api/ai` | GET, POST | Several AI actions |
 | `/api/sentiment` | GET | Market sentiment analysis |
-| `/api/summarize` | POST | Article summarisation |
-| `/api/extract` | POST | Entity extraction |
-| `/api/factcheck` | POST | Fact checking |
-| `/api/forecast` | GET | AI market forecasts |
-| `/api/rag` | POST | RAG chat with news context |
+| `/api/summarize` | GET | Article summaries |
+| `/api/extract` | GET | Entity extraction |
+| `/api/factcheck` | GET | Fact checking |
+| `/api/forecast` | GET, POST | AI market forecasts |
+| `/api/rag` | GET, POST | Answers drawn from news articles |
 
 ### On-Chain
 
 | Route | Method | Description |
 |-------|--------|-------------|
-| `/api/onchain` | GET | On-chain metrics |
-| `/api/whale-alerts` | GET | Whale transaction alerts |
+| `/api/whale-alerts` | GET | Large Bitcoin and Ethereum transfers |
 | `/api/gas` | GET | Gas prices |
 | `/api/flows` | GET | Exchange flows |
 
@@ -499,7 +333,7 @@ All API routes are in `src/app/api/`. The project has **394 discoverable endpoin
 | `/api/rss` | GET | RSS feed |
 | `/api/atom` | GET | Atom feed |
 | `/api/opml` | GET | OPML subscription list |
-| `/api/export` | GET | Data export (CSV/JSON) |
+| `/api/export` | GET | Data export |
 | `/api/openapi.json` | GET | OpenAPI specification |
 
 ### Adding a New Endpoint
@@ -515,13 +349,11 @@ export async function GET(request: NextRequest) {
   // Your logic here
   const data = await fetchData(limit);
   
-  return NextResponse.json({
-    success: true,
-    data,
-    timestamp: new Date().toISOString()
-  });
+  return NextResponse.json({ data, timestamp: new Date().toISOString() });
 }
 ```
+
+Then run `pnpm run docs:generate` to refresh the endpoint list and API reference, decide whether it belongs in the free tier (`src/middleware/config.ts`), and add a test.
 
 ---
 
@@ -593,8 +425,8 @@ node scripts/contrast-audit.js
 ### Internationalization
 
 ```bash
-# Translate to new locale
-GROQ_API_KEY=your-key npx tsx scripts/i18n/translate.ts --locale es
+# Translate the interface text of one locale
+GOOGLE_API_KEYS=your-key bun run scripts/i18n/translate.ts --locale=es
 
 # Validate translations
 npx tsx scripts/i18n/validate.ts
@@ -627,16 +459,13 @@ PORT=3001 bun run dev
 ```
 
 **Redis connection errors:**
-The app works without Redis — it falls back to in-memory caching. To silence Redis warnings, remove `KV_REST_API_URL` from `.env.local`.
+The app works without Redis — it falls back to in-memory caching. To silence Redis warnings, remove `REDIS_URL` from `.env.local`.
 
 **AI endpoints returning errors:**
-Set at least one AI provider key in `.env.local`. [Groq](https://console.groq.com) is free and recommended for development.
+Set at least one AI provider key in `.env.local`. [Groq](https://console.groq.com) has a free tier.
 
-**Empty news feed on fresh install:**
-News is fetched from RSS feeds every 5 minutes. On a fresh install, wait for the first fetch cycle or run:
-```bash
-bun run archive:collect
-```
+**Empty news feed on a fresh install:**
+The first request to `/api/news` fetches the feeds, which takes some seconds. `/api/health` shows the state of the feeds.
 
 **TypeScript errors after pulling:**
 ```bash
@@ -698,10 +527,9 @@ describe('MyFunction', () => {
 | Layer | Tool | Location |
 |-------|------|----------|
 | Unit tests | Vitest | `src/__tests__/` |
-| Component tests | Vitest + Testing Library | `src/__tests__/` |
-| Visual tests | Storybook 10 | `stories/` |
+| Component tests | Vitest + Testing Library | `src/components/__tests__/` |
 | E2E tests | Playwright | `e2e/` |
-| API tests | Vitest | `src/__tests__/api/` |
+| API tests | Vitest | `__tests__/` next to the routes |
 
 > See [Testing Guide](TESTING.md) for comprehensive testing documentation.
 
@@ -711,20 +539,20 @@ describe('MyFunction', () => {
 
 ### Adding a New Page
 
-1. Create folder in `src/app/`:
+1. Create a folder in `src/app/[locale]/`:
 
 ```bash
-mkdir -p src/app/my-page
+mkdir -p 'src/app/[locale]/my-page'
 ```
 
 2. Create `page.tsx`:
 
 ```tsx
-// src/app/my-page/page.tsx
+// src/app/[locale]/my-page/page.tsx
 import { Metadata } from 'next';
 
 export const metadata: Metadata = {
-  title: 'My Page | Free Crypto News',
+  title: 'My Page',
   description: 'Description here',
 };
 
@@ -781,26 +609,15 @@ export function MyComponent({ title, onAction }: MyComponentProps) {
 
 ### Adding a New SDK
 
-See existing SDKs in `sdk/` for patterns. The project currently ships **13 SDKs**:
+See the libraries in `sdk/` for patterns:
 
-| Tier | SDKs |
-|------|------|
-| Tier 1 (full-featured) | Python, TypeScript, Go |
-| Tier 2 (standard) | JavaScript, React, PHP, Ruby, Rust |
-| Tier 3 (basic) | Java, Kotlin, Swift, C#, R |
+C#, Go, Java, JavaScript, Kotlin, PHP, Python, R, React, Ruby, Rust, Swift and TypeScript.
 
 To add a new SDK:
 
 1. Create folder: `sdk/my-language/`
-2. Implement a client class with these core methods:
-   - `getLatest(limit)` — Fetch latest news
-   - `search(query)` — Full-text search
-   - `getBitcoin(limit)` — Bitcoin-specific news
-   - `getDefi(limit)` — DeFi news
-   - `getBreaking(limit)` — Breaking news
-   - `getMarket()` — Market data
-   - `getSentiment()` — Sentiment analysis
-3. Add comprehensive `README.md` with:
+2. Implement a client class for the main routes: `/api/news`, `/api/search`, `/api/breaking`, `/api/bitcoin`, `/api/defi`, `/api/prices` and `/api/fear-greed`. Let the caller set the base URL and an API key (sent as `X-API-Key`).
+3. Add a `README.md` with:
    - Installation instructions
    - Quick start example
    - Method reference table
@@ -815,38 +632,37 @@ To add a new SDK:
 
 To add a new RSS/Atom news source:
 
-1. Edit `src/lib/news-sources.ts`
-2. Add an entry to the sources array:
+1. Add an entry to `RSS_SOURCES` in `src/lib/crypto-news.ts`:
 
 ```typescript
-{
+mysource: {
   name: 'My Source',
   url: 'https://example.com/rss',
-  category: 'bitcoin',       // or 'ethereum', 'defi', 'nft', etc.
-  language: 'en',
-  reliability: 'high',       // 'high' | 'medium' | 'low'
-}
+  category: 'bitcoin',   // one of the categories in /api/sources
+},
 ```
 
-3. Test the feed: `curl https://example.com/rss | head -50`
-4. Run the dev server and verify articles appear
+2. Test the feed: `curl -s https://example.com/rss | head -50`
+3. Start the dev server and check `/api/news?source=mysource`
+
+See [Sources](SOURCES.md).
 
 ---
 
 ### Adding Background Jobs
 
-Background jobs use [Inngest](https://www.inngest.com/) for event-driven functions:
+Work that must run on the public server is a route in `src/app/api/cron/`, called by a systemd timer that `deploy/oracle/up.sh` installs.
+
+Event-driven jobs use [Inngest](https://www.inngest.com/). Add the function in `src/lib/inngest/functions/` and export it from `index.ts` there; `/api/inngest` serves all of them:
 
 ```typescript
-// src/app/api/inngest/route.ts
-import { inngest } from '@/lib/inngest';
+import { inngest } from '../client';
 
 export const myJob = inngest.createFunction(
-  { id: 'my-job', name: 'My Background Job' },
-  { cron: '0 * * * *' },  // Every hour
-  async ({ event, step }) => {
-    // Your job logic here
-  }
+  { id: 'my-job', name: 'My job', triggers: { cron: '0 * * * *' } },
+  async ({ step, logger }) => {
+    // Your job here
+  },
 );
 ```
 
@@ -857,13 +673,13 @@ export const myJob = inngest.createFunction(
 ### Project documentation
 
 - [Architecture](ARCHITECTURE.md) — System design, data flow, storage
-- [API Reference](API.md) — Complete endpoint catalogue (398 endpoints)
+- [API Reference](API.md) — Endpoint catalogue
 - [Testing Guide](TESTING.md) — Unit, component, and E2E testing
 - [Database](DATABASE.md) — Storage backends, Drizzle ORM, migrations
-- [Deployment](DEPLOYMENT.md) — Vercel, Docker, Railway
+- [Deployment](DEPLOYMENT.md) — Hosting options and configuration
 - [Real-Time](REALTIME.md) — SSE, WebSocket, push notifications
 - [AI Features](AI-FEATURES.md) — Summarisation, sentiment, RAG
-- [Scaling](SCALING.md) — Caching, edge runtime, load handling, 1M+ user runbook
+- [Scaling](SCALING.md) — Caching, replicas, load tests
 - [Security](SECURITY.md) — Security policy and architecture
 
 ### External documentation
@@ -886,7 +702,7 @@ See the root [CONTRIBUTING.md](https://github.com/nirholas/cryptocurrency.cv/blo
 
 Prerequisites:
 
-- **Node.js 18+**: [Download](https://nodejs.org/)
+- **Node.js 22.20 or newer** (22.x, or 24.5 and later): [Download](https://nodejs.org/)
 - **pnpm**: `npm install -g pnpm` (package manager)
 - **Bun**: `curl -fsSL https://bun.sh/install | bash` (script runner; `npm run` works too)
 - **Git**: [Download](https://git-scm.com/)
@@ -900,7 +716,7 @@ bun run dev                  # or: npm run dev
 # open http://localhost:3000
 ```
 
-The app runs with zero configuration: Redis, the database, and AI keys are all optional and the app falls back gracefully without them.
+Redis, the database and AI keys are optional.
 
 Before opening a PR:
 
@@ -911,25 +727,4 @@ bun run typecheck    # Check TypeScript types
 bun run test         # Run unit tests
 ```
 
-Annotated tree of the directories you will touch most:
-
-```
-src/
-├── app/           # Next.js pages and 150+ API routes
-│   ├── [locale]/  # i18n-wrapped user-facing pages
-│   └── api/       # Serverless API routes (Edge Runtime)
-├── components/    # 170+ React components
-├── hooks/         # Custom React hooks
-├── lib/           # 200+ utility modules
-├── types/         # TypeScript type definitions
-└── __tests__/     # Unit tests
-archive/           # Static JSON data store
-sdk/               # 13 language SDKs
-mcp/               # MCP server (local stdio + HTTP transport)
-widget/            # Embeddable HTML widgets
-messages/          # i18n translations (42 locales)
-drizzle/           # Database migrations
-e2e/               # Playwright E2E tests
-stories/           # Storybook component stories
-docs/              # Documentation (MkDocs)
-```
+The directories are described under [Project Structure](#project-structure).

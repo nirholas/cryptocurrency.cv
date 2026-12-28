@@ -2019,7 +2019,7 @@ Score influencer reliability.
 
 ### Citation Network
 
-Academic citation tracking and bibliometric analysis.
+Academic citation tracking and bibliometric analysis. The network starts empty: only an administrator can add papers.
 
 **Endpoint:** `GET /api/citations`
 
