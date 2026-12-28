@@ -20,11 +20,20 @@ interface OrderLevel {
   total: number;
 }
 
+interface Spread {
+  value: number;
+  percent: number;
+  /** Set when the spread is quoted on one exchange, not across all of them. */
+  exchange?: string;
+}
+
 interface OrderBookData {
   bids: OrderLevel[];
   asks: OrderLevel[];
-  spread?: number;
-  spreadPercent?: number;
+  /** Null when there is no spread to show: a missing side, or a crossed book. */
+  spread: Spread | null;
+  /** The best bid on one exchange is at or above the best ask on another. */
+  crossed: boolean;
   symbol?: string;
   timestamp?: number;
 }
@@ -40,6 +49,32 @@ function formatAmount(n: number): string {
   if (n >= 1_000_000) return `${(n / 1_000_000).toFixed(2)}M`;
   if (n >= 1_000) return `${(n / 1_000).toFixed(2)}K`;
   return n.toFixed(4);
+}
+
+/**
+ * Pick the spread to show. Prices differ between exchanges, so the merged book
+ * can be crossed and its raw spread negative. Nobody can trade at that number,
+ * so a crossed book shows the tightest spread on a single exchange instead.
+ */
+function resolveSpread(
+  book: {
+    bestValidSpread?: { exchange: string; spread: number; spreadPercent: number } | null;
+  },
+  bestBid?: number,
+  bestAsk?: number,
+): { spread: Spread | null; crossed: boolean } {
+  if (!bestBid || !bestAsk) return { spread: null, crossed: false };
+  const value = bestAsk - bestBid;
+  if (value > 0) {
+    return { spread: { value, percent: (value / ((bestAsk + bestBid) / 2)) * 100 }, crossed: false };
+  }
+  const single = book.bestValidSpread;
+  return {
+    spread: single
+      ? { value: single.spread, percent: single.spreadPercent, exchange: single.exchange }
+      : null,
+    crossed: true,
+  };
 }
 
 // ---------- Component --------------------------------------------------------
@@ -99,21 +134,10 @@ export default function OrderBook({
       const bids = normalizeLevels(rawBids);
       const asks = normalizeLevels(rawAsks);
 
-      const spread =
-        asks.length > 0 && bids.length > 0
-          ? asks[0].price - bids[0].price
-          : json.spread ?? 0;
-
-      const midPrice =
-        asks.length > 0 && bids.length > 0
-          ? (asks[0].price + bids[0].price) / 2
-          : 0;
-
       setData({
         bids,
         asks,
-        spread: json.spread ?? spread,
-        spreadPercent: json.spreadPercent ?? (midPrice > 0 ? (spread / midPrice) * 100 : 0),
+        ...resolveSpread(json.data ?? json, bids[0]?.price, asks[0]?.price),
         symbol: json.symbol ?? symbol,
         timestamp: json.timestamp ?? Date.now(),
       });
@@ -164,18 +188,26 @@ export default function OrderBook({
         </div>
 
         {/* Spread */}
-        {data && typeof data.spread === "number" && (
+        {data?.spread && (
           <div className="flex items-center gap-2 mt-1">
             <span className="text-xs text-text-tertiary">Spread:</span>
             <span className="text-xs font-medium text-text-primary">
-              ${formatPrice(data.spread)}
+              ${formatPrice(data.spread.value)}
             </span>
-            {typeof data.spreadPercent === "number" && (
-              <span className="text-[10px] text-text-tertiary">
-                ({data.spreadPercent.toFixed(3)}%)
-              </span>
-            )}
+            <span className="text-[10px] text-text-tertiary">
+              ({data.spread.percent.toFixed(3)}%)
+              {data.spread.exchange && (
+                <>
+                  {" "}on <span className="capitalize">{data.spread.exchange}</span>
+                </>
+              )}
+            </span>
           </div>
+        )}
+        {data?.crossed && (
+          <p className="mt-1 text-[10px] text-text-tertiary">
+            Prices differ between exchanges, so bids and asks overlap.
+          </p>
         )}
       </CardHeader>
 
@@ -238,11 +270,9 @@ export default function OrderBook({
               <span className="text-[10px] font-medium text-text-tertiary">
                 SPREAD
               </span>
-              {typeof data.spread === "number" && (
-                <span className="text-xs font-bold text-text-primary">
-                  ${formatPrice(data.spread)}
-                </span>
-              )}
+              <span className="text-xs font-bold text-text-primary">
+                {data.spread ? `$${formatPrice(data.spread.value)}` : "n/a"}
+              </span>
             </div>
 
             {/* Bids */}
