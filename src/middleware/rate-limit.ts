@@ -355,6 +355,10 @@ export const rateLimitHandler: MiddlewareHandler = async (ctx) => {
     }
   }
 
+  // The payment is already on-chain: refusing now would keep the money and
+  // return nothing. Pay-per-request is sold without a request limit.
+  if (ctx.paymentSettled) return ctx;
+
   // Tier-aware rate limiting
   if (ctx.isSperaxOS || ctx.isTrustedOrigin) {
     const speraxosKeyId = ctx.speraxosKeyId ?? ctx.trustedBucket ?? 'trusted-origin';

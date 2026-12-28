@@ -22,7 +22,7 @@
  * @module middleware/x402
  */
 
-import { type NextRequest, NextResponse } from 'next/server';
+import { NextRequest, NextResponse } from 'next/server';
 import type { MiddlewareHandler } from './types';
 import { EXEMPT_PATTERNS, FREE_TIER_PATTERNS, matchesPattern } from './config';
 import { paymentProxyFromConfig } from '@x402/next';
@@ -48,10 +48,10 @@ import {
   buildBazaarExtensions,
   buildInputSchemaForAccepts,
   buildMppChallenge,
-  buildPaymentRequiredBody,
   getEndpointMeta,
   getRoutePrice,
   GENERIC_OUTPUT_SCHEMA,
+  paymentRequiredResponse,
 } from '@/lib/x402/payment-required';
 
 const NETWORK = CURRENT_NETWORK as never;
@@ -202,87 +202,84 @@ export function getX402Proxy(): (req: NextRequest) => any {
 
 
 // ---------------------------------------------------------------------------
-// Fallback 402 builder — used when the proxy cannot initialise
+// 402 bodies
 // ---------------------------------------------------------------------------
 
-/**
- * Build a standards-compliant x402 v2 402 response with accepts array,
- * extensions.bazaar schema, and MPP WWW-Authenticate challenge.
- *
- * Used as fallback when the SDK proxy cannot initialise, and as the
- * safety net when the proxy throws at request time.
- */
+/** 402 built from local pricing, for when the SDK cannot answer. */
 function buildFallback402(req: NextRequest): NextResponse {
-  const pathname = req.nextUrl.pathname;
-  const amountAtomic = usdToUsdc(getRoutePrice(pathname));
-  const origin = resolveOrigin(req);
+  return paymentRequiredResponse(req, req.nextUrl.pathname);
+}
 
-  return NextResponse.json(buildPaymentRequiredBody(pathname, req.method, origin), {
-    status: 402,
-    headers: {
-      'WWW-Authenticate': buildMppChallenge(pathname, amountAtomic, origin),
-      'X-Payment-Required': 'true',
-    },
-  });
+/** The challenge the SDK put in its PAYMENT-REQUIRED header, or {} without one. */
+function readChallengeHeader(res: NextResponse): Record<string, unknown> {
+  const header = res.headers.get('PAYMENT-REQUIRED');
+  if (!header) return {};
+  try {
+    return JSON.parse(Buffer.from(header, 'base64').toString('utf8'));
+  } catch {
+    return {};
+  }
 }
 
 /**
- * Augment a 402 response from the SDK proxy with MPP challenge headers
- * and extensions.bazaar schema that x402scan requires.
+ * Complete a 402 from the SDK proxy.
  *
- * Reads the proxy body, merges in the missing fields, and returns a new response.
+ * The v2 SDK puts the payment requirements only in the PAYMENT-REQUIRED header
+ * and leaves the body empty, so a caller reading JSON is never told what to pay
+ * or whom. Copy them into the body, with the MPP challenge header and the
+ * extensions.bazaar schema that x402scan requires. The header itself stays
+ * untouched: a v2 client must echo those requirements back exactly.
  */
 async function augment402Response(res: NextResponse, req: NextRequest): Promise<NextResponse> {
   const pathname = req.nextUrl.pathname;
-  const price = getRoutePrice(pathname);
-  const amountAtomic = usdToUsdc(price);
+  const amountAtomic = usdToUsdc(getRoutePrice(pathname));
   const origin = resolveOrigin(req);
+  const meta = getEndpointMeta(pathname, req.method);
 
   let body: Record<string, unknown>;
   try {
-    body = await res.json();
+    body = { ...readChallengeHeader(res), ...(await res.json()) };
   } catch {
     // Can't parse body — return the fallback instead
     return buildFallback402(req);
   }
 
-  // Add extensions.bazaar if missing
-  if (!body.extensions) {
-    body.extensions = buildBazaarExtensions(pathname, req.method);
+  body.error ??= 'Payment Required';
+  body.extensions ??= buildBazaarExtensions(pathname, req.method);
+  // Never the SDK's own value: it repeats the request's Host header unchecked.
+  body.resource = {
+    url: `${origin}${pathname}`,
+    description: meta.description,
+    mimeType: 'application/json',
+  };
+  if (Array.isArray(body.accepts)) {
+    body.accepts = (body.accepts as Array<Record<string, unknown>>).map((accept) => ({
+      maxAmountRequired: accept.amount,
+      outputSchema: {
+        input: buildInputSchemaForAccepts(pathname, req.method, origin),
+        output: meta.outputSchema ?? GENERIC_OUTPUT_SCHEMA,
+      },
+      ...accept,
+    }));
   }
 
-  // Ensure resource block exists (v2)
-  if (!body.resource) {
-    body.resource = {
-      url: `${origin}${pathname}`,
-      description: getEndpointMeta(pathname, req.method).description,
-      mimeType: 'application/json',
-    };
-  }
+  const headers = new Headers(res.headers);
+  headers.delete('content-length');
+  headers.set('X-Payment-Required', 'true');
+  headers.set('WWW-Authenticate', buildMppChallenge(pathname, amountAtomic, origin));
+  return NextResponse.json(body, { status: 402, headers });
+}
 
-  // Ensure outputSchema exists in each accepts entry (required by x402scan)
-  const meta = getEndpointMeta(pathname, req.method);
-  const accepts = body.accepts as Array<Record<string, unknown>> | undefined;
-  if (Array.isArray(accepts)) {
-    for (const accept of accepts) {
-      if (!accept.outputSchema) {
-        accept.outputSchema = {
-          input: buildInputSchemaForAccepts(pathname, req.method, origin),
-          output: meta.outputSchema ?? GENERIC_OUTPUT_SCHEMA,
-        };
-      }
-    }
-  }
-
-  const augmented = NextResponse.json(body, {
-    status: 402,
-    headers: Object.fromEntries(res.headers.entries()),
-  });
-
-  // Set proper MPP challenge header
-  augmented.headers.set('WWW-Authenticate', buildMppChallenge(pathname, amountAtomic, origin));
-
-  return augmented;
+/**
+ * The request as the SDK should see it. The SDK reads only PAYMENT-SIGNATURE,
+ * while our docs and older clients use X-PAYMENT for the same payload.
+ */
+function withPaymentSignature(req: NextRequest): NextRequest {
+  const payment = req.headers.get('x-payment');
+  if (!payment || req.headers.has('payment-signature')) return req;
+  const headers = new Headers(req.headers);
+  headers.set('payment-signature', payment);
+  return new NextRequest(req.url, { method: req.method, headers });
 }
 
 // =============================================================================
@@ -314,7 +311,7 @@ export const x402Gate: MiddlewareHandler = async (ctx) => {
     if (!warnedNoReceiveAddress) {
       warnedNoReceiveAddress = true;
       console.warn(
-        '[x402] X402_PAYMENT_ADDRESS is not set: paid endpoints are served without a payment challenge (anonymous rate limits still apply). Set X402_PAYMENT_ADDRESS to enable micropayments.',
+        '[x402] No receiving wallet is set: /api/v1 and /api/premium answer 503 without an API key, and other paid endpoints are served under the anonymous rate limits. Set X402_PAY_TO to enable micropayments.',
       );
     }
     return ctx;
@@ -331,38 +328,41 @@ export const x402Gate: MiddlewareHandler = async (ctx) => {
     !matchesPattern(pathname, EXEMPT_PATTERNS) &&
     !matchesPattern(pathname, FREE_TIER_PATTERNS)
   ) {
+    const request = withPaymentSignature(ctx.request);
+    const hasPayment = request.headers.has('payment-signature');
+
     let paymentResponse: NextResponse;
     try {
-      paymentResponse = await getX402Proxy()(ctx.request);
+      paymentResponse = await getX402Proxy()(request);
     } catch (err) {
       // Proxy threw at request time (facilitator unreachable, SDK error, etc.)
       // Fall back to locally-built 402 so the client always sees payment requirements.
       console.warn('[x402] Proxy error, using fallback 402:', (err as Error).message);
-      paymentResponse = buildFallback402(ctx.request);
+      paymentResponse = buildFallback402(request);
     }
 
-    const verified = paymentResponse.headers.get('x-middleware-next') === '1';
-    if (!verified) {
-      // Augment 402 responses with MPP challenge and Bazaar schema
-      if (paymentResponse.status === 402) {
-        paymentResponse = await augment402Response(paymentResponse, ctx.request);
-      }
-
-      Object.entries(ctx.headers).forEach(([k, v]) => paymentResponse.headers.set(k, v));
-      paymentResponse.headers.set('X-Response-Time', `${Date.now() - ctx.startTime}ms`);
-
-      return paymentResponse;
+    // The SDK settles before it says "next", and proves it with a receipt.
+    // Going by the receipt rather than by which header the client used is what
+    // keeps a settled payment from being answered with another 402, and a
+    // "next" for a route the SDK does not know from being taken for a payment.
+    const receipt = paymentResponse.headers.get('PAYMENT-RESPONSE');
+    if (paymentResponse.headers.get('x-middleware-next') === '1' && receipt) {
+      ctx.paymentSettled = true;
+      ctx.headers['PAYMENT-RESPONSE'] = receipt;
+      return ctx;
     }
 
-    // Safety net: if the proxy said "next" but no payment header was provided,
-    // the proxy didn't actually match this route — build a fallback 402.
-    const hasPayment = ctx.request.headers.has('x-payment');
-    if (!hasPayment) {
-      paymentResponse = buildFallback402(ctx.request);
-      Object.entries(ctx.headers).forEach(([k, v]) => paymentResponse.headers.set(k, v));
-      paymentResponse.headers.set('X-Response-Time', `${Date.now() - ctx.startTime}ms`);
-      return paymentResponse;
+    if (paymentResponse.status === 402) {
+      paymentResponse = await augment402Response(paymentResponse, request);
+    } else if (!hasPayment || paymentResponse.status < 400) {
+      // Nobody has paid. An SDK that cannot reach the facilitator answers 5xx,
+      // but what to pay is known locally.
+      paymentResponse = buildFallback402(request);
     }
+
+    Object.entries(ctx.headers).forEach(([k, v]) => paymentResponse.headers.set(k, v));
+    paymentResponse.headers.set('X-Response-Time', `${Date.now() - ctx.startTime}ms`);
+    return paymentResponse;
   }
 
   return ctx;

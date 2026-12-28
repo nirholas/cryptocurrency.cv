@@ -16,6 +16,7 @@
 
 import { NextResponse } from 'next/server';
 import type { MiddlewareHandler } from './types';
+import { X402_SETTLED_HEADER } from '@/lib/x402/config';
 import { FREE_TIER_PATTERNS, FREE_TIER_MAX_RESULTS, matchesPattern } from './config';
 
 export const apiResponse: MiddlewareHandler = (ctx) => {
@@ -32,6 +33,9 @@ export const apiResponse: MiddlewareHandler = (ctx) => {
 
   // Forward tier metadata to route handlers via request headers
   const requestHeaders = new Headers(ctx.request.headers);
+  // Only this proxy may say a payment was taken, so a client's copy never survives.
+  requestHeaders.delete(X402_SETTLED_HEADER);
+  if (ctx.paymentSettled) requestHeaders.set(X402_SETTLED_HEADER, '1');
   if (isFreeTierRequest) requestHeaders.set('x-free-tier', '1');
   if (ctx.isApiClient) requestHeaders.set('x-api-client', '1');
   if (ctx.isSperaxOS || ctx.isTrustedOrigin) {

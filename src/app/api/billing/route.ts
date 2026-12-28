@@ -12,24 +12,33 @@
  * GET /api/billing
  *
  * Returns x402 payment configuration for this API.
- * No Stripe. No subscriptions. Pay per request in USDC on Base.
+ * No Stripe. No subscriptions. Pay per request in USDC.
  */
 import { NextResponse } from 'next/server';
 
-import { RECEIVE_ADDRESS } from '@/lib/x402/config';
+import { CURRENT_NETWORK, getReceiveAddress } from '@/lib/x402/config';
+import { paymentsNotConfiguredResponse } from '@/lib/x402/payment-required';
+import { PREMIUM_PRICING, toX402Price } from '@/lib/x402/pricing';
 
-export const revalidate = 300; // ISR: payment config refreshes every 5 min
+// The wallet is a runtime setting, so this cannot be prerendered.
+export const dynamic = 'force-dynamic';
 
 export async function GET() {
+  const payTo = getReceiveAddress();
+  if (!payTo) return paymentsNotConfiguredResponse('/api/billing');
+
   return NextResponse.json({
     scheme: 'x402',
     version: 1,
-    network: 'base',
+    network: CURRENT_NETWORK,
     asset: 'USDC',
-    payTo: RECEIVE_ADDRESS,
-    endpoints: {
-      '/api/premium/:path*': { price: '$0.001', description: 'Premium data endpoints' },
-    },
+    payTo,
+    endpoints: Object.fromEntries(
+      Object.entries(PREMIUM_PRICING).map(([path, { price, description }]) => [
+        path,
+        { price: toX402Price(price), description },
+      ]),
+    ),
     docs: 'https://x402.org',
     note: 'No subscription required. Pay per request on-chain.',
   });

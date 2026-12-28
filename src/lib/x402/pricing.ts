@@ -26,6 +26,8 @@
  * @see https://docs.x402.org
  */
 
+import { CURRENT_NETWORK, getReceiveAddress, isX402Enabled } from "./config";
+
 import { logger } from "@/lib/logger";
 
 // =============================================================================
@@ -475,7 +477,7 @@ export const PREMIUM_PRICING: Record<string, PremiumEndpointConfig> = {
   // =========================================================================
   // REALTIME STREAMING
   // =========================================================================
-  "/api/premium/stream/prices": {
+  "/api/premium/streams/prices": {
     price: 0.05,
     description: "Real-time price streaming via Server-Sent Events",
     category: "realtime",
@@ -1103,13 +1105,6 @@ export function isV1PricedEndpoint(endpoint: string): boolean {
  * Get premium pricing info for documentation/API responses
  */
 export function getPremiumPricingInfo() {
-  // Import dynamically to avoid circular dependency issues
-  const {
-    CURRENT_NETWORK,
-    PAYMENT_ADDRESS,
-    isX402Enabled,
-  } = require("./config");
-
   return {
     endpoints: Object.entries(PREMIUM_PRICING).map(([path, config]) => ({
       path,
@@ -1125,7 +1120,7 @@ export function getPremiumPricingInfo() {
       protocol: "x402",
       network: CURRENT_NETWORK,
       enabled: isX402Enabled(),
-      address: PAYMENT_ADDRESS || "Not configured",
+      address: getReceiveAddress() ?? "Not configured",
       documentation: "https://docs.x402.org",
     },
     documentation: {

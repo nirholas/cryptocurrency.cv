@@ -8,6 +8,8 @@
  * No document or challenge may name the zero address as payee, and no paid
  * route may do any work for a caller who has not shown an API key or payment.
  */
+import { readdirSync, readFileSync } from 'node:fs';
+import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { NextRequest, NextResponse } from 'next/server';
 
@@ -40,6 +42,10 @@ vi.mock('@vercel/kv', () => ({ kv: {} }));
 vi.mock('@/lib/api-keys', () => ({
   validateApiKey: mocks.validateApiKey,
   checkRateLimit: mocks.checkRateLimit,
+  isKvConfigured: () => false,
+  extractApiKey: () => null,
+  upgradeKeyTier: vi.fn(),
+  API_KEY_TIERS: { pro: { features: [], requestsPerDay: 1 } },
 }));
 vi.mock('@/lib/crypto-news', () => ({ getLatestNews: mocks.getLatestNews }));
 vi.mock('@/lib/article-enrichment', () => ({ getBulkEnrichment: async () => new Map() }));
@@ -50,6 +56,12 @@ vi.mock('@/lib/ai-provider', () => ({
 vi.mock('@/lib/premium-ai', () => ({ generateSignals: mocks.generateSignals }));
 
 import { GET as getDiscovery } from '@/app/.well-known/x402/route';
+import { GET as getApiDiscovery } from '@/app/api/.well-known/x402/route';
+import { GET as getBilling } from '@/app/api/billing/route';
+import { GET as getPremiumIndex } from '@/app/api/premium/route';
+import { GET as getUpgrade } from '@/app/api/upgrade/route';
+import { GET as getV1Index } from '@/app/api/v1/route';
+import { GET as getX402Status } from '@/app/api/v1/x402/route';
 import { GET as getNews } from '@/app/api/v1/news/route';
 import { GET as getSentiment } from '@/app/api/v1/sentiment/route';
 import { GET as getSignals } from '@/app/api/premium/ai/signals/route';
@@ -60,6 +72,7 @@ import {
   getReceiveAddress,
   isPaymentsConfigured,
   isValidPayToAddress,
+  PREMIUM_PRICING,
   ZERO_ADDRESS,
 } from '@/lib/x402';
 import { buildMppChallenge, buildPaymentRequiredBody } from '@/lib/x402/payment-required';
@@ -148,7 +161,11 @@ describe('receiving wallet', () => {
   });
 });
 
-describe('GET /.well-known/x402', () => {
+// next.config.js rewrites the first path to the second, so both must behave.
+describe.each([
+  ['/.well-known/x402', getDiscovery],
+  ['/api/.well-known/x402', getApiDiscovery],
+])('GET %s', (_path, getDiscovery) => {
   it.each([undefined, ZERO])('answers 503 with no resources when X402_PAY_TO is %s', async (v) => {
     vi.stubEnv('X402_PAY_TO', v);
     const res = await getDiscovery();
@@ -179,6 +196,44 @@ describe('GET /.well-known/x402', () => {
       for (const accept of resource.accepts) expect(accept.payTo).toBe(WALLET);
     }
     expect(text).not.toContain(ZERO);
+  });
+});
+
+describe('documents that describe how to pay', () => {
+  const documents: [string, () => Promise<Response>][] = [
+    ['/api/v1', () => getV1Index()],
+    ['/api/v1/x402', () => getX402Status()],
+    ['/api/billing', () => getBilling()],
+    ['/api/upgrade', () => getUpgrade(request('/api/upgrade'))],
+    ['/api/premium', async () => getPremiumIndex()],
+  ];
+
+  it.each(documents)('%s never shows the zero address', async (_path, get) => {
+    const text = await (await get()).text();
+    expect(text).not.toMatch(/0x0{40}|0x0000\.\.\.0000/);
+  });
+
+  it.each(documents)('%s shows the configured wallet', async (_path, get) => {
+    vi.stubEnv('X402_PAY_TO', WALLET);
+    expect(await (await get()).text()).toContain(WALLET);
+  });
+});
+
+describe('premium pricing', () => {
+  it('has a price for every route wrapped in withX402', () => {
+    // An unpriced path is served free, and nothing else notices a typo.
+    const root = path.join(process.cwd(), 'src/app/api/premium');
+    const wrapped = readdirSync(root, { recursive: true, encoding: 'utf8' })
+      .filter((file) => file.endsWith('route.ts'))
+      .flatMap((file) =>
+        [...readFileSync(path.join(root, file), 'utf8').matchAll(/withX402\(\s*'([^']+)'/g)].map(
+          (match) => match[1],
+        ),
+      );
+    expect(wrapped.length).toBeGreaterThan(15);
+    const unpriced = [...new Set(wrapped)].filter((endpoint) => !(endpoint in PREMIUM_PRICING));
+    // Key management has never been sold: nothing accepts the keys it creates.
+    expect(unpriced).toEqual(['/api/premium/api-keys']);
   });
 });
 
@@ -284,15 +339,20 @@ describe('payments', () => {
     expect(mocks.generateSignals).not.toHaveBeenCalled();
   });
 
-  it('accepts a /api/v1 payment the edge gate has already settled', async () => {
+  const settled = { 'PAYMENT-SIGNATURE': payload, 'x-x402-settled': '1' };
+
+  it('does not spend a payment the edge gate has already settled', async () => {
     mocks.getLatestNews.mockResolvedValue({ articles: [] });
-    const res = await getNews(request('/api/v1/news', { 'PAYMENT-SIGNATURE': payload }));
-    expect(res.status).toBe(200);
+    mocks.generateSignals.mockImplementation(async () => NextResponse.json({ signals: [] }));
+
+    expect((await getNews(request('/api/v1/news', settled))).status).toBe(200);
+    expect((await getSignals(request('/api/premium/ai/signals', settled))).status).toBe(200);
+    expect(mocks.sdkWithX402).not.toHaveBeenCalled();
     expect(fetchSpy).not.toHaveBeenCalled();
   });
 
   it('collects the payment itself when the edge gate was skipped', async () => {
-    const headers = { 'PAYMENT-SIGNATURE': payload, 'x-speraxos': '1' };
+    const headers = { 'PAYMENT-SIGNATURE': payload };
     mocks.getLatestNews.mockResolvedValue({ articles: [] });
 
     fetchSpy.mockResolvedValueOnce(Response.json({ isValid: false, invalidReason: 'forged' }));

@@ -34,6 +34,8 @@ export interface MiddlewareContext {
   clientIp: string;
   apiKeyTier: 'free' | 'pro' | 'enterprise' | null;
   apiKeyId: string | null;
+  /** The x402 gate has already taken this request's payment on-chain. */
+  paymentSettled?: boolean;
   headers: Record<string, string>;
 }
 

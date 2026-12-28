@@ -21,12 +21,13 @@ import {
   API_TIERS,
   getEndpointMetadata,
   FACILITATOR_URL,
-  PAYMENT_ADDRESS,
+  getReceiveAddress,
+  isPaymentsConfigured,
   CURRENT_NETWORK,
 } from '@/lib/x402';
 
-export const dynamic = 'force-static';
-export const revalidate = 3600; // Revalidate every hour
+// The wallet is a runtime setting, so this cannot be prerendered.
+export const dynamic = 'force-dynamic';
 
 export async function GET() {
   return NextResponse.json(
@@ -41,7 +42,9 @@ export async function GET() {
         version: 2,
         network: CURRENT_NETWORK,
         facilitator: FACILITATOR_URL,
-        payTo: PAYMENT_ADDRESS,
+        enabled: isPaymentsConfigured(),
+        // null while no wallet is configured: there is nobody to pay.
+        payTo: getReceiveAddress(),
         token: 'USDC',
         docs: 'https://docs.x402.org',
       },

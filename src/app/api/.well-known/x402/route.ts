@@ -11,7 +11,7 @@
 /**
  * x402 Well-Known Discovery Endpoint (API path)
  *
- * Serves the x402scan v1 discovery format. Reachable at:
+ * Lists every paid endpoint, or answers 503 while no wallet is configured. Reachable at:
  *   - /api/.well-known/x402  (direct)
  *   - /.well-known/x402      (via rewrite in next.config.js)
  *
@@ -21,14 +21,17 @@
 import { NextResponse } from 'next/server';
 import { buildX402Discovery } from '@/lib/x402/discovery';
 
-export const revalidate = 300;
+// The wallet is a runtime setting: a prerendered copy would keep advertising
+// whatever was configured when the image was built.
+export const dynamic = 'force-dynamic';
 
 export async function GET() {
   const discovery = buildX402Discovery();
 
   return NextResponse.json(discovery, {
+    status: discovery.error ? 503 : 200,
     headers: {
-      'Cache-Control': 'public, max-age=300, s-maxage=300',
+      'Cache-Control': discovery.error ? 'no-store' : 'public, max-age=300, s-maxage=300',
       'Access-Control-Allow-Origin': '*',
     },
   });

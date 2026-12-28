@@ -23,7 +23,7 @@
 import { NextResponse } from 'next/server';
 import {
   FACILITATOR_URL,
-  PAYMENT_ADDRESS,
+  getReceiveAddress,
   USDC_ADDRESSES,
   NETWORKS,
   CURRENT_NETWORK,
@@ -39,6 +39,7 @@ export const dynamic = 'force-dynamic';
 export async function GET() {
   const now = new Date().toISOString();
   const validation = validateConfig();
+  const payTo = getReceiveAddress();
 
   // Check if facilitator is reachable
   let facilitatorStatus: string;
@@ -69,7 +70,7 @@ export async function GET() {
       ready: validation.valid && facilitatorStatus === 'healthy',
       x402: {
         version: 2,
-        enabled: true,
+        enabled: payTo !== null,
         environment: {
           production: IS_PRODUCTION,
           testnet: IS_TESTNET,
@@ -89,14 +90,13 @@ export async function GET() {
           latencyMs: facilitatorLatency,
         },
         payment: {
-          address: PAYMENT_ADDRESS,
-          configured:
-            !!PAYMENT_ADDRESS && PAYMENT_ADDRESS !== '0x0000000000000000000000000000000000000000',
+          address: payTo,
+          configured: payTo !== null,
           // Obscure address in production responses for safety
-          displayAddress: PAYMENT_ADDRESS
+          displayAddress: payTo
             ? IS_PRODUCTION
-              ? `${PAYMENT_ADDRESS.slice(0, 6)}...${PAYMENT_ADDRESS.slice(-4)}`
-              : PAYMENT_ADDRESS
+              ? `${payTo.slice(0, 6)}...${payTo.slice(-4)}`
+              : payTo
             : null,
         },
         token: {

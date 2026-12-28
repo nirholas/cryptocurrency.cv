@@ -28,6 +28,7 @@ import {
 import {
   create402Response,
   PAYMENT_ADDRESS,
+  getReceiveAddress,
   CURRENT_NETWORK as NETWORK,
   isX402Enabled,
   paymentHooks,
@@ -106,7 +107,7 @@ export async function GET(request: NextRequest) {
       protocol: 'x402',
       network: NETWORK,
       enabled: isX402Enabled(),
-      address: PAYMENT_ADDRESS || 'Not configured',
+      address: getReceiveAddress() ?? 'Not configured',
     },
 
     configured: isKvConfigured() && isX402Enabled(),

@@ -213,6 +213,13 @@ export function isFreeDevMode(): boolean {
 }
 
 /**
+ * Request header the proxy adds once it has settled a payment, so the route
+ * does not try to spend the same payment again. The proxy removes any copy a
+ * client sends (middleware/api-response).
+ */
+export const X402_SETTLED_HEADER = 'x-x402-settled';
+
+/**
  * Receiving wallet as resolved when this module loaded.
  *
  * This is ZERO_ADDRESS when no wallet is configured, so it must never be put
@@ -411,7 +418,7 @@ export function getConfigSummary(): Record<string, unknown> {
     network: CURRENT_NETWORK,
     networkName: getNetworkDisplayName(),
     facilitator: FACILITATOR_URL,
-    paymentAddress: PAYMENT_ADDRESS,
+    paymentAddress: getReceiveAddress(),
     usdcAddress: USDC_ADDRESS,
     x402Enabled: isX402Enabled(),
   };

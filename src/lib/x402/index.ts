@@ -50,7 +50,13 @@ import {
   hybridAuthMiddleware as checkCredentials,
   withX402 as withSdkPayment,
 } from './auth';
-import { getReceiveAddress, IS_BUILD_TIME, isFreeDevMode, isPaymentsConfigured } from './config';
+import {
+  getReceiveAddress,
+  IS_BUILD_TIME,
+  isFreeDevMode,
+  isPaymentsConfigured,
+  X402_SETTLED_HEADER,
+} from './config';
 import { paymentRequiredResponse, paymentsNotConfiguredResponse } from './payment-required';
 import { PREMIUM_PRICING, type PremiumEndpoint } from './pricing';
 import { getRoutePrice as getGatePrice } from './routes';
@@ -294,12 +300,12 @@ function getPaymentHeader(request: NextRequest): string | null {
 }
 
 /**
- * Check a payment header on a /api/v1 request. Returns null when it is good.
+ * Check a payment header. Returns null when it is good.
  *
- * The edge gate (middleware/x402) verifies and settles payments before a route
- * runs, and settling again would reject a caller who has already paid. It
- * skips callers it trusts by Origin, though, and marks those `x-speraxos`. An
- * Origin is easy to forge, so for them the payment is collected here: a header
+ * The edge gate (middleware/x402) normally settles the payment before a route
+ * runs, and says so in a header clients cannot set. Settling it again would
+ * reject a caller who has already paid. The gate skips callers it trusts by
+ * Origin, though, so without its word the payment is collected here: a header
  * that merely exists is not a payment.
  */
 async function checkPayment(
@@ -308,6 +314,7 @@ async function checkPayment(
   price: string,
   header: string,
 ): Promise<NextResponse | null> {
+  if (request.headers.has(X402_SETTLED_HEADER)) return null;
   if (!decodePaymentHeader(header)) {
     return paymentRequiredResponse(
       request,
@@ -316,8 +323,6 @@ async function checkPayment(
       'The payment header is not a base64-encoded x402 payload.',
     );
   }
-  if (!request.headers.has('x-speraxos')) return null;
-
   const payment = await collectPayment(header, {
     priceUsd: Number(price.replace('$', '')),
     description: `API access: ${endpoint}`,
@@ -364,8 +369,8 @@ export async function x402PremiumMiddleware(
 
 /**
  * Wrap a premium route handler so it only runs for a valid API key or a
- * payment the @x402/next SDK has verified. The SDK is reached only when a
- * payment is presented; everyone else is answered from local pricing.
+ * verified payment. The SDK is reached only for a payment the edge gate has not
+ * settled; a caller with neither is answered from local pricing.
  *
  * @example
  * ```typescript
@@ -383,10 +388,12 @@ export function withX402<
   let paid: T | null = null;
 
   return (async (request: NextRequest, ...args: unknown[]) => {
-    const hasPayment =
-      !presentsApiKey(request) && decodePaymentHeader(getPaymentHeader(request)) !== null;
+    const unsettledPayment =
+      !presentsApiKey(request) &&
+      !request.headers.has(X402_SETTLED_HEADER) &&
+      decodePaymentHeader(getPaymentHeader(request)) !== null;
 
-    if (hasPayment && isPaymentsConfigured()) {
+    if (unsettledPayment && isPaymentsConfigured()) {
       // With build-time flags set (CI=true counts) ./auth returns the bare
       // handler, which would accept any payment header unchecked.
       if (IS_BUILD_TIME) return paymentRequiredResponse(request, endpoint);

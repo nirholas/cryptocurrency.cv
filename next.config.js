@@ -137,7 +137,8 @@ const nextConfig = {
         headers: [{ key: 'Content-Type', value: 'text/plain; charset=utf-8' }],
       },
       {
-        source: '/.well-known/:file*',
+        // x402 sets its own: it must not be cached while payments are off.
+        source: '/.well-known/:file((?!x402$).*)',
         headers: [
           { key: 'Access-Control-Allow-Origin', value: '*' },
           { key: 'Cache-Control', value: 'public, max-age=3600' },
