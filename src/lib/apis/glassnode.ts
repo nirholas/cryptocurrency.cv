@@ -35,7 +35,11 @@ export interface ExchangeFlows {
   exchangeBalance: number;
   exchangeBalanceChange24h: number;
   exchangeBalanceChangePercent: number;
+  /** When this server fetched the figures. */
   timestamp: string;
+  /** UTC day (YYYY-MM-DD) the daily figures cover. */
+  asOf: string;
+  source: 'glassnode' | 'coinmetrics';
 }
 
 export interface OnChainMetrics {
@@ -163,40 +167,137 @@ function getLatestValue(data: Array<{ t: number; v: number }> | null): number {
   return data[data.length - 1].v;
 }
 
+type SeriesPoint = { t: number; v: number };
+
+/** One UTC day of exchange activity, in native units (BTC or ETH). */
+interface ExchangeFlowDay {
+  day: number; // epoch ms at 00:00 UTC
+  inflow: number;
+  outflow: number;
+  balance: number;
+}
+
+const DAY_MS = 86_400_000;
+const FLOWS_CACHE_MS = 10 * 60_000;
+/** The figures are daily, so the last good answer stays useful through an outage. */
+const FLOWS_STALE_MS = DAY_MS;
+/** Older than this, an upstream has stopped publishing and its data is not current. */
+const FLOWS_MAX_AGE_MS = 7 * DAY_MS;
+
+const COINMETRICS_URL = 'https://community-api.coinmetrics.io/v4/timeseries/asset-metrics';
+
+const flowsCache = new Map<string, { data: ExchangeFlows; fetchedAt: number }>();
+
 /**
- * Get exchange flow metrics
+ * Build the public shape from daily rows, or null when they do not hold two
+ * consecutive, complete, recent days. A null sends the caller to the next
+ * source; a gap in the data never turns into a zero.
  */
-export async function getExchangeFlows(asset: 'BTC' | 'ETH' = 'BTC'): Promise<ExchangeFlows | null> {
-  const [inflow, outflow, balance] = await Promise.all([
-    glassnodeFetch<Array<{ t: number; v: number }>>('/metrics/transactions/transfers_volume_to_exchanges_sum', {
-      a: asset,
-      i: '24h',
-    }),
-    glassnodeFetch<Array<{ t: number; v: number }>>('/metrics/transactions/transfers_volume_from_exchanges_sum', {
-      a: asset,
-      i: '24h',
-    }),
-    glassnodeFetch<Array<{ t: number; v: number }>>('/metrics/distribution/balance_exchanges', {
-      a: asset,
-      i: '24h',
-    }),
-  ]);
+function toExchangeFlows(
+  asset: 'BTC' | 'ETH',
+  days: ExchangeFlowDay[],
+  source: ExchangeFlows['source'],
+): ExchangeFlows | null {
+  const complete = days
+    .filter((d) => [d.day, d.inflow, d.outflow, d.balance].every((n) => Number.isFinite(n) && n > 0))
+    .sort((a, b) => a.day - b.day);
+  const latest = complete.at(-1);
+  const previous = complete.at(-2);
+  if (!latest || !previous || latest.day - previous.day !== DAY_MS) return null;
+  if (Date.now() - latest.day > FLOWS_MAX_AGE_MS) return null;
 
-  const inflowVal = getLatestValue(inflow);
-  const outflowVal = getLatestValue(outflow);
-  const balanceVal = getLatestValue(balance);
-  const prevBalance = balance && balance.length > 1 ? balance[balance.length - 2].v : balanceVal;
-
+  const change = latest.balance - previous.balance;
   return {
     asset,
-    exchangeNetflow: inflowVal - outflowVal,
-    exchangeInflow: inflowVal,
-    exchangeOutflow: outflowVal,
-    exchangeBalance: balanceVal,
-    exchangeBalanceChange24h: balanceVal - prevBalance,
-    exchangeBalanceChangePercent: prevBalance > 0 ? ((balanceVal - prevBalance) / prevBalance) * 100 : 0,
+    exchangeNetflow: latest.inflow - latest.outflow,
+    exchangeInflow: latest.inflow,
+    exchangeOutflow: latest.outflow,
+    exchangeBalance: latest.balance,
+    exchangeBalanceChange24h: change,
+    exchangeBalanceChangePercent: (change / previous.balance) * 100,
     timestamp: new Date().toISOString(),
+    asOf: new Date(latest.day).toISOString().slice(0, 10),
+    source,
   };
+}
+
+async function fetchGlassnodeFlows(asset: 'BTC' | 'ETH'): Promise<ExchangeFlows | null> {
+  const params = { a: asset, i: '24h' };
+  const [inflow, outflow, balance] = await Promise.all([
+    glassnodeFetch<SeriesPoint[]>('/metrics/transactions/transfers_volume_to_exchanges_sum', params),
+    glassnodeFetch<SeriesPoint[]>('/metrics/transactions/transfers_volume_from_exchanges_sum', params),
+    glassnodeFetch<SeriesPoint[]>('/metrics/distribution/balance_exchanges', params),
+  ]);
+  if (!inflow || !outflow || !balance) return null;
+
+  // Join on the timestamp: the three series do not always end on the same day.
+  const outflowAt = new Map(outflow.map((p) => [p.t, p.v]));
+  const balanceAt = new Map(balance.map((p) => [p.t, p.v]));
+  const days = inflow.slice(-5).map((p) => ({
+    day: p.t * 1000,
+    inflow: p.v,
+    outflow: outflowAt.get(p.t) ?? NaN,
+    balance: balanceAt.get(p.t) ?? NaN,
+  }));
+  return toExchangeFlows(asset, days, 'glassnode');
+}
+
+/**
+ * CoinMetrics Community API: keyless daily exchange inflow, outflow and supply.
+ *
+ * Each metric of a new day is published separately, up to half an hour apart,
+ * so this asks for more than two days and uses the newest two complete ones.
+ */
+async function fetchCoinMetricsFlows(asset: 'BTC' | 'ETH'): Promise<ExchangeFlows | null> {
+  const url = `${COINMETRICS_URL}?assets=${asset.toLowerCase()}&metrics=FlowInExNtv,FlowOutExNtv,SplyExNtv&frequency=1d&page_size=5`;
+  const response = await resilientFetchResponse(url, {
+    service: 'coinmetrics',
+    timeoutMs: 8000,
+    retries: 1,
+    // Next's data cache serves expired entries of any age; flowsCache does not.
+    cache: 'no-store',
+  });
+  if (!response.ok) throw new Error(`CoinMetrics HTTP ${response.status}`);
+
+  const body = (await response.json()) as {
+    data?: Array<{ time: string; FlowInExNtv?: string; FlowOutExNtv?: string; SplyExNtv?: string }>;
+  };
+  const days = (body.data ?? []).map((row) => ({
+    // Nanosecond timestamps: keep the date, which is all a daily row carries.
+    day: Date.parse(row.time.slice(0, 10)),
+    inflow: Number(row.FlowInExNtv),
+    outflow: Number(row.FlowOutExNtv),
+    balance: Number(row.SplyExNtv),
+  }));
+  return toExchangeFlows(asset, days, 'coinmetrics');
+}
+
+/**
+ * Get exchange flow metrics: Glassnode when a key is configured, otherwise (or
+ * when it fails) the CoinMetrics Community API. Returns null when no source has
+ * data, never a row of zeros.
+ */
+export async function getExchangeFlows(asset: 'BTC' | 'ETH' = 'BTC'): Promise<ExchangeFlows | null> {
+  const cached = flowsCache.get(asset);
+  if (cached && Date.now() - cached.fetchedAt < FLOWS_CACHE_MS) return cached.data;
+
+  const sources = isGlassnodeConfigured()
+    ? [fetchGlassnodeFlows, fetchCoinMetricsFlows]
+    : [fetchCoinMetricsFlows];
+
+  for (const fetchFlows of sources) {
+    try {
+      const data = await fetchFlows(asset);
+      if (data) {
+        flowsCache.set(asset, { data, fetchedAt: Date.now() });
+        return data;
+      }
+    } catch (error) {
+      console.error(`[exchange-flows] ${fetchFlows.name} failed:`, (error as Error).message);
+    }
+  }
+
+  return cached && Date.now() - cached.fetchedAt < FLOWS_STALE_MS ? cached.data : null;
 }
 
 /**
@@ -387,12 +488,14 @@ export async function getOnChainHealthAssessment(asset: 'BTC' | 'ETH' = 'BTC'): 
     signals.push({ metric: 'Supply in Profit', value: metrics.profitSupplyPercent, signal: profitSignal, weight: 15 });
   }
 
-  // Exchange flows
+  // Exchange flows. Without Glassnode every other input here is an empty zero, so
+  // a lone real netflow from the fallback source would swing the whole score.
   if (exchangeFlows) {
+    const netflow = exchangeFlows.source === 'glassnode' ? exchangeFlows.exchangeNetflow : 0;
     let flowSignal: 'bullish' | 'bearish' | 'neutral' = 'neutral';
-    if (exchangeFlows.exchangeNetflow < 0) flowSignal = 'bullish'; // Outflows are bullish
-    else if (exchangeFlows.exchangeNetflow > 0) flowSignal = 'bearish';
-    signals.push({ metric: 'Exchange Netflow', value: exchangeFlows.exchangeNetflow, signal: flowSignal, weight: 20 });
+    if (netflow < 0) flowSignal = 'bullish'; // Outflows are bullish
+    else if (netflow > 0) flowSignal = 'bearish';
+    signals.push({ metric: 'Exchange Netflow', value: netflow, signal: flowSignal, weight: 20 });
   }
 
   // LTH behavior

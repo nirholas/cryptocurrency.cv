@@ -14,44 +14,35 @@ import { getExchangeFlows } from '@/lib/apis/glassnode';
 export const runtime = 'edge';
 export const revalidate = 300;
 
+const CORS = { 'Access-Control-Allow-Origin': '*' };
+
 /**
  * GET /api/onchain/exchange-flows
- * Returns Bitcoin or Ethereum exchange inflow/outflow data from Glassnode
+ * Returns daily Bitcoin or Ethereum exchange inflow, outflow and balance from Glassnode or CoinMetrics
+ *
+ * The asset comes from `asset` or its alias `coin` (sent by the hosted MCP
+ * server). Answers 503 when no source has data.
  */
 export async function GET(request: NextRequest): Promise<NextResponse> {
   const searchParams = request.nextUrl.searchParams;
-  const assetParam = searchParams.get('asset') || 'BTC';
-  const asset = assetParam.toUpperCase() as 'BTC' | 'ETH';
+  const assetParam = searchParams.get('asset') || searchParams.get('coin') || 'BTC';
+  const asset = assetParam.trim().toUpperCase();
   if (asset !== 'BTC' && asset !== 'ETH') {
     return NextResponse.json(
       { error: 'Invalid asset', message: "asset must be 'BTC' or 'ETH'" },
-      { status: 400 }
+      { status: 400, headers: CORS },
     );
   }
 
-  try {
-    const data = await getExchangeFlows(asset);
-    if (data === null) {
-      return NextResponse.json(
-        { data: null, message: 'No exchange flow data available for this asset' },
-        {
-          headers: {
-            'Cache-Control': 'public, s-maxage=300, stale-while-revalidate=600',
-            'Access-Control-Allow-Origin': '*',
-          },
-        }
-      );
-    }
-    return NextResponse.json(data, {
-      headers: {
-        'Cache-Control': 'public, s-maxage=300, stale-while-revalidate=600',
-        'Access-Control-Allow-Origin': '*',
-      },
-    });
-  } catch {
+  const data = await getExchangeFlows(asset).catch(() => null);
+  if (!data) {
     return NextResponse.json(
-      { error: 'Failed to fetch exchange flows' },
-      { status: 500 }
+      { error: 'Exchange flow data temporarily unavailable', asset },
+      { status: 503, headers: { ...CORS, 'Cache-Control': 'no-store', 'Retry-After': '60' } },
     );
   }
+
+  return NextResponse.json(data, {
+    headers: { ...CORS, 'Cache-Control': 'public, s-maxage=300, stale-while-revalidate=600' },
+  });
 }

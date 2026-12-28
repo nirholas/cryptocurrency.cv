@@ -11,7 +11,9 @@
 import { NextResponse } from 'next/server';
 import { getEthereumGasSnapshot } from '@/lib/gas-snapshot';
 
-export const revalidate = 30;
+// Without this Next prerenders the route at build time and, after a quiet spell,
+// answers with that hours-old copy. The CDN header below does the caching.
+export const dynamic = 'force-dynamic';
 
 const CACHE_HEADERS = { 'Cache-Control': 'public, s-maxage=15, stale-while-revalidate=30' };
 
@@ -30,9 +32,9 @@ export async function GET() {
     return NextResponse.json(
       {
         error: 'Gas prices are temporarily unavailable',
-        message: 'Every gas source (Etherscan, eth_feeHistory, Owlracle) failed. Retry in a few seconds.',
+        message: 'Every gas source (eth_feeHistory, Etherscan, Owlracle) failed. Retry in a few seconds.',
       },
-      { status: 503, headers: { 'Retry-After': '15' } },
+      { status: 503, headers: { 'Cache-Control': 'no-store', 'Retry-After': '15' } },
     );
   } catch (error) {
     console.error('Gas API error:', error);
