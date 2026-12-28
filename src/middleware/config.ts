@@ -31,6 +31,8 @@ export const FREE_TIER_PATTERNS = [
   /^\/api\/unlocks$/, // token unlock schedule
   /^\/api\/sources/, // news sources
   /^\/api\/market/,  // market overview
+  /^\/api\/global$/, // global market stats
+  /^\/api\/defi$/,   // DeFi news (sub-routes such as /api/defi/yields are not free tier)
   /^\/api\/coins/,   // coin list / metadata
   /^\/api\/rss/,     // RSS feed
   /^\/api\/atom/,    // Atom feed

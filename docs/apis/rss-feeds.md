@@ -49,7 +49,7 @@ All feeds consumed in `src/lib/data-pipeline.ts` and `src/lib/crypto-news.ts`.
 
 ## Extended Sources
 
-The full list of 200+ RSS sources organized by category is maintained in `src/lib/crypto-news.ts`. Categories include:
+The full list of 300+ RSS sources organized by category is maintained in `src/lib/crypto-news.ts`. Categories include:
 
 - **General News** — CoinDesk, The Block, Decrypt, CoinTelegraph, Bitcoin Magazine, etc.
 - **DeFi** — DeFi Rate, DeFi Pulse, Uniswap, Aave, Compound, MakerDAO, etc.

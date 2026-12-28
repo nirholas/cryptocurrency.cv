@@ -17,20 +17,22 @@
 
 import { NextResponse } from 'next/server';
 import { SITE_URL } from '@/lib/constants';
+import {
+  ACCESS_COPY,
+  HOSTED_MCP_URL,
+  LOCAL_MCP_COMMAND,
+  LOCAL_MCP_TOOL_COUNT,
+  OPERATIONS_COPY,
+  RATE_LIMITS_COPY,
+  SOURCES_COPY,
+} from '@/lib/openapi/discovery-copy';
+import { MCP_TOOLS } from '@/lib/mcp/tools';
 import { ROUTE_COUNT } from '@/lib/openapi/routes.generated';
 import { isFreeUntilCharging, isPaymentsConfigured } from '@/lib/x402/config';
-import {
-  API_CLIENT_RATE_LIMIT,
-  FREE_TIER_RATE_LIMIT,
-  PUBLIC_RATE_LIMIT,
-  TIER_LIMITS,
-} from '@/middleware/config';
 
 export const runtime = 'nodejs';
 // Whether payments are on depends on the running server, not on the build
 export const dynamic = 'force-dynamic';
-
-const thousands = (n: number) => n.toLocaleString('en-US');
 
 export async function GET() {
   const paymentsEnabled = isPaymentsConfigured();
@@ -38,34 +40,28 @@ export async function GET() {
     version: '1.1.0',
     name: 'Crypto Vision News API',
     description:
-      'Real-time cryptocurrency news and market intelligence API: 450+ API operations across 390+ REST paths. ' +
+      `Real-time cryptocurrency news and market intelligence API: ${OPERATIONS_COPY}, aggregating ${SOURCES_COPY}. ` +
       'Covers news, market data, DeFi, derivatives, on-chain analytics, AI analysis, ' +
       'social intelligence, NFTs, and multi-chain data (EVM, Solana, Aptos, Sui). ' +
-      'Public endpoints need no API key; /api/v1/* and /api/premium/* use an API key or x402 USDC micropayments.',
+      ACCESS_COPY,
     homepage: SITE_URL,
 
-    access: {
-      free:
-        'Public endpoints (/api/news, /api/market/*, /api/rss, etc.) are free with no API key required.',
-      paid: '/api/v1/* and /api/premium/* endpoints use API keys (X-API-Key header) or x402 USDC micropayments.',
-      rateLimits: {
-        anonymous:
-          `${FREE_TIER_RATE_LIMIT.requests} requests/hour per IP on free-tier routes; ` +
-          `${API_CLIENT_RATE_LIMIT.requests} requests/hour per IP (${PUBLIC_RATE_LIMIT.requests} for browsers) on other routes`,
-        apiKey:
-          `Pro ${thousands(TIER_LIMITS.pro.daily)} requests/day, ` +
-          `Enterprise ${thousands(TIER_LIMITS.enterprise.daily)} requests/day`,
-      },
+    authentication: {
+      type: 'none',
+      description: ACCESS_COPY,
+      apiKeyHeader: 'X-API-Key',
     },
 
-    // How agents pay for /api/v1/* and /api/premium/*
+    rateLimits: RATE_LIMITS_COPY,
+
+    // How agents pay for the paid endpoints
     payment: {
       protocol: 'x402',
       enabled: paymentsEnabled,
       description: paymentsEnabled
         ? 'Paid endpoints accept x402 micropayments in USDC. ' +
           'Use @x402/fetch (npm), x402-client (Python/Go), or any x402-compatible SDK. ' +
-          'Prices range from $0.001 to $0.20 per request — see x-payment-info on each OpenAPI operation.'
+          'Prices range from $0.001 to $0.10 per request — see x-payment-info on each OpenAPI operation.'
         : isFreeUntilCharging('/api/v1/news')
           ? 'x402 payments are switched off on this server: /api/v1/* is free with no key under the anonymous rate limits, ' +
             'and /api/premium/* answers 503 without an API key.'
@@ -99,8 +95,8 @@ export async function GET() {
     // API stats
     stats: {
       totalEndpoints: ROUTE_COUNT,
-      pricingModel: 'free public endpoints; API key or pay-per-request for /api/v1/* and /api/premium/*',
-      paidPriceRange: { min: '$0.001', max: '$0.20' },
+      pricingModel: 'free public endpoints, pay-per-request for /api/v1/* and /api/premium/*',
+      paidPriceRange: { min: '$0.001', max: '$0.10' },
       responseFormat: 'JSON',
     },
 
@@ -146,7 +142,7 @@ export async function GET() {
       'defi-monitoring': {
         description: 'Monitor DeFi protocols and yields',
         steps: [
-          'GET /api/defi — DeFi protocol overview with TVL',
+          'GET /api/defi — DeFi news (free)',
           'GET /api/defi/yields — top yield farming opportunities',
           'GET /api/defi/bridges — cross-chain bridge data',
           'GET /api/v1/dex — DEX trading volumes',
@@ -254,11 +250,11 @@ export async function GET() {
         ],
       },
       {
-        name: 'get_defi_data',
-        description: 'DeFi protocol data including TVL, yields, and bridges',
+        name: 'get_defi_news',
+        description: 'Latest DeFi news. Yields and bridges are at /api/defi/yields and /api/defi/bridges.',
         endpoint: '/api/defi',
         method: 'GET',
-        price: '$0.001',
+        price: 'free',
       },
       {
         name: 'get_trading_signals',
@@ -289,7 +285,7 @@ export async function GET() {
         description: 'Generate a comprehensive research report on any crypto topic',
         endpoint: '/api/ai/research',
         method: 'GET',
-        price: '$0.01',
+        price: '$0.001',
         parameters: [
           { name: 'topic', type: 'string', required: true, description: 'Research topic' },
         ],
@@ -300,17 +296,18 @@ export async function GET() {
     integrations: {
       mcp: {
         available: true,
-        description: 'Hosted Streamable-HTTP MCP server, plus a local stdio package',
-        url: `${SITE_URL}/api/mcp`,
-        package: '@nirholas/free-crypto-news-mcp',
+        description: 'Model Context Protocol servers, both with the full v4 tool suite',
+        hosted: { transport: 'streamable-http', url: HOSTED_MCP_URL, tools: MCP_TOOLS.length },
+        local: { transport: 'stdio', install: LOCAL_MCP_COMMAND, tools: LOCAL_MCP_TOOL_COUNT },
+        package: 'io.github.nirholas/free-crypto-news',
       },
       chatgpt: {
         available: true,
         openapi: `${SITE_URL}/.well-known/ai-plugin.json`,
       },
       x402: {
-        available: paymentsEnabled,
-        description: 'x402 micropayments for /api/v1/* and /api/premium/*',
+        available: true,
+        description: 'x402 micropayment protocol (primary payment method)',
         discovery: `${SITE_URL}/.well-known/x402`,
         openapi: `${SITE_URL}/openapi.json`,
       },

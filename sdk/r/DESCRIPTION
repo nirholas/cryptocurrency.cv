@@ -4,7 +4,7 @@ Version: 1.0.0
 Authors@R: person("Free Crypto News", email = "developers@cryptocurrency.cv", role = c("aut", "cre"))
 Description: R client for the Free Crypto News API (https://cryptocurrency.cv).
     No API key required. Fetch real-time crypto news, search by keyword, filter
-    by category (DeFi, Bitcoin), and access 200+ sources.
+    by category (DeFi, Bitcoin), and access 300+ sources.
     Inspired by executium/trending-historical-cryptocurrency-news (MIT License).
 License: MIT
 Encoding: UTF-8

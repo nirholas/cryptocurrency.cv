@@ -8,13 +8,14 @@ Free Crypto News is a source-available project by [nirholas](https://github.com/
 ## Access and rate limits
 
 - Public endpoints (/api/news, /api/market/*, /api/defi, /api/rss, etc.) are free with no API key required; /api/v1/* and /api/premium/* endpoints use API keys or x402 USDC micropayments.
-- Free tier, no key, 120 requests/hour per IP: `/api/news*`, `/api/prices*`, `/api/sources*`, `/api/market*`, `/api/coins*`, `/api/archive*`, `/api/article*`, `/api/articles*`, `/api/signals*`, `/api/exchanges*`, `/api/rss*`, `/api/atom*`, `/api/fear-greed`, `/api/trending`, `/api/unlocks`.
+- Free tier, no key, 120 requests/hour per IP: `/api/news*`, `/api/prices*`, `/api/sources*`, `/api/market*`, `/api/global`, `/api/defi`, `/api/coins*`, `/api/archive*`, `/api/article*`, `/api/articles*`, `/api/signals*`, `/api/exchanges*`, `/api/rss*`, `/api/atom*`, `/api/fear-greed`, `/api/trending`, `/api/unlocks`.
 - Anonymous `/api/news` returns at most 3 articles and `/api/prices` at most 3 coins. The response carries `free_tier`, `limited`, `maxResults` and `upgrade` fields.
-- Every other anonymous route, including `/api/defi`, search and the AI routes, is limited to 20 requests/hour per IP (10 for browsers). The AI routes also need an AI provider configured on the host and can return an error when it is out of quota.
+- Every other anonymous route, including search and the AI routes, is limited to 20 requests/hour per IP (10 for browsers). The AI routes also need an AI provider configured on the host and can return an error when it is out of quota.
 - Exempt from limits: `/api/health`, `/api/version`, `/api/openapi.json`, `/api/mcp`, `/api/sse`.
 - API-key tier (`X-API-Key` header): Pro 50,000 requests/day, Enterprise 500,000 requests/day. Free API keys are no longer issued.
-- x402 pay-per-request tier (USDC): billed per request with no daily quota or key; paid calls do not count towards the per-IP limits.
-- Payments are currently switched off: `/api/v1/*` is free with no key, limited to 20 requests/hour per IP, and `/api/premium/*` answers 503 `PAYMENTS_NOT_CONFIGURED` without a key. No payment is requested or taken.
+- x402 pay-per-request tier (USDC): billed per request, with no key and no request limit.
+- Payments are currently switched off: `/api/v1/*` is free with no key, limited to 20 requests/hour per IP, and `/api/premium/*` answers 503 `PAYMENTS_NOT_CONFIGURED` without a key. No payment is requested or taken. Once payments are switched on, routes outside the free tier need an API key or x402; `x-payment-info` in the OpenAPI document gives the price.
+- The source count is the catalogue; some feeds are paused, and `/api/sources` shows which are enabled.
 - Source of truth: `src/middleware/config.ts`, docs/API.md, docs/X402.md.
 
 ## Endpoints (anonymous, no key)
@@ -50,7 +51,7 @@ Free Crypto News is a source-available project by [nirholas](https://github.com/
 
 ## Payment (x402) for paid endpoints
 
-`/api/v1/*` and `/api/premium/*` accept x402 USDC micropayments, $0.001-$0.20 per request, with no signup.
+`/api/v1/*` and `/api/premium/*` accept x402 USDC micropayments, $0.001-$0.10 per request, with no signup.
 
 ```javascript
 import { wrapFetchWithPayment } from "@x402/fetch";
@@ -109,7 +110,7 @@ Network: Arbitrum (eip155:42161) | Asset: USDC | Default price: $0.001
 - `GET /api/v1/signals` - AI trading signals ($0.005)
 - `GET /api/v1/liquidations` - liquidation data ($0.003)
 
-### Premium ($0.01-$0.20)
+### Premium ($0.005-$0.10)
 - `GET /api/premium/ai/signals` - AI trading signals ($0.05)
 - `GET /api/premium/ai/analyze` - deep market analysis ($0.05)
 - `GET /api/premium/whales/transactions` - whale tracking ($0.05)

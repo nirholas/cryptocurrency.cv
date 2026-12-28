@@ -15,7 +15,7 @@ Interactive Telegram bot for real-time crypto news, prices, AI sentiment analysi
 | `/digest` | Daily AI-powered news digest |
 | `/whales` | Whale transaction alerts |
 | `/ask <question>` | Ask AI about crypto news |
-| `/search <query>` | Search 200+ news sources |
+| `/search <query>` | Search 300+ news sources |
 | `/help` | Show all commands |
 
 **Inline Mode:** Type `@YourBot bitcoin` in any Telegram chat to search and share headlines instantly.

@@ -19,9 +19,9 @@
     }
   },
   "rate_limits": {
-    "anonymous": "120 requests/hour per IP on free-tier routes (news, prices, sources, market, archive, RSS/Atom and similar); 20 requests/hour per IP (10 for browsers) on every other route",
+    "anonymous": "120 requests/hour per IP on free-tier routes (news, prices, sources, market, DeFi news, archive, RSS/Atom and similar); 20 requests/hour per IP (10 for browsers) on every other route",
     "api_key": "Pro 50,000 requests/day, Enterprise 500,000 requests/day",
-    "x402": "billed per request with no daily quota or key; paid calls do not count towards the per-IP limits"
+    "x402": "billed per request, with no key and no request limit"
   },
   "capabilities": [
     {

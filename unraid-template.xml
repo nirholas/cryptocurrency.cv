@@ -7,7 +7,7 @@
   <Privileged>false</Privileged>
   <Support>https://github.com/nirholas/cryptocurrency.cv/issues</Support>
   <Project>https://github.com/nirholas/cryptocurrency.cv</Project>
-  <Overview>Real-time crypto news from 200+ sources. No API key required. AI-powered analysis, market data, DeFi tools.</Overview>
+  <Overview>Real-time crypto news from 300+ sources. No API key required. AI-powered analysis, market data, DeFi tools.</Overview>
   <Category>Tools: News:</Category>
   <WebUI>http://[IP]:[PORT:3000]</WebUI>
   <Icon>https://cryptocurrency.cv/favicon.ico</Icon>

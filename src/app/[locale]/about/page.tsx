@@ -211,7 +211,7 @@ export default async function AboutPage({ params }: Props) {
             <span className="text-accent">Free. Forever.</span>
           </h1>
           <p className="mx-auto mb-8 max-w-3xl text-lg leading-relaxed text-text-secondary md:text-xl">
-            The only 100% free crypto news aggregator API. No API keys, no rate limits, no hidden
+            A free crypto news aggregator API. No API key for the public endpoints, no hidden
             costs. Aggregating headlines from 300+ trusted sources — open source and
             community-driven.
           </p>

@@ -2,7 +2,7 @@
 /**
  * Source health auditor.
  *
- * The project's headline claim is "200+ sources". Nothing in the repo checked
+ * The project's headline claim is "300+ sources". Nothing in the repo checked
  * whether those feeds still answer, so a source that went 404 or stopped
  * returning items simply disappeared from the feed with no signal. This walks
  * every entry in RSS_SOURCES, fetches it the way the app does, and classifies

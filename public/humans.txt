@@ -82,7 +82,7 @@ Contribution: Feedback
 
 Name: Free Crypto News API
 URL: https://cryptocurrency.cv
-Description: Free, real-time cryptocurrency news API aggregating 200+ sources
+Description: Free, real-time cryptocurrency news API aggregating 300+ sources
 Last update: 2026-09-30
 Language: English (68 locales supported)
 Standards: HTML5, CSS3, TypeScript, REST, GraphQL, RSS, Atom, MCP, OpenAPI 3.1
@@ -112,7 +112,7 @@ AI Permissions: https://cryptocurrency.cv/ai.txt
 
 /* DATA */
 
-News Sources: 200+
+News Sources: 300+
 API Endpoints: 150+
 Archived Articles: 662,000+
 Date Range: 2017-present

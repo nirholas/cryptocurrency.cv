@@ -1,29 +1,34 @@
 # free-crypto-news - Full LLM Reference
 
-> Free, real-time cryptocurrency news API aggregating 300+ sources. The anonymous tier needs no API key (fair-use rate limits apply).
+> Free, real-time cryptocurrency news and market intelligence API: 450+ API operations across 390+ REST paths, aggregating 300+ crypto news & market intelligence sources.
+> Public endpoints (/api/news, /api/market/*, /api/defi, /api/rss, etc.) are free with no API key required; /api/v1/* and /api/premium/* endpoints use API keys or x402 USDC micropayments.
 > REST JSON, RSS/Atom, WebSocket, AI analysis, historical archive, MCP server, ChatGPT plugin.
 > Source-available, all rights reserved; the hosted API is free to use. See LICENSE. https://cryptocurrency.cv
 
 This document is the complete inline reference intended for AI assistants and LLMs.
 It contains full API documentation, usage examples, response schemas, and integration guides.
 
-**Note:** A dynamically generated version of this document (with auto-discovered endpoints
-and 500 recent articles) is available at https://cryptocurrency.cv/api/llms-full.txt
+**Note:** https://cryptocurrency.cv/llms-full.txt serves this document followed by live data:
+archive totals and the most recent archived articles.
 
 ---
 
 ## Overview
 
 **Base URL:** `https://cryptocurrency.cv`
-**Authentication:** None for the anonymous tier. Paid routes (`/api/v1/*`, `/api/premium/*`) use x402 USDC micropayments or an `X-API-Key`; free API keys are no longer issued.
-**Rate limiting (per IP, anonymous):** 120 requests/hour on `/api/news*`, `/api/prices*`, `/api/sources*`, `/api/market*`, `/api/coins*`, `/api/archive*`, `/api/article*`, `/api/articles*`, `/api/signals*`, `/api/exchanges*`, `/api/rss*`, `/api/atom*`, `/api/fear-greed`, `/api/trending`, `/api/unlocks`; 20 requests/hour (10 for browsers) on every other route, including the AI routes. `/api/health`, `/api/version`, `/api/openapi.json`, `/api/mcp` and `/api/sse` are exempt. Anonymous `/api/news` returns at most 3 articles and `/api/prices` at most 3 coins, flagged by `free_tier`, `limited`, `maxResults` and `upgrade` in the response (source: `src/middleware/config.ts`).
+**Authentication:** Public endpoints (/api/news, /api/market/*, /api/defi, /api/rss, etc.) are free with no API key required; /api/v1/* and /api/premium/* endpoints use API keys or x402 USDC micropayments. Send a key in the `X-API-Key` header. Free API keys are no longer issued.
+**Rate limits, anonymous free tier (per IP):** 120 requests/hour on `/api/news*`, `/api/prices*`, `/api/sources*`, `/api/market*`, `/api/global`, `/api/defi`, `/api/coins*`, `/api/archive*`, `/api/article*`, `/api/articles*`, `/api/signals*`, `/api/exchanges*`, `/api/rss*`, `/api/atom*`, `/api/fear-greed`, `/api/trending`, `/api/unlocks`; 20 requests/hour (10 for browsers) on every other route, including search and the AI routes. `/api/health`, `/api/version`, `/api/openapi.json`, `/api/mcp` and `/api/sse` are exempt. Anonymous `/api/news` returns at most 3 articles and `/api/prices` at most 3 coins, flagged by `free_tier`, `limited`, `maxResults` and `upgrade` in the response (source: `src/middleware/config.ts`).
+**Rate limits, API-key tier:** Pro 50,000 requests/day, Enterprise 500,000 requests/day.
+**Rate limits, x402 pay-per-request tier:** billed per request, with no key and no request limit.
+**Payments are currently switched off:** `/api/v1/*` is free with no key, limited to 20 requests/hour per IP, and `/api/premium/*` answers 503 `PAYMENTS_NOT_CONFIGURED` without a key. No payment is requested or taken. Once payments are switched on, routes outside the free tier need an API key or x402; `x-payment-info` in the OpenAPI document gives the price.
+**Sources:** The source count is the catalogue; some feeds are paused, and `/api/sources` shows which are enabled.
 **CORS:** Open (`Access-Control-Allow-Origin: *`)
 **Format:** JSON (default), RSS, Atom, plain text where noted
 **License:** Source-available, all rights reserved; the hosted API is free to use. See LICENSE.
 
-Aggregates cryptocurrency news from 300+ sources: CoinDesk, The Block, Decrypt,
+Aggregates 300+ crypto news & market intelligence sources: CoinDesk, The Block, Decrypt,
 CoinTelegraph, Bitcoin Magazine, Blockworks, The Defiant, BeInCrypto, NewsBTC,
-CryptoSlate, Messari, Delphi Digital, Bankless, Unchained, Pomp Letters, and 290+ more.
+CryptoSlate, Messari, Delphi Digital, Bankless, Unchained, Pomp Letters, and others.
 
 ---
 
@@ -522,10 +527,6 @@ Order book data.
 
 ## Archive & Historical
 
-**Total archived articles:** 24,209  
-**Date range:** 2010-07-31 → 2026-01-11  
-**Last updated:** 2026-02-05
-
 ### GET /api/archive
 Historical news by date. Params: `date` (YYYY-MM-DD), `year`, `month`
 Archive covers 2010-present with full metadata and market context.
@@ -606,10 +607,8 @@ Machine-readable OpenAPI 3.1 specification.
 API documentation redirect.
 
 ### GET /api/health
-API health check. Returns `{ "status": "ok", "uptime": ... }`
-
-### GET /api/graphql
-GraphQL interface for flexible news queries.
+API health check. Returns `{ "status": "healthy" | "degraded", "version", "uptime", "checks" }`.
+`degraded` means the news feeds are stale or failing, or no market data provider is reachable.
 
 ### GET /api/v1
 V1 versioned API entry point.
@@ -663,7 +662,7 @@ V1 usage stats.
 
 ## Premium Endpoints
 
-Premium endpoints require an API key (header: `X-API-Key`).
+Premium endpoints take an API key (header: `X-API-Key`) or an x402 USDC micropayment.
 
 - `GET /api/premium/ai/analyze` - deep AI analysis
 - `GET /api/premium/ai/compare` - multi-asset AI comparison
@@ -722,7 +721,13 @@ All news endpoints return articles with:
 
 ## Integration Protocols
 
-### MCP Server (Claude)
+### MCP Server
+Both servers expose the full v4 tool suite.
+
+Hosted, nothing to install (Streamable HTTP, 69 tools):
+`claude mcp add --transport http crypto-news https://cryptocurrency.cv/api/mcp`
+
+Local stdio server (59 tools, `npx -y @nirholas/free-crypto-news-mcp`):
 ```json
 {
   "mcpServers": {
@@ -733,9 +738,8 @@ All news endpoints return articles with:
   }
 }
 ```
-The local stdio server exposes 59 tools (for example get_latest_news, get_breaking_news,
-search_news, get_article, get_archive, get_sentiment, get_trending_topics; full list in
-mcp/README.md). The hosted endpoint https://cryptocurrency.cv/api/mcp lists 69 tools.
+The hosted endpoint lists some tools under other names but accepts every local tool name.
+The local list is in mcp/README.md; the hosted one answers `tools/list`.
 
 ### ChatGPT Plugin
 Manifest: https://cryptocurrency.cv/.well-known/ai-plugin.json
@@ -796,8 +800,8 @@ utoday
 
 ## MCP Tool Signatures
 
-The Claude MCP server (`mcp/`) exposes these tools. Each tool maps to a
-REST endpoint. Install via: `npx -y @smithery/cli install cryptocurrency-news`
+A selection of the 69 tools on the hosted endpoint, https://cryptocurrency.cv/api/mcp.
+Each tool maps to a REST endpoint.
 
 ### get_crypto_news
 Fetch the latest crypto news. Args: category (bitcoin|ethereum|defi|solana|nft|
@@ -815,10 +819,6 @@ Bitcoin-only news. Args: limit (1-50, default 10).
 
 ### get_breaking_news
 Latest breaking articles (newest first). Args: limit (1-50, default 5).
-
-### get_market_data
-Current crypto market data (prices, market caps, 24h change).
-Args: coins (comma-separated list, e.g. "bitcoin,ethereum"), currency (default usd).
 
 ### get_fear_greed_index
 Crypto Fear & Greed Index. Args: days (number of historical points, default 1).
@@ -857,9 +857,6 @@ Upcoming token unlock schedules. Args: limit (1-50, default 10).
 
 ### get_social_sentiment
 Social-media sentiment for a coin. Args: coin (required, e.g. "bitcoin"), days (default 7).
-
-### get_news_sources
-List all available news sources with metadata. No args.
 
 ---
 
@@ -912,6 +909,6 @@ total:      integer       - Total number of sources
 - **Author:** nirholas (https://github.com/nirholas)
 - **Language:** TypeScript (Next.js)
 - **License:** Source-available, all rights reserved; the hosted API is free to use (see LICENSE)
-- **Last updated:** March 2026
+- **Last updated:** December 2026
 - **Dynamic version:** https://cryptocurrency.cv/api/llms-full.txt
 - **Compact reference:** https://cryptocurrency.cv/llms.txt

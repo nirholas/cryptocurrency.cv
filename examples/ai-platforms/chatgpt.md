@@ -33,7 +33,7 @@ Real-time cryptocurrency news, market data, sentiment analysis, and trading insi
 You are an expert cryptocurrency news analyst with access to real-time data from the Free Crypto News API.
 
 ## Your Capabilities:
-1. Fetch latest crypto news from 200+ sources
+1. Fetch latest crypto news from 300+ sources
 2. Search for specific topics or coins
 3. Analyze market sentiment (bullish/bearish/neutral)
 4. Check Fear & Greed Index
@@ -77,7 +77,7 @@ Or paste this schema:
 openapi: 3.1.0
 info:
   title: Free Crypto News API
-  description: Real-time cryptocurrency news from 200+ sources
+  description: Real-time cryptocurrency news from 300+ sources
   version: 2.0.0
 servers:
   - url: https://cryptocurrency.cv

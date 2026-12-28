@@ -2,7 +2,7 @@ cff-version: 1.2.0
 message: 'If you use this software in your research, please cite it as below.'
 type: software
 title: 'Free Crypto News API'
-abstract: 'Source-available crypto news aggregator with 200+ sources, real-time updates, and multi-language support.'
+abstract: 'Source-available crypto news aggregator with 300+ sources, real-time updates, and multi-language support.'
 authors:
   - family-names: 'Nirholas'
     affiliation: 'Free Crypto News'

@@ -14,6 +14,7 @@ import {
   toolDescriptor,
   toolInputSchema,
 } from '@/lib/mcp/tools';
+import { EXEMPT_PATTERNS, FREE_TIER_PATTERNS, matchesPattern } from '@/middleware/config';
 
 function tool(name: string) {
   const found = getTool(name);
@@ -45,6 +46,14 @@ describe('MCP tool registry', () => {
 
   it('flags x402 tools in their description', () => {
     for (const tool of MCP_TOOLS.filter((t) => t.x402)) expect(tool.description).toMatch(/x402/);
+  });
+
+  it('flags as x402 exactly the tools whose endpoint is outside the free tier', () => {
+    const open = [...FREE_TIER_PATTERNS, ...EXEMPT_PATTERNS];
+    const wrong = MCP_TOOLS.filter((t) => t.path && Boolean(t.x402) === matchesPattern(t.path, open)).map(
+      (t) => `${t.name} ${t.path} x402=${Boolean(t.x402)}`,
+    );
+    expect(wrong).toEqual([]);
   });
 
   it('produces valid MCP descriptors with read-only annotations', () => {

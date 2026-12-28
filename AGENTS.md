@@ -293,7 +293,7 @@ Per IP, anonymous (source of truth: `src/middleware/config.ts`):
 
 | Routes | Limit |
 |--------|-------|
-| Free tier: `/api/news*`, `/api/prices*`, `/api/sources*`, `/api/market*`, `/api/coins*`, `/api/archive*`, `/api/article*`, `/api/articles*`, `/api/signals*`, `/api/exchanges*`, `/api/rss*`, `/api/atom*`, `/api/fear-greed`, `/api/trending`, `/api/unlocks` | 120 requests/hour |
+| Free tier: `/api/news*`, `/api/prices*`, `/api/sources*`, `/api/market*`, `/api/global`, `/api/defi`, `/api/coins*`, `/api/archive*`, `/api/article*`, `/api/articles*`, `/api/signals*`, `/api/exchanges*`, `/api/rss*`, `/api/atom*`, `/api/fear-greed`, `/api/trending`, `/api/unlocks` | 120 requests/hour |
 | Every other route, including the AI routes | 20 requests/hour (10 for browsers) |
 | `/api/health`, `/api/version`, `/api/openapi.json`, `/api/mcp`, `/api/sse` | Exempt |
 

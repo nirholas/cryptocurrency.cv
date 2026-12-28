@@ -11,6 +11,13 @@ import { readdirSync, readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { generateOpenAPISpec } from '../generator';
+import {
+  ACCESS_COPY,
+  LOCAL_MCP_TOOL_COUNT,
+  OPERATIONS_COPY,
+  RATE_LIMITS_COPY,
+  SOURCES_COPY,
+} from '../discovery-copy';
 import { MCP_TOOLS } from '@/lib/mcp/tools';
 import {
   API_CLIENT_RATE_LIMIT,
@@ -19,9 +26,13 @@ import {
   TIER_LIMITS,
 } from '@/middleware/config';
 
+import { GET as getAgents } from '@/app/api/well-known/agents/route';
+
 const feedFreshness = vi.hoisted(() => vi.fn());
 const feedSummary = vi.hoisted(() => vi.fn());
-vi.mock('@/lib/crypto-news', () => ({ getFeedFreshness: feedFreshness }));
+vi.mock('@/lib/crypto-news', () => ({
+  getFeedFreshness: feedFreshness,
+}));
 vi.mock('@/lib/source-health', () => ({ summarizeFeedHealth: feedSummary }));
 
 const read = (file: string) => readFileSync(join(process.cwd(), file), 'utf-8');
@@ -32,7 +43,9 @@ const DOCUMENTS = {
   'public/.well-known/agent.json': read('public/.well-known/agent.json'),
   'public/.well-known/ai-plugin.json': read('public/.well-known/ai-plugin.json'),
 };
-const documents = Object.entries(DOCUMENTS);
+
+const AGENTS_ROUTE = await (await getAgents()).text();
+const documents = Object.entries({ ...DOCUMENTS, '/.well-known/agents.json': AGENTS_ROUTE });
 
 const spec = generateOpenAPISpec();
 const pathCount = Object.keys(spec.paths).length;
@@ -53,9 +66,7 @@ describe('OpenAPI description', () => {
 
   it('takes its rate limits from the middleware config', () => {
     const guidance = spec.info['x-guidance'];
-    expect(guidance).toContain(`${FREE_TIER_RATE_LIMIT.requests} requests/hour`);
-    expect(guidance).toContain(`${API_CLIENT_RATE_LIMIT.requests} requests/hour`);
-    expect(guidance).toContain(`Pro ${thousands(TIER_LIMITS.pro.daily)} requests/day`);
+    for (const limit of Object.values(RATE_LIMITS_COPY)) expect(guidance).toContain(limit);
   });
 });
 
@@ -64,16 +75,15 @@ describe.each(documents)('%s', (_file, text) => {
     expect(text).not.toMatch(/200\+ (?:\w+ )?sources/);
     expect(text).not.toMatch(/350\+ (?:\w+ )*endpoints/);
     expect(text).not.toContain('All API endpoints require x402 micropayment');
-    expect(text).not.toContain('All endpoints are free');
+    expect(text).not.toMatch(/all endpoints are (?:free|public)/i);
+    expect(text).not.toMatch(/no (?:rate|hard) limits/i);
+    expect(text).not.toContain('/api/graphql');
   });
 
   it('uses the shared source, endpoint and access wording', () => {
-    expect(text).toContain('300+ crypto news & market intelligence sources');
-    expect(text).toContain('450+ API operations across 390+ REST paths');
-    expect(text).toContain(
-      'Public endpoints (/api/news, /api/market/*, /api/defi, /api/rss, etc.) are free with no API key required; ' +
-        '/api/v1/* and /api/premium/* endpoints use API keys or x402 USDC micropayments.',
-    );
+    expect(text).toContain(SOURCES_COPY);
+    expect(text).toContain(OPERATIONS_COPY);
+    expect(text).toContain(ACCESS_COPY);
   });
 
   it('documents the enforced rate limits of all three tiers', () => {
@@ -82,7 +92,7 @@ describe.each(documents)('%s', (_file, text) => {
     expect(text).toContain(`(${PUBLIC_RATE_LIMIT.requests} for browsers)`);
     expect(text).toContain(`Pro ${thousands(TIER_LIMITS.pro.daily)} requests/day`);
     expect(text).toContain(`Enterprise ${thousands(TIER_LIMITS.enterprise.daily)} requests/day`);
-    expect(text).toContain('billed per request with no daily quota or key');
+    expect(text).toContain(RATE_LIMITS_COPY.x402);
   });
 });
 
@@ -133,6 +143,11 @@ describe('claims checked against the code', () => {
     expect(mcp.hosted.tools).toBe(MCP_TOOLS.length);
     expect(mcp.local.install).toBe('npx -y @nirholas/free-crypto-news-mcp');
     expect(mcp.local.tools).toBe(localTools.size);
+    expect(LOCAL_MCP_TOOL_COUNT).toBe(localTools.size);
+
+    const served = JSON.parse(AGENTS_ROUTE).integrations.mcp;
+    expect(served.hosted.tools).toBe(MCP_TOOLS.length);
+    expect(served.local.tools).toBe(localTools.size);
 
     for (const file of ['public/llms.txt', 'public/llms-full.txt'] as const) {
       expect(DOCUMENTS[file]).toContain(`${MCP_TOOLS.length} tools`);
@@ -140,8 +155,45 @@ describe('claims checked against the code', () => {
     }
   });
 
+  it('keeps the copies in the repository root identical to public/', () => {
+    for (const [file, text] of Object.entries(DOCUMENTS)) {
+      expect(read(file.replace('public/', '')), file).toBe(text);
+    }
+  });
+
+  it('quotes the price the spec charges, and nothing for free routes', () => {
+    type Priced = { 'x-payment-info'?: { price: { amount: string } } } | undefined;
+    const charge = (path: string, method = 'get') => {
+      const amount = (spec.paths[path]?.[method] as Priced)?.['x-payment-info']?.price.amount;
+      return amount === undefined ? 'free' : `$${Number(amount)}`;
+    };
+    for (const path of ['/api/news', '/api/market/coins', '/api/defi', '/api/global', '/api/rss']) {
+      expect(charge(path), path).toBe('free');
+    }
+
+    const agents = JSON.parse(AGENTS_ROUTE);
+    for (const { endpoint, method, price } of agents.skills) {
+      expect(spec.paths[endpoint], endpoint).toBeDefined();
+      expect(price, endpoint).toBe(charge(endpoint, method.toLowerCase()));
+    }
+
+    const amounts = Object.values(spec.paths).flatMap((item) =>
+      Object.values(item).map((op) => Number((op as Priced)?.['x-payment-info']?.price.amount ?? 0)),
+    );
+    const top = `$${Math.max(...amounts).toFixed(2)}`;
+    expect(agents.stats.paidPriceRange.max).toBe(top);
+    expect(DOCUMENTS['public/llms.txt']).toContain(`$0.001-${top} per request`);
+    expect(spec.info['x-guidance']).toContain(`Premium: $0.005-${top}.`);
+
+    const quoted = [
+      ...spec.info['x-guidance'].matchAll(/^GET (\/api\/[^\s?]+).*\((\$[\d.]+|free)\)$/gm),
+    ];
+    expect(quoted.length).toBeGreaterThan(20);
+    for (const [, path, price] of quoted) expect(price, path).toBe(charge(path));
+  });
+
   it('states the same tool counts in the README and docs', () => {
-    const counts = new Set([MCP_TOOLS.length, 59]);
+    const counts = new Set([MCP_TOOLS.length, LOCAL_MCP_TOOL_COUNT]);
     for (const file of [
       'README.md',
       'AGENTS.md',
@@ -170,13 +222,8 @@ describe('claims checked against the code', () => {
     expect(await (await full.GET()).text()).toBe(DOCUMENTS['public/llms-full.txt']);
   });
 
-  it('agents.json says which endpoints are free and whether payments are on', async () => {
-    const { GET } = await import('@/app/api/well-known/agents/route');
-    const text = await (await GET()).text();
-    expect(text).not.toContain('All API endpoints require x402');
-    expect(text).not.toContain('350+ endpoints');
-    expect(text).toContain(`${FREE_TIER_RATE_LIMIT.requests} requests/hour`);
-    const { payment } = JSON.parse(text);
+  it('agents.json says whether payments are on', () => {
+    const { payment } = JSON.parse(AGENTS_ROUTE);
     expect(payment.enabled).toBe(false);
     expect(payment.description).toContain('/api/v1/* is free with no key');
   });

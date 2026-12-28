@@ -56,7 +56,7 @@ const bot = new Bot(BOT_TOKEN);
 const HELP_TEMPLATE = `
 📰 <b>Free Crypto News Bot</b> v${VERSION}
 
-Real-time crypto news, prices, sentiment & market data from 200+ sources.
+Real-time crypto news, prices, sentiment & market data from 300+ sources.
 
 <b>Commands:</b>
 
@@ -90,7 +90,7 @@ Real-time crypto news, prices, sentiment & market data from 200+ sources.
 <b>Inline Mode:</b>
 Type <code>@FCN_BOT bitcoin</code> in any chat to share headlines!
 
-<i>Powered by cryptocurrency.cv · 200+ sources · No API key needed</i>
+<i>Powered by cryptocurrency.cv · 300+ sources · No API key needed</i>
 `;
 
 function getHelpText(): string {

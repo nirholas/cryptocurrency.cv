@@ -93,7 +93,7 @@ const limit = (max: number, def = 10): ToolParam => ({
   default: def,
 });
 
-const X402 = ' Paid endpoint: anonymous callers receive an x402 payment-required response with the price and payment instructions.';
+const X402 = ' Paid endpoint when payments are switched on: anonymous callers then receive an x402 payment-required response with the price and payment instructions.';
 
 const NEWS_CATEGORIES = [
   'general', 'bitcoin', 'ethereum', 'defi', 'nft', 'research', 'institutional', 'etf', 'derivatives',
@@ -226,10 +226,9 @@ export const MCP_TOOLS: readonly ToolDefinition[] = [
   },
   {
     name: 'get_defi_news',
-    description: 'DeFi-specific news: yield farming, DEXs, lending, protocols.' + X402,
+    description: 'DeFi-specific news: yield farming, DEXs, lending, protocols. Free.',
     path: '/api/defi',
     params: { limit: limit(30) },
-    x402: true,
   },
   {
     name: 'get_bitcoin_news',
@@ -282,10 +281,9 @@ export const MCP_TOOLS: readonly ToolDefinition[] = [
   },
   {
     name: 'get_market_overview',
-    description: 'Global crypto market overview: total market cap, BTC dominance, volume and active coins.' + X402,
+    description: 'Global crypto market overview: total market cap, BTC dominance, volume and active coins. Free.',
     path: '/api/global',
     params: {},
-    x402: true,
   },
   {
     name: 'compare_coins',
@@ -734,19 +732,21 @@ export const MCP_TOOLS: readonly ToolDefinition[] = [
   },
   {
     name: 'get_daily_digest',
-    description: 'Compiled digest of the most important stories over the last 6, 12 or 24 hours, in full, brief or newsletter form.',
+    description: 'Compiled digest of the most important stories over the last 6, 12 or 24 hours, in full, brief or newsletter form.' + X402,
     path: '/api/digest',
     params: {
       period: { type: 'string', description: 'Period to cover', enum: ['6h', '12h', '24h'], default: '24h' },
       format: { type: 'string', description: 'Digest form', enum: ['full', 'brief', 'newsletter', 'ai-digest'], default: 'brief' },
     },
     timeoutMs: AI_TIMEOUT_MS,
+    x402: true,
   },
   {
     name: 'get_defi_overview',
-    description: 'DeFi total value locked: overall TVL, top protocols, chain distribution and 24h change.',
+    description: 'DeFi total value locked: overall TVL, top protocols, chain distribution and 24h change.' + X402,
     path: '/api/defi/summary',
     params: {},
+    x402: true,
   },
   {
     name: 'get_derivatives',
@@ -756,12 +756,13 @@ export const MCP_TOOLS: readonly ToolDefinition[] = [
   },
   {
     name: 'get_dex_volumes',
-    description: 'Decentralised exchange trading volumes by protocol, optionally for one chain.',
+    description: 'Decentralised exchange trading volumes by protocol, optionally for one chain.' + X402,
     path: '/api/dex-volumes',
     params: {
       chain: { type: 'string', description: 'Filter by chain, e.g. ethereum, solana, base' },
       top: { type: 'number', description: 'Number of DEXes to return (1-100)', default: 20 },
     },
+    x402: true,
   },
   {
     name: 'get_market_dominance',
@@ -772,17 +773,18 @@ export const MCP_TOOLS: readonly ToolDefinition[] = [
   {
     name: 'get_narratives',
     description:
-      'Narratives currently driving coverage (e.g. RWA, restaking, ETF flows) with momentum, sentiment and related tickers.',
+      'Narratives currently driving coverage (e.g. RWA, restaking, ETF flows) with momentum, sentiment and related tickers.' + X402,
     path: '/api/narratives',
     params: {
       limit: limit(80, 20),
       emerging: { type: 'boolean', description: 'Only narratives that are just starting to pick up', flag: 'true' },
     },
     timeoutMs: AI_TIMEOUT_MS,
+    x402: true,
   },
   {
     name: 'get_ohlc',
-    description: 'Open/high/low/close candles for one coin over 1 to 365 days.',
+    description: 'Open/high/low/close candles for one coin over 1 to 365 days.' + X402,
     path: '/api/ohlc',
     params: {
       coin: coinId('bitcoin'),
@@ -790,16 +792,18 @@ export const MCP_TOOLS: readonly ToolDefinition[] = [
     },
     required: ['coin'],
     query: { coin: 'coinId' },
+    x402: true,
   },
   {
     name: 'get_price_chart',
-    description: 'Price, market cap and volume time series for one coin, from the last hour to all time.',
+    description: 'Price, market cap and volume time series for one coin, from the last hour to all time.' + X402,
     path: '/api/charts',
     params: {
       coin: coinId('ethereum'),
       range: { type: 'string', description: 'Time range', enum: ['1h', '24h', '7d', '30d', '90d', '1y', 'all'], default: '24h' },
     },
     required: ['coin'],
+    x402: true,
   },
   {
     name: 'get_source_feed_health',
@@ -834,7 +838,7 @@ export const MCP_TOOLS: readonly ToolDefinition[] = [
   {
     name: 'get_stories',
     description:
-      'News grouped into events: one entry per story, with the outlet that published first and every outlet that followed. Use for "what happened" rather than "what was published", or to see who broke something. A story whose timing cannot be verified reports originator: null.',
+      'News grouped into events: one entry per story, with the outlet that published first and every outlet that followed. Use for "what happened" rather than "what was published", or to see who broke something. A story whose timing cannot be verified reports originator: null.' + X402,
     path: '/api/stories',
     params: {
       limit: { type: 'number', description: 'Maximum stories to return (1-300)', default: 150 },
@@ -847,14 +851,16 @@ export const MCP_TOOLS: readonly ToolDefinition[] = [
       },
     },
     query: { min_outlets: 'minOutlets' },
+    x402: true,
   },
   {
     name: 'get_story',
     description:
-      'One clustered story in full: the originating outlet, every outlet that followed, the lag for each and the terms that grouped them. Ids come from get_stories and expire as the story leaves the analysis window.',
+      'One clustered story in full: the originating outlet, every outlet that followed, the lag for each and the terms that grouped them. Ids come from get_stories and expire as the story leaves the analysis window.' + X402,
     path: '/api/stories/{id}',
     params: { id: { type: 'string', description: 'Story id from get_stories', pattern: '^[A-Za-z0-9]{1,16}$' } },
     required: ['id'],
+    x402: true,
   },
   {
     name: 'get_top_gainers',

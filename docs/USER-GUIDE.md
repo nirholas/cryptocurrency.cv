@@ -8,7 +8,7 @@ Welcome to Free Crypto News! This guide covers everything you need to know to ge
 
 Free Crypto News gives you:
 
-- 📰 **Read aggregated news** from 200+ professional crypto sources in one place
+- 📰 **Read aggregated news** from 300+ professional crypto sources in one place
 - 🔍 **Search** across all articles with instant results
 - 🌙 **Dark mode** for comfortable reading
 - 🔖 **Bookmark** articles to read later (no account needed)
@@ -256,7 +256,7 @@ When offline, you'll see:
 
 - **Breaking news banner** — Urgent news appears at the top
 - **Trending section** — See what's hot in the last 24h
-- **Source variety** — News aggregated from 200+ professional outlets
+- **Source variety** — News aggregated from 300+ professional outlets
 
 ### Efficient Reading
 
@@ -299,7 +299,7 @@ For the dedicated mobile app, see the [Mobile App docs](./integrations/mobile.md
 **A:** Absolutely! Fully responsive and installable as a PWA.
 
 ### Q: Where does the news come from?
-**A:** We aggregate from 200+ professional crypto news outlets, including CoinDesk, The Block, Decrypt, Cointelegraph, Bitcoin Magazine, CryptoSlate, and many more. See [Sources](./SOURCES.md) for the full list.
+**A:** We aggregate from 300+ professional crypto news outlets, including CoinDesk, The Block, Decrypt, Cointelegraph, Bitcoin Magazine, CryptoSlate, and many more. See [Sources](./SOURCES.md) for the full list.
 
 ---
 

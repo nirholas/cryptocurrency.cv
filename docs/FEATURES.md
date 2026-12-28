@@ -26,12 +26,12 @@ Complete guide to everything you can do with Free Crypto News — as a reader, t
 
 ### 📰 News Feed
 
-The main news aggregator — your single source for crypto news from 200+ professional outlets, updated every few minutes.
+The main news aggregator — your single source for crypto news from 300+ professional outlets, updated every few minutes.
 
 **URL:** `/`
 
 **Features:**
-- Real-time news from 200+ professional sources (CoinDesk, The Block, Decrypt, Cointelegraph, and more)
+- Real-time news from 300+ professional sources (CoinDesk, The Block, Decrypt, Cointelegraph, and more)
 - Category filtering (DeFi, Bitcoin, Ethereum, NFT, Layer 2, Regulation, etc.)
 - Source filtering — see news from specific outlets
 - Sentiment indicators — see if coverage is bullish, bearish, or neutral

@@ -69,7 +69,7 @@ export async function GET() {
   <channel>
     <title>Crypto Vision</title>
     <link>${SITE_URL}</link>
-    <description>Real-time cryptocurrency prices, news, and market data. 350+ free API endpoints. Bitcoin, Ethereum, DeFi &amp; altcoins.</description>
+    <description>Real-time cryptocurrency prices, news, and market data. 390+ API endpoints. Bitcoin, Ethereum, DeFi &amp; altcoins.</description>
     <language>en-us</language>
     <lastBuildDate>${now}</lastBuildDate>
     <pubDate>${now}</pubDate>

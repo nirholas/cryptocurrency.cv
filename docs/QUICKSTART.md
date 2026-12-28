@@ -194,7 +194,7 @@ X-RateLimit-Tier: free-tier
 `X-RateLimit-Reset` is an ISO 8601 timestamp, not a Unix epoch.
 
 Anonymous callers get **120 requests per hour per IP** on the free-tier routes
-(`/api/news*`, `/api/prices*`, `/api/sources*`, `/api/market*`, `/api/archive*`,
+(`/api/news*`, `/api/prices*`, `/api/sources*`, `/api/market*`, `/api/global`, `/api/defi`, `/api/archive*`,
 `/api/rss*`, `/api/atom*`, `/api/fear-greed`, `/api/trending`, `/api/unlocks`
 and friends). Other routes are tighter: 20 requests/hour for a programmatic
 client, 10 for a browser. `/api/health` and `/api/version` are exempt entirely.

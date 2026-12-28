@@ -20,15 +20,8 @@
 
 import { API_PRICING, PREMIUM_PRICING, ENDPOINT_METADATA } from '@/lib/x402/pricing';
 import { getOwnershipProofs } from '@/lib/x402/config';
-import {
-  API_CLIENT_RATE_LIMIT,
-  EXEMPT_PATTERNS,
-  FREE_TIER_PATTERNS,
-  FREE_TIER_RATE_LIMIT,
-  PUBLIC_RATE_LIMIT,
-  TIER_LIMITS,
-  matchesPattern,
-} from '@/middleware/config';
+import { EXEMPT_PATTERNS, FREE_TIER_PATTERNS, matchesPattern } from '@/middleware/config';
+import { ACCESS_COPY, RATE_LIMITS_COPY, SOURCES_COPY } from './discovery-copy';
 import { ROUTE_MANIFEST, ROUTE_CATEGORIES } from './routes.generated';
 import { ENDPOINT_METADATA_FULL } from './endpoint-metadata.generated';
 
@@ -389,11 +382,10 @@ export function generateOpenAPISpec(origin: string = DEFAULT_ORIGIN) {
       version: '1.0.0',
       description:
         `Free Crypto News & Market Intelligence API: ${pathCount} REST paths ` +
-        `(${operationCount} operations) across 300+ crypto news & market intelligence sources. ` +
+        `(${operationCount} operations) across ${SOURCES_COPY}. ` +
         'Covers news, market data, DeFi, derivatives, on-chain analytics, AI analysis, ' +
         'social intelligence, NFTs and multi-chain data (EVM, Solana, Aptos, Sui). ' +
-        'Public endpoints are free with no API key required; /api/v1/* and /api/premium/* ' +
-        'endpoints use API keys or x402 USDC micropayments.',
+        ACCESS_COPY,
       contact: {
         name: 'Crypto Vision News',
         // x402scan uses info.contact.email to verify origin ownership and to
@@ -411,18 +403,16 @@ export function generateOpenAPISpec(origin: string = DEFAULT_ORIGIN) {
         '## Payment',
         'Operations carrying x-payment-info require an x402 micropayment in USDC',
         'on Arbitrum (eip155:42161); that block holds the exact price.',
-        'Default: $0.001/request. AI endpoints: $0.003-$0.01. Premium: $0.01-$0.20.',
+        'Default: $0.001/request. AI endpoints: $0.001-$0.005. Premium: $0.005-$0.10.',
         'Operations with security: [] are free and need no payment or key: the',
         'news, market, archive, RSS/Atom and discovery surfaces (see Free below).',
         'Use @x402/fetch (npm), x402-client (Python/Go), or any x402-compatible SDK.',
         'The facilitator verifies payment signatures automatically.',
         '',
         '## Rate limits',
-        `Anonymous, free-tier routes (news, prices, market, archive, feeds): ${FREE_TIER_RATE_LIMIT.requests} requests/hour per IP.`,
-        `Anonymous, every other route: ${API_CLIENT_RATE_LIMIT.requests} requests/hour per IP (${PUBLIC_RATE_LIMIT.requests} for browsers).`,
-        `API key: Pro ${TIER_LIMITS.pro.daily.toLocaleString('en-US')} requests/day, Enterprise ${TIER_LIMITS.enterprise.daily.toLocaleString('en-US')} requests/day.`,
-        'x402: billed per request with no daily quota or key; paid calls still count',
-        `towards the ${API_CLIENT_RATE_LIMIT.requests} requests/hour per-IP limit.`,
+        `Anonymous: ${RATE_LIMITS_COPY.anonymous}.`,
+        `API key: ${RATE_LIMITS_COPY.apiKey}.`,
+        `x402: ${RATE_LIMITS_COPY.x402}.`,
         '',
         '## Quick start for agents',
         '1. Install: npx agentcash install (gives you fetch_with_auth tool)',
@@ -448,11 +438,10 @@ export function generateOpenAPISpec(origin: string = DEFAULT_ORIGIN) {
         'GET /api/v1/sentiment?asset=BTC — sentiment analysis ($0.005)',
         'GET /api/v1/ask?q={question} — ask anything about crypto ($0.005)',
         'GET /api/v1/forecast?coinId=bitcoin — price forecast ($0.005)',
-        'GET /api/ai/research?topic={topic} — deep research report ($0.01)',
+        'GET /api/ai/research?topic={topic} — deep research report ($0.001)',
         'GET /api/v1/digest — daily market digest ($0.005)',
         '',
         '### DeFi & on-chain',
-        'GET /api/defi — DeFi protocol overview ($0.001)',
         'GET /api/defi/yields — yield farming opportunities ($0.001)',
         'GET /api/v1/whale-alerts — large transactions ($0.003)',
         'GET /api/onchain/exchange-flows — exchange in/outflows ($0.001)',
@@ -480,7 +469,7 @@ export function generateOpenAPISpec(origin: string = DEFAULT_ORIGIN) {
         'GET /api/premium/ai/analyze — deep market analysis ($0.05)',
         'GET /api/premium/whales/transactions — whale tracking ($0.05)',
         'GET /api/premium/smart-money — institutional flows ($0.05)',
-        'GET /api/premium/market/history — deep historical market data ($0.05)',
+        'GET /api/premium/market/history — deep historical market data ($0.005)',
         '',
         '## Response format',
         'All endpoints return JSON. Most include { success: boolean, data: ... }.',
@@ -489,6 +478,8 @@ export function generateOpenAPISpec(origin: string = DEFAULT_ORIGIN) {
         '',
         '### Free (no payment, no key)',
         'GET /api/news — headlines, the core free feed',
+        'GET /api/defi — DeFi news',
+        'GET /api/global — global market stats',
         'GET /api/market/* — prices, gainers, losers, dominance, heatmap, tickers',
         'GET /api/market/coins — coin list and metadata',
         'GET /api/fear-greed — Fear & Greed Index',

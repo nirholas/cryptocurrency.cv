@@ -24,13 +24,13 @@
 
 | Skill | Endpoint | Parameters | Description |
 |-------|----------|------------|-------------|
-| `get_latest_news` | `GET /api/news` | `limit`, `source`, `page`, `category`, `lang` | Latest articles from 200+ sources |
+| `get_latest_news` | `GET /api/news` | `limit`, `source`, `page`, `category`, `lang` | Latest articles from 300+ sources |
 | `search_news` | `GET /api/search` | `q` (required), `limit`, `from`, `to`, `source` | Full-text keyword search |
 | `semantic_search` | `GET /api/search/semantic` | `q`, `limit` | Vector/semantic search over archive |
 | `get_bitcoin_news` | `GET /api/bitcoin` | `limit`, `page` | Bitcoin-specific articles |
 | `get_defi_news` | `GET /api/defi` | `limit`, `page` | DeFi protocol news |
 | `get_breaking_news` | `GET /api/breaking` | `limit` | Articles from last 2 hours |
-| `get_news_sources` | `GET /api/sources` | — | All 200+ sources with status |
+| `get_news_sources` | `GET /api/sources` | — | All 300+ sources with status |
 | `get_news_categories` | `GET /api/news/categories` | — | Available categories with counts |
 
 ---

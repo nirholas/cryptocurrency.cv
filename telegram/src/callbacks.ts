@@ -618,7 +618,7 @@ async function handleCommandCallback(ctx: Context, command: string): Promise<voi
         '/news · /breaking · /price · /sentiment\n' +
         '/fear · /trending · /digest · /whales\n' +
         '/ask · /search · /menu\n\n' +
-        '<i>cryptocurrency.cv · 200+ sources</i>',
+        '<i>cryptocurrency.cv · 300+ sources</i>',
         {
           parse_mode: 'HTML',
           reply_markup: new InlineKeyboard().text('📰 Main Menu', 'menu:main'),

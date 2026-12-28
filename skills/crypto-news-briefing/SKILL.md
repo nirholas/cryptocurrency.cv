@@ -138,7 +138,7 @@ Structure the briefing as follows:
 
 ## Notes for Agent Use
 
-- This API is free with no rate limits for reasonable use
+- This API is free without a key, limited to 120 requests/hour on the news and market endpoints
 - RSS feeds available at `https://cryptocurrency.cv/rss` for real-time streaming
 - For LLM context windows, use `limit=5` for summaries and `limit=20` for deep analysis
 - Historical archive available at `https://cryptocurrency.cv/api/archive` for trend research

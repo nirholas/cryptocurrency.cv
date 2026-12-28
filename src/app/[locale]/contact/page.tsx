@@ -100,7 +100,7 @@ const faqs = [
   {
     question: 'Is Crypto Vision really free?',
     answer:
-      'Yes, 100% free. No API keys, no rate limits, no hidden costs. Our core API will always be free and open source under the MIT license.',
+      'Yes. The public endpoints need no API key and allow 120 requests per hour. Higher volumes need a paid plan or x402 pay-per-request. Our core API will always be free and open source under the MIT license.',
   },
   {
     question: 'Do I need an API key to get started?',

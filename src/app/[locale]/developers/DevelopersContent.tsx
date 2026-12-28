@@ -1428,7 +1428,7 @@ export default function DevelopersContent() {
               <p className="text-lg text-text-secondary mb-6 max-w-2xl">
                 Access real-time cryptocurrency news, market data, DeFi analytics,
                 on-chain metrics, and social sentiment — all from a single, free REST API.
-                No API keys, no authentication, no rate limits to get started.
+                No API key or sign-up needed to get started.
               </p>
               <div className="flex flex-wrap gap-3">
                 <Button variant="primary" asChild>

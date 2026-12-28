@@ -158,7 +158,7 @@ Create a file `crypto-news-plugin.json`:
   ],
   "manifest": {
     "name": "Free Crypto News",
-    "description": "Real-time cryptocurrency news, market data, and AI analysis from 200+ sources",
+    "description": "Real-time cryptocurrency news, market data, and AI analysis from 300+ sources",
     "author": "Free Crypto News",
     "homepage": "https://cryptocurrency.cv",
     "version": "1.0.0",
@@ -343,7 +343,7 @@ For full API coverage, use this extended manifest:
   "api": [
     {
       "name": "getNews",
-      "description": "Get latest cryptocurrency news from 200+ sources",
+      "description": "Get latest cryptocurrency news from 300+ sources",
       "url": "https://cryptocurrency.cv/api/news",
       "method": "GET",
       "parameters": {

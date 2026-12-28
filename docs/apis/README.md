@@ -52,7 +52,7 @@
 | Doc | APIs Covered |
 |-----|-------------|
 | [News Aggregation](news-aggregation.md) | CryptoPanic, NewsAPI.org, CryptoCompare News |
-| [RSS Feed Sources](rss-feeds.md) | 34 primary feeds + 200+ extended sources |
+| [RSS Feed Sources](rss-feeds.md) | 300+ feeds in the catalog |
 
 ## Infrastructure & Services
 

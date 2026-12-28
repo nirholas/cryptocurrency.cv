@@ -91,7 +91,7 @@ Add PostgreSQL for:
 - User accounts, API keys, subscriptions
 - Rate limit state (more durable than Redis alone)
 - Analytics / usage tracking
-- Article deduplication across 200+ RSS sources
+- Article deduplication across 300+ RSS sources
 
 Schema priorities:
 1. `articles` — id, title, url, source, category, published_at, content_hash

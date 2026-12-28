@@ -8,7 +8,7 @@ Powered by the free [cryptocurrency.cv](https://cryptocurrency.cv) API. No API k
 
 | Command | Description |
 |---------|-------------|
-| **Latest News** | All recent crypto news from 200+ sources |
+| **Latest News** | All recent crypto news from 300+ sources |
 | **Breaking News** | Urgent headlines from the last 2 hours |
 | **Search News** | Full-text search with debounced input |
 | **Crypto Prices** | Live top-20 coin prices with 24h change |

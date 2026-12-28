@@ -10,7 +10,7 @@
 
 /**
  * Fever API endpoint: point any Fever-compatible RSS reader at
- * https://cryptocurrency.cv/api/fever and it subscribes to all 200+ sources.
+ * https://cryptocurrency.cv/api/fever and it subscribes to all 300+ sources.
  *
  * Query params (Fever sends them on the query string, credentials in the body):
  *   groups, feeds, favicons, items, links, unread_item_ids, saved_item_ids

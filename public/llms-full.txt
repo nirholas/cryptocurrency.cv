@@ -8,8 +8,8 @@
 This document is the complete inline reference intended for AI assistants and LLMs.
 It contains full API documentation, usage examples, response schemas, and integration guides.
 
-**Note:** A dynamically generated version of this document (with auto-discovered endpoints
-and 500 recent articles) is available at https://cryptocurrency.cv/api/llms-full.txt
+**Note:** https://cryptocurrency.cv/llms-full.txt serves this document followed by live data:
+archive totals and the most recent archived articles.
 
 ---
 
@@ -17,10 +17,11 @@ and 500 recent articles) is available at https://cryptocurrency.cv/api/llms-full
 
 **Base URL:** `https://cryptocurrency.cv`
 **Authentication:** Public endpoints (/api/news, /api/market/*, /api/defi, /api/rss, etc.) are free with no API key required; /api/v1/* and /api/premium/* endpoints use API keys or x402 USDC micropayments. Send a key in the `X-API-Key` header. Free API keys are no longer issued.
-**Rate limits, anonymous free tier (per IP):** 120 requests/hour on `/api/news*`, `/api/prices*`, `/api/sources*`, `/api/market*`, `/api/coins*`, `/api/archive*`, `/api/article*`, `/api/articles*`, `/api/signals*`, `/api/exchanges*`, `/api/rss*`, `/api/atom*`, `/api/fear-greed`, `/api/trending`, `/api/unlocks`; 20 requests/hour (10 for browsers) on every other route, including `/api/defi`, search and the AI routes. `/api/health`, `/api/version`, `/api/openapi.json`, `/api/mcp` and `/api/sse` are exempt. Anonymous `/api/news` returns at most 3 articles and `/api/prices` at most 3 coins, flagged by `free_tier`, `limited`, `maxResults` and `upgrade` in the response (source: `src/middleware/config.ts`).
+**Rate limits, anonymous free tier (per IP):** 120 requests/hour on `/api/news*`, `/api/prices*`, `/api/sources*`, `/api/market*`, `/api/global`, `/api/defi`, `/api/coins*`, `/api/archive*`, `/api/article*`, `/api/articles*`, `/api/signals*`, `/api/exchanges*`, `/api/rss*`, `/api/atom*`, `/api/fear-greed`, `/api/trending`, `/api/unlocks`; 20 requests/hour (10 for browsers) on every other route, including search and the AI routes. `/api/health`, `/api/version`, `/api/openapi.json`, `/api/mcp` and `/api/sse` are exempt. Anonymous `/api/news` returns at most 3 articles and `/api/prices` at most 3 coins, flagged by `free_tier`, `limited`, `maxResults` and `upgrade` in the response (source: `src/middleware/config.ts`).
 **Rate limits, API-key tier:** Pro 50,000 requests/day, Enterprise 500,000 requests/day.
-**Rate limits, x402 pay-per-request tier:** billed per request with no daily quota or key; paid calls do not count towards the per-IP limits.
-**Payments are currently switched off:** `/api/v1/*` is free with no key, limited to 20 requests/hour per IP, and `/api/premium/*` answers 503 `PAYMENTS_NOT_CONFIGURED` without a key. No payment is requested or taken.
+**Rate limits, x402 pay-per-request tier:** billed per request, with no key and no request limit.
+**Payments are currently switched off:** `/api/v1/*` is free with no key, limited to 20 requests/hour per IP, and `/api/premium/*` answers 503 `PAYMENTS_NOT_CONFIGURED` without a key. No payment is requested or taken. Once payments are switched on, routes outside the free tier need an API key or x402; `x-payment-info` in the OpenAPI document gives the price.
+**Sources:** The source count is the catalogue; some feeds are paused, and `/api/sources` shows which are enabled.
 **CORS:** Open (`Access-Control-Allow-Origin: *`)
 **Format:** JSON (default), RSS, Atom, plain text where noted
 **License:** Source-available, all rights reserved; the hosted API is free to use. See LICENSE.
@@ -525,10 +526,6 @@ Order book data.
 ---
 
 ## Archive & Historical
-
-**Total archived articles:** 24,209  
-**Date range:** 2010-07-31 → 2026-01-11  
-**Last updated:** 2026-02-05
 
 ### GET /api/archive
 Historical news by date. Params: `date` (YYYY-MM-DD), `year`, `month`

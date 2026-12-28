@@ -1,6 +1,6 @@
 # Architecture
 
-Free Crypto News is a Next.js application built with the App Router, TypeScript, and Tailwind CSS. It aggregates crypto news from 200+ RSS/Atom feeds and exposes the data as a JSON REST API, embeddable widgets, real-time streams, and AI-ready endpoints.
+Free Crypto News is a Next.js application built with the App Router, TypeScript, and Tailwind CSS. It aggregates crypto news from 300+ RSS/Atom feeds and exposes the data as a JSON REST API, embeddable widgets, real-time streams, and AI-ready endpoints.
 
 ---
 
@@ -72,7 +72,7 @@ src/
 └── lib/                         # 200+ library modules
     ├── archive-v2.ts            # Archive read/write helpers
     ├── distributed-cache.ts     # Redis / in-memory cache abstraction
-    ├── news-sources.ts          # Source registry (200+ feeds)
+    ├── news-sources.ts          # Source registry (300+ feeds)
     ├── rate-limiter.ts          # Distributed rate limiting
     ├── ai/                      # AI service integrations
     ├── market/                  # Market data providers

@@ -123,7 +123,7 @@ node scripts/commit-stats.js --json
 
 ### Audit every news source
 
-The project's headline claim is "200+ sources", and nothing used to verify that
+The project's headline claim is "300+ sources", and nothing used to verify that
 those feeds still answer. `check-source-health.mjs` fetches every entry in
 `RSS_SOURCES` the way the app does and classifies the outcome, so a dead URL is
 distinguishable from a datacentre IP that Cloudflare refuses.

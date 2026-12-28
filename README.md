@@ -129,10 +129,10 @@ Limits come from `src/middleware/config.ts`; the narrative version is in [docs/A
 
 | Caller | Routes | Limit |
 | --- | --- | --- |
-| Anonymous | Free-tier routes: `/api/news*`, `/api/prices*`, `/api/sources*`, `/api/market*`, `/api/coins*`, `/api/archive*`, `/api/article*`, `/api/signals*`, `/api/exchanges*`, `/api/rss*`, `/api/atom*`, `/api/fear-greed`, `/api/trending`, `/api/unlocks` | 120 requests/hour per IP, no key |
+| Anonymous | Free-tier routes: `/api/news*`, `/api/prices*`, `/api/sources*`, `/api/market*`, `/api/global`, `/api/defi`, `/api/coins*`, `/api/archive*`, `/api/article*`, `/api/signals*`, `/api/exchanges*`, `/api/rss*`, `/api/atom*`, `/api/fear-greed`, `/api/trending`, `/api/unlocks` | 120 requests/hour per IP, no key |
 | Anonymous | Every other route, including the AI routes | 20 requests/hour per IP for scripts, 10 for browsers |
 | Anonymous | `/api/health`, `/api/version`, `/api/openapi.json`, `/api/mcp`, `/api/sse` | Exempt |
-| Paid | `/api/v1/*` and `/api/premium/*` | x402 micropayment in USDC, from $0.001 per call, no account ([x402 docs](docs/X402.md)) |
+| Paid | `/api/v1/*` and `/api/premium/*` | x402 micropayment in USDC, from $0.001 per call, no account and no request limit ([x402 docs](docs/X402.md)) |
 
 Anonymous `/api/news` returns at most 3 articles and `/api/prices` at most 3 coins; the paid routes return full results. Cache on your side and identify your client with a `User-Agent`; abusive traffic gets throttled.
 

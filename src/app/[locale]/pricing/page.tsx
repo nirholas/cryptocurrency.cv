@@ -50,10 +50,10 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
   return generateSEOMetadata({
     title: "Pricing",
     description:
-      "Crypto Vision is 100% free. No API keys, no rate limits, no hidden costs. Unlimited access to real-time crypto news.",
+      "Real-time crypto news with a free tier: no API key, no hidden costs, 120 requests per hour. Paid plans and x402 pay-per-request for more.",
     path: "/pricing",
     locale,
-    tags: ["pricing", "free API", "crypto news API", "no rate limits"],
+    tags: ["pricing", "free API", "crypto news API", "crypto news API pricing"],
   });
 }
 
@@ -274,7 +274,7 @@ const faqs = [
   {
     question: "Are there rate limits on the Free tier?",
     answer:
-      "The Free tier has generous rate limits designed to support most use cases including production applications. If you need significantly higher throughput or guaranteed SLAs, Pro or Enterprise plans will be the better fit.",
+      "Yes: 120 requests per hour per IP on the free news and market endpoints, and 20 per hour on the others. If you need significantly higher throughput or guaranteed SLAs, Pro or Enterprise plans will be the better fit.",
   },
   {
     question: "Can I self-host instead of paying for a plan?",

@@ -156,7 +156,7 @@ python -m pytest tests/ -v
 
 ## No API Key Required!
 
-This is a 100% free API. No authentication, no rate limits (fair use).
+This is a 100% free API. No authentication needed; anonymous callers get 120 requests per hour on the free endpoints.
 
 ## License
 

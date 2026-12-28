@@ -79,7 +79,7 @@ export const metadata: Metadata = {
     template: '%s | Crypto Vision',
   },
   description:
-    'Real-time cryptocurrency prices, breaking news, and market intelligence. 350+ free API endpoints, developer SDKs, AI integrations, and embeddable widgets. Bitcoin, Ethereum, DeFi & altcoins.',
+    'Real-time cryptocurrency prices, breaking news, and market intelligence. 390+ API endpoints, developer SDKs, AI integrations, and embeddable widgets. Bitcoin, Ethereum, DeFi & altcoins.',
   keywords: [
     'crypto',
     'cryptocurrency',
@@ -109,7 +109,7 @@ export const metadata: Metadata = {
   openGraph: {
     title: 'Crypto Vision — Cryptocurrency Prices, News & Market Data',
     description:
-      'Real-time cryptocurrency prices, breaking news, and market intelligence. 350+ free API endpoints, developer SDKs, and AI integrations.',
+      'Real-time cryptocurrency prices, breaking news, and market intelligence. 390+ API endpoints, developer SDKs, and AI integrations.',
     url: SITE_URL,
     siteName: 'Crypto Vision',
     type: 'website',
@@ -127,7 +127,7 @@ export const metadata: Metadata = {
     card: 'summary_large_image',
     title: 'Crypto Vision — Cryptocurrency Prices, News & Market Data',
     description:
-      'Real-time cryptocurrency prices, breaking news, and market intelligence. 350+ free API endpoints, developer SDKs, and AI integrations.',
+      'Real-time cryptocurrency prices, breaking news, and market intelligence. 390+ API endpoints, developer SDKs, and AI integrations.',
     images: ['/og-image.png'],
     site: '@nichxbt',
     creator: '@nichxbt',

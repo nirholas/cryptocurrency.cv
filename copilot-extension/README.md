@@ -7,7 +7,7 @@ Powered by the free [cryptocurrency.cv](https://cryptocurrency.cv) API. No API k
 ## Features
 
 - � **Breaking News** — Breaking crypto headlines with priority & sentiment indicators
-- 📰 **Latest News** — Top crypto headlines from 200+ sources
+- 📰 **Latest News** — Top crypto headlines from 300+ sources
 - 💰 **Live Prices** — Real-time coin prices with 24h change, market cap & volume
 - 📊 **Market Overview** — Prices, Fear & Greed Index, and news sentiment in one view
 - 🧠 **Sentiment Analysis** — AI-powered per-coin sentiment with key drivers & impact levels
@@ -91,7 +91,7 @@ Access via **Settings → Extensions → Crypto News**:
 
 This extension uses the [Free Crypto News API](https://cryptocurrency.cv):
 
-- 200+ news sources aggregated in real time
+- 300+ news sources aggregated in real time
 - No API key required for basic usage
 - JSON REST endpoints, RSS/Atom feeds
 - [Full API docs](https://cryptocurrency.cv/developers)

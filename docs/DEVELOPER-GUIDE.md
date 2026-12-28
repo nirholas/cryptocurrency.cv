@@ -88,7 +88,7 @@ src/
     ├── api.ts                   # API client functions
     ├── archive-v2.ts            # Archive read/write helpers
     ├── distributed-cache.ts     # Redis / in-memory cache
-    ├── news-sources.ts          # Source registry (200+ feeds)
+    ├── news-sources.ts          # Source registry (300+ feeds)
     ├── rate-limiter.ts          # Distributed rate limiting
     ├── reading-time.ts          # Reading time utilities
     └── ...

@@ -1,7 +1,7 @@
 {
   "$schema": "https://open-agents.org/schema/agent-card/v1",
   "name": "Free Crypto News",
-  "description": "Free, real-time cryptocurrency news API aggregating 200+ sources. No API key required. REST JSON, RSS/Atom, WebSocket, AI analysis, RAG, MCP server, ChatGPT plugin. Source-available (all rights reserved); the hosted API is free to use.",
+  "description": "Free, real-time cryptocurrency news and market intelligence API: 450+ API operations across 390+ REST paths, aggregating 300+ crypto news & market intelligence sources. REST JSON, RSS/Atom, WebSocket, AI analysis, RAG, MCP server, ChatGPT plugin. Source-available (all rights reserved); the hosted API is free to use.",
   "url": "https://cryptocurrency.cv",
   "provider": {
     "name": "nirholas",
@@ -11,12 +11,22 @@
   "license": "SEE LICENSE IN LICENSE",
   "authentication": {
     "type": "none",
-    "description": "No authentication required. All endpoints are free and public."
+    "description": "Public endpoints (/api/news, /api/market/*, /api/defi, /api/rss, etc.) are free with no API key required; /api/v1/* and /api/premium/* endpoints use API keys or x402 USDC micropayments.",
+    "paid_endpoints": {
+      "paths": ["/api/v1/*", "/api/premium/*"],
+      "api_key_header": "X-API-Key",
+      "x402": "USDC on Arbitrum (eip155:42161), see https://cryptocurrency.cv/.well-known/x402"
+    }
+  },
+  "rate_limits": {
+    "anonymous": "120 requests/hour per IP on free-tier routes (news, prices, sources, market, DeFi news, archive, RSS/Atom and similar); 20 requests/hour per IP (10 for browsers) on every other route",
+    "api_key": "Pro 50,000 requests/day, Enterprise 500,000 requests/day",
+    "x402": "billed per request, with no key and no request limit"
   },
   "capabilities": [
     {
       "name": "news_retrieval",
-      "description": "Fetch, search, and filter real-time crypto news from 200+ sources",
+      "description": "Fetch, search, and filter real-time news from 300+ crypto news & market intelligence sources",
       "skills": ["get_latest_news", "search_news", "semantic_search", "get_bitcoin_news", "get_defi_news", "get_breaking_news"]
     },
     {
@@ -47,9 +57,17 @@
   ],
   "protocols": {
     "mcp": {
-      "description": "Model Context Protocol server for Claude, ChatGPT Dev Mode",
-      "install": "npx -y @smithery/cli install cryptocurrency-news",
-      "tools": 20
+      "description": "Model Context Protocol servers: a hosted Streamable-HTTP endpoint and a local stdio server, both with the full v4 tool suite",
+      "hosted": {
+        "transport": "streamable-http",
+        "url": "https://cryptocurrency.cv/api/mcp",
+        "tools": 69
+      },
+      "local": {
+        "transport": "stdio",
+        "install": "npx -y @nirholas/free-crypto-news-mcp",
+        "tools": 59
+      }
     },
     "openai_plugin": {
       "manifest": "https://cryptocurrency.cv/.well-known/ai-plugin.json",

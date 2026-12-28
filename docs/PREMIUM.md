@@ -19,7 +19,7 @@ single source of truth for what follows.
 | | Anonymous (free tier) | x402 pay-per-request | Pro | Enterprise |
 |---|---|---|---|---|
 | **Price** | Free | $0.001 / request | **$29/mo** | **$99/mo** |
-| **Rate limit** | 120 req/hour per IP | Per payment | 50,000/day (500/min) | 500,000/day (2,000/min) |
+| **Rate limit** | 120 req/hour per IP | None, billed per request | 50,000/day (500/min) | 500,000/day (2,000/min) |
 | **API key** | None needed | None needed | Yes | Yes |
 | **News API** | ✅ (3 articles/request) | ✅ full | ✅ full | ✅ full |
 | **Market, DeFi, sources, archive** | ✅ | ✅ | ✅ | ✅ |
@@ -434,18 +434,20 @@ Upgrade subscription tier.
 
 ## Rate Limits by Tier
 
-| Tier | Requests/min | Requests/day | Burst |
-|------|--------------|--------------|-------|
-| Free | 100 | 10,000 | 20/sec |
-| Pro | 1,000 | 100,000 | 100/sec |
-| Enterprise | 10,000 | Unlimited | 500/sec |
+| Tier | Limit |
+|------|-------|
+| Anonymous, free-tier routes | 120 requests/hour per IP |
+| Anonymous, other routes | 20 requests/hour per IP (10 for browsers) |
+| x402 | None, billed per request |
+| Pro | 50,000 requests/day (500/min) |
+| Enterprise | 500,000 requests/day (2,000/min) |
 
 ### Rate Limit Headers
 
 ```
-X-RateLimit-Limit: 1000
-X-RateLimit-Remaining: 950
-X-RateLimit-Reset: 1706012400
+X-RateLimit-Limit: 50000
+X-RateLimit-Remaining: 49950
+X-RateLimit-Reset: 2026-08-28T04:00:00.000Z
 X-RateLimit-Tier: pro
 ```
 

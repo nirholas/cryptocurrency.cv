@@ -1,5 +1,5 @@
 name: free-crypto-news
-description: Real-time crypto news, market data, and AI sentiment analysis from 200+ sources. Free, no API key required.
+description: Real-time crypto news, market data, and AI sentiment analysis from 300+ sources. Free, no API key required.
 author: nirholas
 repository: https://github.com/nirholas/cryptocurrency.cv
 install: npx @nirholas/free-crypto-news-mcp
