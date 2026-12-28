@@ -176,7 +176,9 @@ describe('claims checked against the code', () => {
     expect(text).not.toContain('All API endpoints require x402');
     expect(text).not.toContain('350+ endpoints');
     expect(text).toContain(`${FREE_TIER_RATE_LIMIT.requests} requests/hour`);
-    expect(JSON.parse(text).payment.enabled).toBe(false);
+    const { payment } = JSON.parse(text);
+    expect(payment.enabled).toBe(false);
+    expect(payment.description).toContain('/api/v1/* is free with no key');
   });
 
   it('only documents hosted MCP tools that exist', () => {

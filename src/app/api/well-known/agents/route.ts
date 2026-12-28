@@ -18,7 +18,7 @@
 import { NextResponse } from 'next/server';
 import { SITE_URL } from '@/lib/constants';
 import { ROUTE_COUNT } from '@/lib/openapi/routes.generated';
-import { isPaymentsConfigured } from '@/lib/x402/config';
+import { isFreeUntilCharging, isPaymentsConfigured } from '@/lib/x402/config';
 import {
   API_CLIENT_RATE_LIMIT,
   FREE_TIER_RATE_LIMIT,
@@ -66,7 +66,10 @@ export async function GET() {
         ? 'Paid endpoints accept x402 micropayments in USDC. ' +
           'Use @x402/fetch (npm), x402-client (Python/Go), or any x402-compatible SDK. ' +
           'Prices range from $0.001 to $0.20 per request — see x-payment-info on each OpenAPI operation.'
-        : 'x402 payments are switched off on this server, so paid endpoints answer 503 without an API key.',
+        : isFreeUntilCharging('/api/v1/news')
+          ? 'x402 payments are switched off on this server: /api/v1/* is free with no key under the anonymous rate limits, ' +
+            'and /api/premium/* answers 503 without an API key.'
+          : 'x402 payments are switched off on this server, so paid endpoints answer 503 without an API key.',
       network: 'eip155:42161',
       networkName: 'Arbitrum',
       asset: 'USDC',
