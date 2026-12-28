@@ -10,22 +10,26 @@
 
 import { type NextRequest, NextResponse } from 'next/server';
 import { getCoinsList, getTopCoins, type CoinListItem, type TokenPrice } from '@/lib/market-data';
+import { isStale } from '@/lib/coingecko';
 import { ApiError, type ApiErrorResponse } from '@/lib/api-error';
 import { createRequestLogger } from '@/lib/logger';
 import { validateQuery } from '@/lib/validation-middleware';
 import { marketCoinsQuerySchema } from '@/lib/schemas';
 
-export const runtime = 'edge';
-export const revalidate = 3600;
+// Not edge: each edge route keeps its own cache and circuit breaker, which
+// multiplies upstream calls and lets routes disagree with each other.
+export const runtime = 'nodejs';
 
 interface CoinsListResponse {
   coins: CoinListItem[];
   total: number;
+  _stale?: true;
 }
 
 interface TopCoinsResponse {
   coins: TokenPrice[];
   total: number;
+  _stale?: true;
 }
 
 /**
@@ -61,13 +65,20 @@ export async function GET(
       // Return full coins list for autocomplete
       logger.info('Fetching coins list for autocomplete');
       const coins = await getCoinsList();
+      if (coins.length === 0) {
+        return ApiError.serviceUnavailable('Coin list is temporarily unavailable');
+      }
       
       logger.request(request.method, request.nextUrl.pathname, 200, Date.now() - startTime);
       return NextResponse.json(
-        { coins, total: coins.length },
+        { coins, total: coins.length, ...(isStale(coins) && { _stale: true as const }) },
         {
           headers: {
-            'Cache-Control': 'public, s-maxage=3600, stale-while-revalidate=7200',
+            // The full list has thousands of rows; a short one is the fallback
+            'Cache-Control':
+              coins.length > 250
+                ? 'public, s-maxage=3600, stale-while-revalidate=7200'
+                : 'public, s-maxage=60',
             'Access-Control-Allow-Origin': '*',
           },
         }
@@ -79,10 +90,13 @@ export async function GET(
     
     logger.info('Fetching top coins', { limit });
     const coins = await getTopCoins(limit);
+    if (coins.length === 0) {
+      return ApiError.serviceUnavailable('Market data is temporarily unavailable');
+    }
     
     logger.request(request.method, request.nextUrl.pathname, 200, Date.now() - startTime);
     return NextResponse.json(
-      { coins, total: coins.length },
+      { coins, total: coins.length, ...(isStale(coins) && { _stale: true as const }) },
       {
         headers: {
           'Cache-Control': 'public, s-maxage=30, stale-while-revalidate=60',

@@ -17,25 +17,12 @@
 
 import { type NextRequest, NextResponse } from 'next/server';
 
-import { resilientFetchResponse } from '@/lib/resilient-fetch';
+import { loadMarketChart, loadOHLC } from '@/lib/market-data';
 import { sanitizeCoinId } from '@/lib/sanitize';
-export const runtime = 'edge';
-export const revalidate = 60; // Cache for 60 seconds
 
-interface CoinGeckoMarketChart {
-  prices: [number, number][];
-  market_caps: [number, number][];
-  total_volumes: [number, number][];
-}
-
-interface OHLCData {
-  timestamp: number;
-  open: number;
-  high: number;
-  low: number;
-  close: number;
-  volume?: number;
-}
+// Not edge: each edge route keeps its own cache and circuit breaker, which
+// multiplies upstream calls and lets routes disagree with each other.
+export const runtime = 'nodejs';
 
 // Map time range to CoinGecko days parameter
 const TIME_RANGE_TO_DAYS: Record<string, number | 'max'> = {
@@ -48,96 +35,15 @@ const TIME_RANGE_TO_DAYS: Record<string, number | 'max'> = {
   all: 'max',
 };
 
-// Get CoinGecko interval based on days
-function getInterval(days: number | 'max'): string | undefined {
-  if (days === 'max' || days > 90) return 'daily';
-  if (days > 1) return undefined; // Auto
-  return undefined;
-}
-
-// Fetch market chart data from CoinGecko
-async function fetchMarketChart(
-  coinId: string,
-  days: number | 'max',
-): Promise<CoinGeckoMarketChart | null> {
-  try {
-    const params = new URLSearchParams({
-      vs_currency: 'usd',
-      days: days.toString(),
-    });
-
-    const interval = getInterval(days);
-    if (interval) {
-      params.set('interval', interval);
-    }
-
-    const response = await resilientFetchResponse(
-      `https://api.coingecko.com/api/v3/coins/${coinId}/market_chart?${params}`,
-      {
-        service: 'coingecko',
-        timeoutMs: 8000,
-        retries: 1,
-        headers: {
-          Accept: 'application/json',
-        },
-        next: { revalidate: 60 },
-      },
-    );
-
-    if (!response.ok) {
-      console.error(`CoinGecko API error: ${response.status}`);
-      return null;
-    }
-
-    return response.json();
-  } catch (error) {
-    console.error('Failed to fetch market chart:', error);
-    return null;
-  }
-}
-
-// Fetch OHLC data from CoinGecko
-async function fetchOHLC(coinId: string, days: number): Promise<number[][] | null> {
-  try {
-    // CoinGecko OHLC only supports 1, 7, 14, 30, 90, 180, 365, max
-    const validDays = [1, 7, 14, 30, 90, 180, 365];
-    const ohlcDays = validDays.find((d) => d >= days) || 'max';
-
-    const response = await resilientFetchResponse(
-      `https://api.coingecko.com/api/v3/coins/${coinId}/ohlc?vs_currency=usd&days=${ohlcDays}`,
-      {
-        service: 'coingecko',
-        timeoutMs: 8000,
-        retries: 1,
-        headers: {
-          Accept: 'application/json',
-        },
-        next: { revalidate: 60 },
-      },
-    );
-
-    if (!response.ok) {
-      console.error(`CoinGecko OHLC API error: ${response.status}`);
-      return null;
-    }
-
-    return response.json();
-  } catch (error) {
-    console.error('Failed to fetch OHLC:', error);
-    return null;
-  }
-}
-
-// Transform OHLC data
-function transformOHLC(data: number[][]): OHLCData[] {
-  return data.map(([timestamp, open, high, low, close]) => ({
-    timestamp,
-    open,
-    high,
-    low,
-    close,
-  }));
-}
+/** `days=7` is accepted as another way to write `range=7d` */
+const DAYS_TO_TIME_RANGE: Record<string, string> = {
+  '1': '24h',
+  '7': '7d',
+  '30': '30d',
+  '90': '90d',
+  '365': '1y',
+  max: 'all',
+};
 
 // Filter data to specific time range
 function filterByTimeRange(data: [number, number][], range: string): [number, number][] {
@@ -152,7 +58,10 @@ export async function GET(request: NextRequest) {
     const { searchParams } = new URL(request.url);
     const rawCoin = searchParams.get('coin');
     const coinId = rawCoin ? sanitizeCoinId(rawCoin) : null;
-    const range = searchParams.get('range') || '24h';
+    const daysParam = searchParams.get('days');
+    const range =
+      searchParams.get('range') ||
+      (daysParam ? (DAYS_TO_TIME_RANGE[daysParam] ?? daysParam) : '24h');
 
     if (!rawCoin) {
       return NextResponse.json({ error: 'Missing coin parameter' }, { status: 400 });
@@ -168,14 +77,21 @@ export async function GET(request: NextRequest) {
     }
 
     // Fetch both market chart and OHLC data in parallel
-    const [marketChart, ohlcRaw] = await Promise.all([
-      fetchMarketChart(coinId, days),
-      typeof days === 'number' && days <= 365 ? fetchOHLC(coinId, days) : null,
+    const [chart, candles] = await Promise.all([
+      loadMarketChart(coinId, days, days === 'max' || days > 90 ? 'daily' : undefined),
+      typeof days === 'number' ? loadOHLC(coinId, days) : null,
     ]);
 
-    if (!marketChart) {
-      return NextResponse.json({ error: 'Failed to fetch chart data' }, { status: 502 });
+    if (chart.status === 'not_found') {
+      return NextResponse.json({ error: `Unknown coin: ${coinId}` }, { status: 404 });
     }
+    if (chart.status === 'unavailable') {
+      return NextResponse.json(
+        { error: 'Chart data is temporarily unavailable' },
+        { status: 503, headers: { 'Retry-After': '30' } },
+      );
+    }
+    const marketChart = chart.data;
 
     // Filter and transform data
     const prices = filterByTimeRange(marketChart.prices, range);
@@ -187,9 +103,6 @@ export async function GET(request: NextRequest) {
       price: price[1],
       volume: volumes[i]?.[1] || 0,
     }));
-
-    // Transform OHLC
-    const ohlc = ohlcRaw ? transformOHLC(ohlcRaw) : [];
 
     // Calculate stats
     const allPrices = prices.map((p) => p[1]);
@@ -209,9 +122,10 @@ export async function GET(request: NextRequest) {
       coinId,
       range,
       prices: priceData,
-      ohlc,
+      ohlc: candles?.data ?? [],
       stats,
       updatedAt: Date.now(),
+      ...(marketChart._stale && { _stale: true }),
     });
   } catch (error) {
     console.error('Chart API error:', error);

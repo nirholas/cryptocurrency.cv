@@ -9,10 +9,12 @@
  */
 
 import { type NextRequest, NextResponse } from 'next/server';
-import { getOHLC, type OHLCData } from '@/lib/market-data';
+import { isStale } from '@/lib/coingecko';
+import { loadOHLC, type OHLCData } from '@/lib/market-data';
 
-export const runtime = 'edge';
-export const revalidate = 60;
+// Not edge: each edge route keeps its own cache and circuit breaker, which
+// multiplies upstream calls and lets routes disagree with each other.
+export const runtime = 'nodejs';
 
 interface RouteParams {
   params: Promise<{ coinId: string }>;
@@ -50,15 +52,29 @@ export async function GET(
   }
   
   try {
-    const data = await getOHLC(coinId, days);
+    const { status, data } = await loadOHLC(coinId.trim().toLowerCase(), days);
+    if (status === 'not_found') {
+      return NextResponse.json(
+        { error: 'Coin not found', message: 'No coin with this id. Use a CoinGecko id such as "bitcoin".' },
+        { status: 404 }
+      );
+    }
+    if (status === 'unavailable') {
+      return NextResponse.json(
+        { error: 'OHLC data unavailable', message: 'No data provider answered. Try again shortly.' },
+        { status: 503, headers: { 'Retry-After': '30' } }
+      );
+    }
     
     // Calculate appropriate cache duration based on days
-    const maxAge = days <= 1 ? 60 : days <= 7 ? 300 : 900;
+    const stale = isStale(data);
+    const maxAge = stale ? 15 : days <= 1 ? 60 : days <= 7 ? 300 : 900;
     
     return NextResponse.json(data, {
       headers: {
         'Cache-Control': `public, s-maxage=${maxAge}, stale-while-revalidate=${maxAge * 2}`,
         'Access-Control-Allow-Origin': '*',
+        ...(stale && { 'X-Stale': '1' }),
       },
     });
   } catch (error) {

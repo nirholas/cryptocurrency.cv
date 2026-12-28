@@ -16,9 +16,11 @@
  * - CoinGecko     (primary — free without key, key optional for higher limits)
  * - DefiLlama coins + CoinLore (keyless fallback for prices, trending, coin
  *   details, history and search; see keyless-market.ts)
- * - CoinPaprika   (fallback for coin details + global market data — no key)
- * - Binance       (fallback for OHLC/klines + real-time prices — no key)
- * - CryptoCompare (fallback for real-time prices — no key on free tier)
+ * - CoinPaprika   (fallback for market lists, global data, exchanges and coin
+ *   details — no key, but the free quota is small: 60 requests an hour)
+ * - Binance       (fallback for klines + prices — no key; read from the
+ *   data-api.binance.vision mirror because api.binance.com refuses US hosts)
+ * - CryptoCompare (fallback for klines + prices — needs CRYPTOCOMPARE_API_KEY)
  * - DeFiLlama     (DeFi TVL data — no key)
  * - Alternative.me (Fear & Greed — no key)
  *
@@ -34,10 +36,21 @@ import {
   CRYPTOCOMPARE_BASE,
   BINANCE_BASE,
   COINPAPRIKA_BASE,
+  COINLORE_BASE,
 } from "./constants";
 import { resilientFetchResponse } from '@/lib/resilient-fetch';
 import { getLlamaProtocols } from '@/lib/apis/llama-bulk';
-import { backOffCoinGecko, coinGeckoBackoffRemaining } from '@/lib/coingecko-backoff';
+import type { CoinPaprikaExchange } from '@/lib/coinpaprika';
+import {
+  COINGECKO_TIMEOUT_MS,
+  STALE_TTL_MS,
+  firstAvailable,
+  isCoinGeckoBreakerOpen,
+  isStale,
+  markStale,
+  openCoinGeckoBreaker,
+  withDeadline,
+} from '@/lib/coingecko';
 import {
   getKeylessCoinDetails,
   getKeylessMarketCoins,
@@ -45,6 +58,7 @@ import {
   getKeylessSpotPrices,
   historyWindowForDays,
   searchKeylessCoins,
+  type KeylessMarketCoin,
 } from '@/lib/keyless-market';
 
 /**
@@ -161,6 +175,8 @@ export interface GlobalMarketData {
   market_cap_percentage: Record<string, number>;
   market_cap_change_percentage_24h_usd: number;
   updated_at: number;
+  /** Set when every live provider failed and this is the last-known-good data */
+  _stale?: true;
 }
 
 export interface FearGreedIndex {
@@ -231,6 +247,17 @@ export interface HistoricalData {
   market_caps: [number, number][];
   /** Array of [timestamp, volume] tuples */
   total_volumes: [number, number][];
+  /** Set when every live provider failed and this is the last-known-good data */
+  _stale?: true;
+}
+
+/**
+ * A price series together with why it is empty, so routes can tell an unknown
+ * coin (404) from an outage (503).
+ */
+export interface SeriesResult<T> {
+  status: "ok" | "not_found" | "unavailable";
+  data: T;
 }
 
 /**
@@ -353,14 +380,23 @@ export interface Exchange {
   image: string;
   /** Whether exchange has trading incentives */
   has_trading_incentive: boolean;
-  /** Trust score (1-10) */
-  trust_score: number;
-  /** Trust score ranking */
-  trust_score_rank: number;
-  /** 24h trading volume in BTC */
-  trade_volume_24h_btc: number;
+  /** Trust score (1-10); null when a fallback source has none */
+  trust_score: number | null;
+  /** Trust score ranking; null when a fallback source has none */
+  trust_score_rank: number | null;
+  /** 24h trading volume in BTC; null when it could not be converted */
+  trade_volume_24h_btc: number | null;
   /** Normalized 24h trading volume in BTC */
-  trade_volume_24h_btc_normalized: number;
+  trade_volume_24h_btc_normalized: number | null;
+  /** 24h trading volume in USD, from sources that report it that way */
+  trade_volume_24h_usd?: number;
+}
+
+/** A page of exchanges and the provider it came from */
+export interface ExchangePage {
+  exchanges: Exchange[];
+  source: "CoinGecko" | "CoinPaprika" | "CoinLore";
+  _stale?: true;
 }
 
 /**
@@ -487,6 +523,8 @@ export interface SearchNFT {
 export interface CompareData {
   coins: CompareCoin[];
   comparison_date: string;
+  /** Set when every live provider failed and this is the last-known-good data */
+  _stale?: true;
 }
 
 /**
@@ -662,36 +700,50 @@ interface CacheEntry<T> {
   data: T;
   timestamp: number;
   ttl: number;
-  staleTimestamp: number;
+  /** Set when a refresh failed: serve stale data until then, then retry */
+  retryAt?: number;
 }
 
 const cache = new Map<string, CacheEntry<unknown>>();
 const MAX_CACHE_ENTRIES = 500;
 
+/** Wait this long after a failed refresh before trying the providers again. */
+const REFRESH_RETRY_MS = 15_000;
+
 /**
- * Get cached data with stale-while-revalidate support
- * @param key - Cache key
- * @returns Cached data or null if not found/expired
+ * Cached data that needs no refresh: within its TTL, or expired but with a
+ * refresh that failed moments ago (then marked stale). Null means "fetch".
  */
-function getCached<T>(key: string): { data: T; isStale: boolean } | null {
-  const cached = cache.get(key) as CacheEntry<T> | undefined;
-
-  if (!cached) {
-    return null;
-  }
-
+function getCached<T>(key: string): { data: T } | null {
+  const entry = cache.get(key) as CacheEntry<T> | undefined;
+  if (!entry) return null;
   const now = Date.now();
-  const age = now - cached.timestamp;
-  const isStale = age > cached.staleTimestamp * 1000;
-
-  // NEVER hard-delete cache entries — serve stale data forever on errors.
-  // Background refresh handles keeping data fresh when APIs are healthy.
-  // Only mark as stale; callers decide whether to trigger a refresh.
-  return { data: cached.data, isStale };
+  if (now - entry.timestamp <= entry.ttl * 1000) return { data: entry.data };
+  if (entry.retryAt !== undefined && now < entry.retryAt) {
+    return { data: markStale(entry.data) };
+  }
+  return null;
 }
 
 /**
- * Set cache with variable TTL
+ * Last-known-good data for a refresh that just failed, marked stale. Null once
+ * it is more than 30 minutes past its TTL.
+ */
+function getStale<T>(key: string): T | null {
+  const entry = cache.get(key) as CacheEntry<T> | undefined;
+  if (!entry) return null;
+  const now = Date.now();
+  if (now - entry.timestamp > entry.ttl * 1000 + STALE_TTL_MS) {
+    cache.delete(key);
+    return null;
+  }
+  entry.retryAt = now + REFRESH_RETRY_MS;
+  return markStale(entry.data);
+}
+
+/**
+ * Set cache with variable TTL. Empty arrays are never stored: every list
+ * cached here has rows, so an empty one is a failed upstream.
  * @param key - Cache key
  * @param data - Data to cache
  * @param ttlSeconds - Time to live in seconds
@@ -701,6 +753,7 @@ function setCache<T>(
   data: T,
   ttlSeconds: number = CACHE_TTL.prices,
 ): void {
+  if (Array.isArray(data) && data.length === 0) return;
   // Evict oldest entry if at capacity
   if (cache.size >= MAX_CACHE_ENTRIES) {
     let oldest = Infinity;
@@ -713,12 +766,40 @@ function setCache<T>(
     }
     if (oldestKey) cache.delete(oldestKey);
   }
-  cache.set(key, {
-    data,
-    timestamp: Date.now(),
-    ttl: ttlSeconds,
-    staleTimestamp: ttlSeconds * 0.8, // Mark as stale at 80% of TTL
-  });
+  cache.set(key, { data, timestamp: Date.now(), ttl: ttlSeconds });
+}
+
+/** Loads in progress by cache key, so concurrent callers share them */
+const inFlight = new Map<string, Promise<unknown>>();
+
+/** Whole-chain budget; leaves room for a route to answer within 4 s */
+const CHAIN_DEADLINE_MS = 3_700;
+
+/**
+ * Serve `key` from cache, or ask `providers` in order, cache the first answer
+ * and return it. When all of them fail, return last-known-good data marked
+ * stale, or null. `ttl` may depend on which provider answered (0 = CoinGecko).
+ */
+async function loadCached<T>(
+  key: string,
+  ttl: number | ((providerIndex: number) => number),
+  providers: Array<() => Promise<T | null>>,
+): Promise<T | null> {
+  const cached = getCached<T>(key);
+  if (cached) return cached.data;
+
+  const running = inFlight.get(key) as Promise<T | null> | undefined;
+  if (running) return running;
+
+  const load = firstAvailable(providers, { deadlineMs: CHAIN_DEADLINE_MS })
+    .then((result) => {
+      if (result === null) return getStale<T>(key);
+      setCache(key, result.value, typeof ttl === "function" ? ttl(result.index) : ttl);
+      return result.value;
+    })
+    .finally(() => inFlight.delete(key));
+  inFlight.set(key, load);
+  return load;
 }
 
 /**
@@ -754,8 +835,8 @@ const MAX_REQUESTS_PER_WINDOW = 50; // Allow more requests since we have fallbac
 function canMakeRequest(): boolean {
   const now = Date.now();
 
-  // Check if we're in a retry backoff period (shared with lib/coingecko)
-  if (coinGeckoBackoffRemaining(now) > 0) {
+  // Skip CoinGecko while the breaker shared with lib/coingecko is open
+  if (isCoinGeckoBreakerOpen()) {
     return false;
   }
 
@@ -773,14 +854,6 @@ function canMakeRequest(): boolean {
  */
 function recordRequest(): void {
   rateLimitState.requestCount++;
-}
-
-/**
- * Handle rate limit error by backing off every CoinGecko caller
- */
-function handleRateLimitError(retryAfterHeader?: string): void {
-  const backoffMs = backOffCoinGecko(retryAfterHeader);
-  console.warn(`Rate limited. Backing off for ${backoffMs / 1000} seconds`);
 }
 
 // =============================================================================
@@ -835,6 +908,7 @@ async function fetchWithTimeout(
   skipRateLimit = false,
 ): Promise<Response> {
   const isCoinGecko = isCoinGeckoUrl(url);
+  const timeoutMs = isCoinGecko ? Math.min(timeout, COINGECKO_TIMEOUT_MS) : timeout;
 
   // Check rate limit before making request (only for primary CoinGecko API)
   if (!skipRateLimit && isCoinGecko && !canMakeRequest()) {
@@ -859,30 +933,81 @@ async function fetchWithTimeout(
       headers["x-cg-demo-api-key"] = process.env.COINGECKO_API_KEY;
     }
 
-    // One retry on transient failures; 429 is handled by the rate-limit state below
+    // One retry on transient failures; CoinGecko failures open its breaker instead
     const response = await resilientFetchResponse(url, {
       service: serviceNameForUrl(url),
-      timeoutMs: timeout,
+      timeoutMs,
       retries: isCoinGecko ? 0 : 1,
       headers,
       next: { revalidate: 120 }, // Next.js cache for 2 minutes
     });
 
-    // Handle rate limiting from API
+    if (isCoinGecko && (response.status === 429 || response.status >= 500)) {
+      const waitMs = openCoinGeckoBreaker(response.headers.get("retry-after"));
+      console.warn(`CoinGecko answered ${response.status}, skipping it for ${waitMs / 1000}s`);
+    }
     if (response.status === 429) {
-      if (isCoinGecko) {
-        handleRateLimitError(response.headers.get("retry-after") || undefined);
-      }
       throw new MarketDataError("Rate limited by API", 429, true);
     }
 
     return response;
   } catch (error) {
     if ((error as Error).name === "AbortError") {
-      throw new MarketDataError(`Request timed out after ${timeout}ms`, 504);
+      if (isCoinGecko) openCoinGeckoBreaker();
+      throw new MarketDataError(`Request timed out after ${timeoutMs}ms`, 504);
     }
     throw error;
   }
+}
+
+/** Statuses that mean "not from this address or without a key", not "try again" */
+const REFUSED_STATUSES = new Set([401, 402, 403, 451]);
+const REFUSED_PAUSE_MS = 10 * 60_000;
+const RATE_LIMITED_PAUSE_MS = 60_000;
+
+/** Fallback hosts that refused us, and when they may be tried again */
+const pausedHosts = new Map<string, number>();
+
+/**
+ * JSON from a fallback provider, or null when it fails in any way. One attempt
+ * within `timeoutMs`, body included. A host that refuses us (quota used up,
+ * blocked region, missing key) is skipped for a while so it costs nothing.
+ */
+async function fetchFallbackJson<T>(
+  url: string,
+  timeoutMs = 2_500,
+  extraHeaders: Record<string, string> = {},
+): Promise<T | null> {
+  const host = new URL(url).hostname;
+  if ((pausedHosts.get(host) ?? 0) > Date.now()) return null;
+
+  const request = async (): Promise<T | null> => {
+    const response = await resilientFetchResponse(url, {
+      service: serviceNameForUrl(url),
+      timeoutMs,
+      retries: 0,
+      headers: {
+        Accept: "application/json",
+        "User-Agent": "FreeCryptoNews/2.0",
+        ...extraHeaders,
+      },
+      next: { revalidate: 60 },
+    });
+    if (response.status === 429 || REFUSED_STATUSES.has(response.status)) {
+      const pauseMs = response.status === 429 ? RATE_LIMITED_PAUSE_MS : REFUSED_PAUSE_MS;
+      pausedHosts.set(host, Date.now() + pauseMs);
+      console.warn(`${host} answered ${response.status}, skipping it for ${pauseMs / 1000}s`);
+    }
+    return response.ok ? ((await response.json()) as T) : null;
+  };
+  return withDeadline(request(), timeoutMs);
+}
+
+/** JSON from CoinGecko, or null when it is throttled, down or says no */
+async function fetchCoinGeckoJson<T>(path: string): Promise<T | null> {
+  if (!canMakeRequest()) return null;
+  const response = await fetchWithTimeout(`${COINGECKO_BASE}${path}`, COINGECKO_TIMEOUT_MS);
+  return response.ok ? ((await response.json()) as T) : null;
 }
 
 /** True only when the URL's host is coingecko.com or one of its subdomains */
@@ -943,7 +1068,9 @@ export async function getSimplePrices(): Promise<SimplePrices> {
     return data;
   } catch (error) {
     console.error("Error fetching simple prices:", error);
-    return await getSimplePricesFallback();
+    const fallback = await getSimplePricesFallback();
+    if (fallback.bitcoin.usd > 0) return fallback;
+    return getStale<SimplePrices>(cacheKey) ?? fallback;
   }
 }
 
@@ -1005,7 +1132,10 @@ export async function getPricesForCoins(
   } catch (error) {
     console.error("Error fetching prices for coins:", error);
     // Try Binance fallback for major coins
-    return await getPricesFromBinanceFallback(validIds);
+    const fallback =
+      vsCurrency.toLowerCase() === "usd" ? await getPricesFromBinanceFallback(validIds) : {};
+    if (Object.keys(fallback).length > 0) return fallback;
+    return getStale<typeof fallback>(cacheKey) ?? {};
   }
 }
 
@@ -1018,62 +1148,21 @@ async function getPricesFromBinanceFallback(
 ): Promise<
   Record<string, { price: number; change_24h: number; last_updated: string }>
 > {
-  // Map CoinGecko IDs to Binance symbols
-  const idToSymbol: Record<string, string> = {
-    bitcoin: "BTCUSDT",
-    ethereum: "ETHUSDT",
-    solana: "SOLUSDT",
-    ripple: "XRPUSDT",
-    cardano: "ADAUSDT",
-    dogecoin: "DOGEUSDT",
-    polkadot: "DOTUSDT",
-    avalanche: "AVAXUSDT",
-    chainlink: "LINKUSDT",
-    polygon: "MATICUSDT",
-    uniswap: "UNIUSDT",
-    litecoin: "LTCUSDT",
-    "binance-coin": "BNBUSDT",
-    tron: "TRXUSDT",
-    shiba: "SHIBUSDT",
-  };
-
+  const tickers = await getBinanceTickers();
   const result: Record<
     string,
     { price: number; change_24h: number; last_updated: string }
   > = {};
-
-  try {
-    // Fetch 24hr ticker for all symbols at once
-    const response = await fetchWithTimeout(`${BINANCE_BASE}/ticker/24hr`);
-    if (!response.ok) return {};
-
-    const tickers = await response.json();
-    type BinanceTicker = {
-      symbol: string;
-      lastPrice: string;
-      priceChangePercent: string;
+  for (const coinId of coinIds) {
+    const ticker = tickers?.get(binanceSymbol(coinId) ?? "");
+    if (!ticker) continue;
+    result[coinId] = {
+      price: ticker.price,
+      change_24h: ticker.change24h,
+      last_updated: new Date().toISOString(),
     };
-    const tickerMap = new Map<string, BinanceTicker>(
-      tickers.map((t: BinanceTicker) => [t.symbol, t]),
-    );
-
-    for (const coinId of coinIds) {
-      const symbol = idToSymbol[coinId];
-      if (symbol && tickerMap.has(symbol)) {
-        const ticker = tickerMap.get(symbol)!;
-        result[coinId] = {
-          price: parseFloat(ticker.lastPrice) || 0,
-          change_24h: parseFloat(ticker.priceChangePercent) || 0,
-          last_updated: new Date().toISOString(),
-        };
-      }
-    }
-
-    return result;
-  } catch (error) {
-    console.error("Binance fallback error:", error);
-    return {};
   }
+  return result;
 }
 
 /**
@@ -1149,101 +1238,380 @@ export async function getRealTimePrice(
 }
 
 /**
+ * CoinGecko id -> Binance base asset, for coins with a USDT pair. Generated on
+ * 2026-12-28 from live data: the pair was trading and its price was within 2%
+ * of CoinGecko's, so a reused ticker cannot map to the wrong coin.
+ */
+const BINANCE_BASE_ASSETS: Record<string, string> = {
+  bitcoin: "BTC",
+  ethereum: "ETH",
+  "usd-coin": "USDC",
+  binancecoin: "BNB",
+  ripple: "XRP",
+  solana: "SOL",
+  tron: "TRX",
+  hyperliquid: "HYPE",
+  zcash: "ZEC",
+  usds: "USDS",
+  dogecoin: "DOGE",
+  chainlink: "LINK",
+  "ethena-usde": "USDE",
+  cardano: "ADA",
+  stellar: "XLM",
+  "bitcoin-cash": "BCH",
+  litecoin: "LTC",
+  "ripple-usd": "RLUSD",
+  "tether-gold": "XAUT",
+  near: "NEAR",
+  uniswap: "UNI",
+  "avalanche-2": "AVAX",
+  sui: "SUI",
+  bittensor: "TAO",
+  "the-open-network": "GRAM",
+  "hedera-hashgraph": "HBAR",
+  "usd1-wlfi": "USD1",
+  "shiba-inu": "SHIB",
+  ethena: "ENA",
+  "quant-network": "QNT",
+  pepe: "PEPE",
+  "pax-gold": "PAXG",
+  aave: "AAVE",
+  "pump-fun": "PUMP",
+  just: "JST",
+  morpho: "MORPHO",
+  sky: "SKY",
+  "aster-2": "ASTER",
+  "worldcoin-wld": "WLD",
+  algorand: "ALGO",
+  polkadot: "DOT",
+  "internet-computer": "ICP",
+  "ethereum-classic": "ETC",
+  "ondo-finance": "ONDO",
+  arbitrum: "ARB",
+  "jupiter-exchange-solana": "JUP",
+  "midnight-3": "NIGHT",
+  "polygon-ecosystem-token": "POL",
+  "pancakeswap-token": "CAKE",
+  "render-token": "RENDER",
+  nexo: "NEXO",
+  "injective-protocol": "INJ",
+  cosmos: "ATOM",
+  "true-usd": "TUSD",
+  starknet: "STRK",
+  dash: "DASH",
+  layerzero: "ZRO",
+  filecoin: "FIL",
+  vechain: "VET",
+  raydium: "RAY",
+  "ether-fi": "ETHFI",
+  blockstack: "STX",
+  aero: "AERO",
+  "pyth-network": "PYTH",
+  aptos: "APT",
+  "official-trump": "TRUMP",
+  "first-digital-usd": "FDUSD",
+  "sun-token": "SUN",
+  monad: "MON",
+  celestia: "TIA",
+  "curve-dao-token": "CRV",
+  "virtual-protocol": "VIRTUAL",
+  tezos: "XTZ",
+  sentient: "SENT",
+  "sei-network": "SEI",
+  "terra-luna": "LUNC",
+  "kite-2": "KITE",
+  "pudgy-penguins": "PENGU",
+  "fetch-ai": "FET",
+  "lido-dao": "LDO",
+  gnosis: "GNO",
+  "world-liberty-financial": "WLFI",
+  bonk: "BONK",
+  pendle: "PENDLE",
+  "nvidia-bstocks": "NVDAB",
+  kaia: "KAIA",
+  thorchain: "RUNE",
+  "conflux-token": "CFX",
+  "the-graph": "GRT",
+  floki: "FLOKI",
+  optimism: "OP",
+  decred: "DCR",
+  arweave: "AR",
+  "falcon-finance-ff": "FF",
+  jasmycoin: "JASMY",
+  "circle-internet-group-bstock": "CRCLB",
+  plasma: "XPL",
+  "spacex-bstocks-tokenized-stock": "SPCXB",
+  "ethereum-name-service": "ENS",
+  iota: "IOTA",
+  "sonic-3": "S",
+  dogwifcoin: "WIF",
+  "predict-fun": "PREDICT",
+  kamino: "KMNO",
+  "theta-token": "THETA",
+  "trust-wallet-token": "TWT",
+  "basic-attention-token": "BAT",
+  "compound-governance-token": "COMP",
+  neo: "NEO",
+  vaulta: "A",
+  "axie-infinity": "AXS",
+  ecash: "XEC",
+  meteora: "MET",
+  "jito-governance-token": "JTO",
+  decentraland: "MANA",
+  maker: "MKR",
+};
+
+/** Ids callers use that are not (or no longer) CoinGecko's own */
+const COIN_ID_ALIASES: Record<string, string> = {
+  avalanche: "avalanche-2",
+  "binance-coin": "binancecoin",
+  "matic-network": "polygon-ecosystem-token",
+  "near-protocol": "near",
+  polygon: "polygon-ecosystem-token",
+  shiba: "shiba-inu",
+  toncoin: "the-open-network",
+};
+
+/** Binance USDT pair for a coin id ("bitcoin" -> "BTCUSDT"), if it has one */
+function binanceSymbol(coinId: string): string | undefined {
+  const base = BINANCE_BASE_ASSETS[COIN_ID_ALIASES[coinId] ?? coinId];
+  return base && `${base}USDT`;
+}
+
+/** Binance's market-data mirror first: api.binance.com answers 451 to US hosts */
+const BINANCE_HOSTS = ["https://data-api.binance.vision/api/v3", BINANCE_BASE];
+
+async function fetchBinanceJson<T>(path: string): Promise<T | null> {
+  for (const base of BINANCE_HOSTS) {
+    const data = await fetchFallbackJson<T>(`${base}${path}`, 2_000);
+    if (data !== null) return data;
+  }
+  return null;
+}
+
+interface BinanceTicker {
+  price: number;
+  change24h: number;
+  high24h: number;
+  low24h: number;
+  quoteVolume: number;
+}
+
+/** 24h stats for every Binance pair by symbol, or null when Binance is down */
+async function getBinanceTickers(): Promise<Map<string, BinanceTicker> | null> {
+  return loadCached("binance-tickers", CACHE_TTL.prices, [
+    async () => {
+      const rows = await fetchBinanceJson<
+        Array<{
+          symbol: string;
+          openPrice: string;
+          highPrice: string;
+          lowPrice: string;
+          lastPrice: string;
+          quoteVolume: string;
+        }>
+      >("/ticker/24hr?type=MINI");
+      if (!Array.isArray(rows) || rows.length === 0) return null;
+      const tickers = new Map<string, BinanceTicker>();
+      for (const row of rows) {
+        const price = parseFloat(row.lastPrice);
+        const open = parseFloat(row.openPrice);
+        const quoteVolume = parseFloat(row.quoteVolume);
+        // A pair without volume is delisted and its price is frozen
+        if (!(price > 0) || !(quoteVolume > 0)) continue;
+        tickers.set(row.symbol, {
+          price,
+          change24h: open > 0 ? ((price - open) / open) * 100 : 0,
+          high24h: parseFloat(row.highPrice),
+          low24h: parseFloat(row.lowPrice),
+          quoteVolume,
+        });
+      }
+      return tickers.size > 0 ? tickers : null;
+    },
+  ]);
+}
+
+/** Absolute 24h change implied by the current price and a percentage */
+function priceChange24h(price: number, percent: number): number {
+  return percent > -100 ? price - price / (1 + percent / 100) : 0;
+}
+
+interface PaprikaTicker {
+  id: string;
+  symbol: string;
+  name: string;
+  rank: number;
+  total_supply?: number | null;
+  max_supply?: number | null;
+  last_updated?: string;
+  quotes?: {
+    USD?: {
+      price?: number;
+      market_cap?: number;
+      volume_24h?: number;
+      percent_change_1h?: number;
+      percent_change_24h?: number;
+      percent_change_7d?: number;
+      percent_change_30d?: number;
+      ath_price?: number | null;
+      ath_date?: string | null;
+      percent_from_price_ath?: number | null;
+    };
+  };
+}
+
+/** `id` overrides the derived CoinGecko id when the caller already knows it */
+function paprikaToTokenPrice(coin: PaprikaTicker, id = paprikaToGeckoId(coin.id)): TokenPrice {
+  const usd = coin.quotes?.USD ?? {};
+  const price = usd.price || 0;
+  const marketCap = usd.market_cap || 0;
+  const change24h = usd.percent_change_24h || 0;
+  return {
+    id,
+    symbol: coin.symbol.toLowerCase(),
+    name: coin.name,
+    image: `https://static.coinpaprika.com/coin/${coin.id}/logo.png`,
+    current_price: price,
+    market_cap: marketCap,
+    market_cap_rank: coin.rank,
+    total_volume: usd.volume_24h || 0,
+    price_change_24h: priceChange24h(price, change24h),
+    price_change_percentage_24h: change24h,
+    price_change_percentage_1h_in_currency: usd.percent_change_1h,
+    price_change_percentage_7d_in_currency: usd.percent_change_7d,
+    price_change_percentage_30d_in_currency: usd.percent_change_30d,
+    // CoinPaprika's free tier dropped circulating supply; market cap implies it
+    circulating_supply: price > 0 ? marketCap / price : 0,
+    total_supply: coin.total_supply || null,
+    max_supply: coin.max_supply || null,
+    ath: usd.ath_price ?? 0,
+    ath_change_percentage: usd.percent_from_price_ath ?? 0,
+    ath_date: usd.ath_date ?? undefined,
+    last_updated: coin.last_updated ?? new Date().toISOString(),
+  };
+}
+
+/** CoinLore/DefiLlama row as a TokenPrice; they have no all-time-high data */
+function keylessToTokenPrice(coin: KeylessMarketCoin): TokenPrice {
+  const change24h = coin.price_change_percentage_24h ?? 0;
+  return {
+    id: coin.id,
+    symbol: coin.symbol,
+    name: coin.name,
+    image: coin.image || undefined,
+    current_price: coin.current_price,
+    market_cap: coin.market_cap ?? 0,
+    market_cap_rank: coin.market_cap_rank ?? 0,
+    total_volume: coin.total_volume ?? 0,
+    price_change_24h: priceChange24h(coin.current_price, change24h),
+    price_change_percentage_24h: change24h,
+    price_change_percentage_1h_in_currency: coin.price_change_percentage_1h_in_currency,
+    price_change_percentage_7d_in_currency: coin.price_change_percentage_7d_in_currency,
+    circulating_supply: coin.circulating_supply ?? 0,
+    total_supply: coin.total_supply ?? null,
+    max_supply: coin.max_supply ?? null,
+    ath: 0,
+    ath_change_percentage: 0,
+    last_updated: coin.last_updated,
+  };
+}
+
+/** Binance pair as a TokenPrice; an exchange knows no market cap or supply */
+function binanceToTokenPrice(id: string, base: string, ticker: BinanceTicker, rank = 0): TokenPrice {
+  const name = id
+    .replace(/-\d+$/, "")
+    .split("-")
+    .map((word) => word.charAt(0).toUpperCase() + word.slice(1))
+    .join(" ");
+  return {
+    id,
+    symbol: base.toLowerCase(),
+    name,
+    current_price: ticker.price,
+    market_cap: 0,
+    market_cap_rank: rank,
+    total_volume: ticker.quoteVolume,
+    price_change_24h: priceChange24h(ticker.price, ticker.change24h),
+    price_change_percentage_24h: ticker.change24h,
+    high_24h: ticker.high24h,
+    low_24h: ticker.low24h,
+    circulating_supply: 0,
+    total_supply: null,
+    max_supply: null,
+    ath: 0,
+    ath_change_percentage: 0,
+    last_updated: new Date().toISOString(),
+  };
+}
+
+/** Largest list one CoinGecko page returns; every caller gets a slice of it */
+const TOP_COINS_COUNT = 250;
+const TOP_COINS_KEY = "top-coins";
+
+/**
+ * TTL by provider. CoinPaprika's free quota is 60 requests an hour, so its
+ * answer has to last longer than a live price normally would.
+ */
+const TOP_COINS_TTL = [CACHE_TTL.prices, 180, 60, CACHE_TTL.prices];
+
+/** The top 250 coins from the first provider that has them, or null */
+function loadTopCoins(): Promise<TokenPrice[] | null> {
+  const nonEmpty = (coins: TokenPrice[]) => (coins.length > 0 ? coins : null);
+  return loadCached<TokenPrice[]>(TOP_COINS_KEY, (index) => TOP_COINS_TTL[index], [
+    async () => {
+      const rows = await fetchCoinGeckoJson<TokenPrice[]>(
+        `/coins/markets?vs_currency=usd&order=market_cap_desc&per_page=${TOP_COINS_COUNT}&page=1&sparkline=true&price_change_percentage=1h%2C7d%2C30d%2C60d%2C90d`,
+      );
+      return Array.isArray(rows) ? nonEmpty(rows) : null;
+    },
+    async () => {
+      const rows = await fetchFallbackJson<PaprikaTicker[]>(
+        `${COINPAPRIKA_BASE}/tickers?limit=${TOP_COINS_COUNT}`,
+      );
+      if (!Array.isArray(rows)) return null;
+      return nonEmpty(
+        rows
+          .filter((coin) => (coin.quotes?.USD?.price ?? 0) > 0)
+          .map((coin) => paprikaToTokenPrice(coin)),
+      );
+    },
+    async () =>
+      nonEmpty(
+        (await getKeylessMarketCoins({ perPage: TOP_COINS_COUNT }))
+          .filter((coin) => coin.current_price > 0)
+          .map(keylessToTokenPrice),
+      ),
+    async () => {
+      const tickers = await getBinanceTickers();
+      if (!tickers) return null;
+      return nonEmpty(
+        Object.entries(BINANCE_BASE_ASSETS)
+          .flatMap(([id, base]) => {
+            const ticker = tickers.get(`${base}USDT`);
+            return ticker ? [{ id, base, ticker }] : [];
+          })
+          .sort((a, b) => b.ticker.quoteVolume - a.ticker.quoteVolume)
+          .map(({ id, base, ticker }, i) => binanceToTokenPrice(id, base, ticker, i + 1)),
+      );
+    },
+  ]);
+}
+
+/**
  * Get top coins by market cap
+ *
+ * CoinGecko, then CoinPaprika, CoinLore and Binance USDT pairs, then
+ * last-known-good data (`isStale` tells). Empty only when all of them fail.
  * @param limit - Number of coins to fetch (max 250)
  * @returns Array of top coins sorted by market cap
  */
 export async function getTopCoins(limit = 50): Promise<TokenPrice[]> {
   if (IS_BUILD) return [];
-  const cacheKey = `top-coins-${limit}`;
-  const cached = getCached<TokenPrice[]>(cacheKey);
-  if (cached) return cached.data;
-
-  try {
-    const response = await fetchWithTimeout(
-      `${COINGECKO_BASE}/coins/markets?vs_currency=usd&order=market_cap_desc&per_page=${limit}&page=1&sparkline=true&price_change_percentage=1h%2C7d%2C30d%2C60d%2C90d`,
-    );
-
-    if (!response.ok) {
-      // Try fallback to CoinPaprika
-      console.warn("CoinGecko failed, trying CoinPaprika fallback...");
-      return await getTopCoinsFallback(limit);
-    }
-
-    const data = await response.json();
-    setCache(cacheKey, data, CACHE_TTL.prices);
-    return data;
-  } catch (error) {
-    console.error("Error fetching top coins from CoinGecko:", error);
-    // Try fallback source
-    return await getTopCoinsFallback(limit);
-  }
-}
-
-/**
- * Fallback: Get top coins from CoinPaprika API
- * @param limit - Number of coins to fetch
- * @returns Array of top coins
- */
-async function getTopCoinsFallback(limit: number): Promise<TokenPrice[]> {
-  try {
-    const response = await fetchWithTimeout(
-      `${COINPAPRIKA_BASE}/tickers?limit=${limit}`,
-    );
-
-    if (!response.ok) {
-      console.error("CoinPaprika fallback also failed");
-      return [];
-    }
-
-    const data = await response.json();
-
-    // Transform CoinPaprika format to our TokenPrice format
-    interface CoinPaprikaCoin {
-      id: string;
-      symbol: string;
-      name: string;
-      rank: number;
-      circulating_supply: number;
-      total_supply: number | null;
-      max_supply: number | null;
-      quotes?: {
-        USD?: {
-          price: number;
-          market_cap: number;
-          volume_24h: number;
-          percent_change_24h: number;
-          percent_change_7d: number;
-        };
-      };
-    }
-
-    return data.map((coin: CoinPaprikaCoin) => ({
-      // Canonicalize to the CoinGecko-style id so /coin/<id> links resolve
-      id: paprikaToGeckoId(coin.id),
-      symbol: coin.symbol.toLowerCase(),
-      name: coin.name,
-      current_price: coin.quotes?.USD?.price || 0,
-      market_cap: coin.quotes?.USD?.market_cap || 0,
-      market_cap_rank: coin.rank,
-      total_volume: coin.quotes?.USD?.volume_24h || 0,
-      price_change_24h:
-        (coin.quotes?.USD?.price || 0) *
-        ((coin.quotes?.USD?.percent_change_24h || 0) / 100),
-      price_change_percentage_24h: coin.quotes?.USD?.percent_change_24h || 0,
-      price_change_percentage_7d_in_currency:
-        coin.quotes?.USD?.percent_change_7d || 0,
-      circulating_supply: coin.circulating_supply || 0,
-      total_supply: coin.total_supply,
-      max_supply: coin.max_supply,
-      ath: 0, // Not available from CoinPaprika
-      ath_change_percentage: 0,
-      last_updated: new Date().toISOString(),
-    }));
-  } catch (error) {
-    console.error("CoinPaprika fallback error:", error);
-    return [];
-  }
+  const coins = await loadTopCoins();
+  if (!coins) return [];
+  const top = coins.slice(0, limit);
+  return isStale(coins) ? markStale(top) : top;
 }
 
 /**
@@ -1271,34 +1639,117 @@ export async function getTrending(): Promise<TrendingCoin[]> {
     return trending;
   } catch (error) {
     console.error("Error fetching trending:", error);
-    return await getTrendingFallback();
+    return getStale<TrendingCoin[]>(cacheKey) ?? (await getTrendingFallback());
   }
+}
+
+/** Coins always listed in the dominance breakdown, whatever their rank */
+const DOMINANCE_SYMBOLS = new Set(["btc", "eth", "usdt", "sol", "bnb", "xrp"]);
+
+/**
+ * Turn a fallback provider's totals into CoinGecko's `/global` shape. Those
+ * providers report at most BTC and ETH dominance and no exchange count, so the
+ * rest is worked out from the top-coins list and the exchange list.
+ */
+async function buildGlobalMarketData(totals: {
+  marketCapUsd: number;
+  volumeUsd: number;
+  change24h: number;
+  coins: number;
+  dominance: Record<string, number>;
+}): Promise<GlobalMarketData | null> {
+  if (!(totals.marketCapUsd > 0)) return null;
+
+  const [topCoins, exchanges] = await Promise.all([
+    withDeadline(loadTopCoins(), 1_800),
+    withDeadline(loadFallbackExchanges(), 1_800),
+  ]);
+
+  const shares: Record<string, number> = {};
+  for (const [i, coin] of (topCoins ?? []).entries()) {
+    if (i >= 10 && !DOMINANCE_SYMBOLS.has(coin.symbol)) continue;
+    const share = (coin.market_cap / totals.marketCapUsd) * 100;
+    // The first coin with a ticker is the largest one, so keep it
+    if (share > 0 && share < 100 && !(coin.symbol in shares)) shares[coin.symbol] = share;
+  }
+  for (const [symbol, share] of Object.entries(totals.dominance)) {
+    if (share > 0) shares[symbol] = share;
+  }
+
+  return {
+    active_cryptocurrencies: totals.coins,
+    markets:
+      exchanges?.activeCount ??
+      (cache.get("global") as CacheEntry<GlobalMarketData> | undefined)?.data.markets ??
+      0,
+    total_market_cap: { usd: totals.marketCapUsd },
+    total_volume: { usd: totals.volumeUsd },
+    market_cap_percentage: Object.fromEntries(
+      Object.entries(shares).sort(([, a], [, b]) => b - a),
+    ),
+    market_cap_change_percentage_24h_usd: totals.change24h,
+    updated_at: Math.floor(Date.now() / 1000),
+  };
 }
 
 /**
  * Get global market data
- * @returns Global cryptocurrency market statistics
+ *
+ * CoinGecko, then CoinPaprika, then CoinLore, then last-known-good data.
+ * @returns Global cryptocurrency market statistics, or null when all fail
  */
 export async function getGlobalMarketData(): Promise<GlobalMarketData | null> {
   if (IS_BUILD) return null;
-  const cacheKey = "global";
-  const cached = getCached<GlobalMarketData>(cacheKey);
-  if (cached) return cached.data;
-
-  try {
-    const response = await fetchWithTimeout(`${COINGECKO_BASE}/global`);
-
-    if (!response.ok) {
-      throw new Error("Failed to fetch global data");
-    }
-
-    const data = await response.json();
-    setCache(cacheKey, data.data, CACHE_TTL.global);
-    return data.data;
-  } catch (error) {
-    console.error("Error fetching global market data:", error);
-    return await getGlobalMarketDataFallback();
-  }
+  return loadCached<GlobalMarketData>("global", CACHE_TTL.global, [
+    async () => {
+      const body = await fetchCoinGeckoJson<{ data?: GlobalMarketData }>("/global");
+      return body?.data && body.data.total_market_cap?.usd > 0 ? body.data : null;
+    },
+    async () => {
+      const d = await fetchFallbackJson<{
+        market_cap_usd?: number;
+        volume_24h_usd?: number;
+        bitcoin_dominance_percentage?: number;
+        cryptocurrencies_number?: number;
+        market_cap_change_24h?: number;
+      }>(`${COINPAPRIKA_BASE}/global`);
+      return (
+        d &&
+        buildGlobalMarketData({
+          marketCapUsd: d.market_cap_usd ?? 0,
+          volumeUsd: d.volume_24h_usd ?? 0,
+          change24h: d.market_cap_change_24h ?? 0,
+          coins: d.cryptocurrencies_number ?? 0,
+          dominance: { btc: d.bitcoin_dominance_percentage ?? 0 },
+        })
+      );
+    },
+    async () => {
+      const [d] =
+        (await fetchFallbackJson<
+          Array<{
+            coins_count?: number;
+            total_mcap?: number;
+            total_volume?: number;
+            btc_d?: string;
+            eth_d?: string;
+            mcap_change?: string;
+          }>
+        >(`${COINLORE_BASE}/global/`)) ?? [];
+      return d
+        ? buildGlobalMarketData({
+            marketCapUsd: d.total_mcap ?? 0,
+            volumeUsd: d.total_volume ?? 0,
+            change24h: parseFloat(d.mcap_change ?? "") || 0,
+            coins: d.coins_count ?? 0,
+            dominance: {
+              btc: parseFloat(d.btc_d ?? "") || 0,
+              eth: parseFloat(d.eth_d ?? "") || 0,
+            },
+          })
+        : null;
+    },
+  ]);
 }
 
 /**
@@ -1325,7 +1776,7 @@ export async function getCoinDetails(coinId: string) {
       const paprikaResult = await getCoinDetailsFallback(coinId);
       if (paprikaResult) return paprikaResult;
       console.warn(`CoinPaprika failed for ${coinId}, trying keyless sources...`);
-      return await getCoinDetailsKeyless(coinId);
+      return (await getCoinDetailsKeyless(coinId)) ?? getStale<Record<string, unknown>>(cacheKey);
     }
 
     const data = await response.json();
@@ -1336,7 +1787,7 @@ export async function getCoinDetails(coinId: string) {
     // Fallback chain: CoinPaprika, then the keyless DefiLlama/CoinLore sources
     const paprikaResult = await getCoinDetailsFallback(coinId);
     if (paprikaResult) return paprikaResult;
-    return await getCoinDetailsKeyless(coinId);
+    return (await getCoinDetailsKeyless(coinId)) ?? getStale<Record<string, unknown>>(cacheKey);
   }
 }
 
@@ -1478,10 +1929,78 @@ const GECKO_TO_PAPRIKA: Record<string, string> = {
       wax: "waxp-wax",
 };
 
+/**
+ * CoinPaprika ids whose CoinGecko id is neither the name slug nor the entry
+ * above. Checked on 2026-12-28 against both providers' top 250: same ticker,
+ * price within 3%. Several keys above are aliases that people type but
+ * CoinGecko does not use ("wld", "multiversx"), so this table wins over them.
+ */
+const PAPRIKA_TO_GECKO_OVERRIDES: Record<string, string> = {
+  "usd1-usd1": "usd1-wlfi",
+  "cro-cryptocom-chain": "crypto-com-chain",
+  "qnt-quant": "quant-network",
+  "aave-new": "aave",
+  "rain-rain-protocol": "rain",
+  "htx-htx": "htx-dao",
+  "pump-pumpfun": "pump-fun",
+  "wld-worldcoin": "worldcoin-wld",
+  "ondo-ondo": "ondo-finance",
+  "eurcv-eur-coinvertible": "societe-generale-forge-eurcv",
+  "aster-aster": "aster-2",
+  "jup-jupiter-exchange-token": "jupiter-exchange-solana",
+  "night-midnight2": "midnight-3",
+  "rndr-render-token": "render-token",
+  "xdc-xdc-network": "xdce-crowd-sale",
+  "inj-injective-protocol": "injective-protocol",
+  "tusd-trueusd": "true-usd",
+  "kcs-kucoin-token": "kucoin-shares",
+  "bttc-bittorrent-chain": "bittorrent",
+  "flr-flare-network": "flare-networks",
+  "stx-stacks": "blockstack",
+  "ethfi-etherfi": "ether-fi",
+  "bsv-bitcoin-sv": "bitcoin-cash-sv",
+  "sun-sun": "sun-token",
+  "stable-stable": "stable-2",
+  usat: "usa",
+  "sei-sei": "sei-network",
+  "beam-beam-eth": "beam-2",
+  "luna-terra": "terra-luna",
+  "wlfi-official-world-liberty-financial": "world-liberty-financial",
+  "cap-cap-2": "cap-4",
+  "nvdax-nvidia-tokenized-stock-xstock": "nvidia-xstock",
+  "cfx-conflux-network": "conflux-token",
+  "vsn-vision": "vision-3",
+  "ff-falcon-finance": "falcon-finance-ff",
+  "gmt-gomining-token": "gmt-token",
+  "spcxb-spacex-tokenized-bstocks": "spacex-bstocks-tokenized-stock",
+  "cash-cash": "cash-4",
+  "soon-soon-1": "soon-2",
+  "crvusd-curvefi-usd-stablecoin": "crvusd",
+  "useless-useless-coin": "useless-3",
+  "predict-predictfun": "predict-fun",
+  "kmno-kamino-finance": "kamino",
+  "crclx-circle-tokenized-stock-xstock": "circle-xstock",
+  "xcn-chain": "chain-2",
+  "comp-compoundd": "compound-governance-token",
+  "jto-jito": "jito-governance-token",
+  "s-sonic": "sonic-3",
+  "cc-cloudchat": "canton-network",
+  "kite-kite-ai": "kite-2",
+  "zec-zcash-token": "zcash",
+  "aero-aerodrome-finance": "aero",
+  "egld-elrond": "elrond-erd-2",
+  "wif-dogwifhat": "dogwifcoin",
+  "matic-polygon": "matic-network",
+  "snx-synthetix-network-token": "havven",
+};
+
 /** Inverse map: CoinPaprika id -> CoinGecko id. */
-const PAPRIKA_TO_GECKO: Record<string, string> = Object.fromEntries(
-  Object.entries(GECKO_TO_PAPRIKA).map(([gecko, paprika]) => [paprika, gecko]),
-);
+const PAPRIKA_TO_GECKO: Record<string, string> = {
+  ...Object.fromEntries(
+    Object.entries(GECKO_TO_PAPRIKA).map(([gecko, paprika]) => [paprika, gecko]),
+  ),
+  ...PAPRIKA_TO_GECKO_OVERRIDES,
+};
 
 /**
  * Convert a CoinPaprika id to its CoinGecko equivalent.
@@ -1649,7 +2168,7 @@ async function getCoinDetailsKeyless(
 }
 
 // =============================================================================
-// FREE API FALLBACKS: DefiLlama/CoinLore (keyless-market), CoinPaprika global, Binance klines
+// FREE API FALLBACKS: DefiLlama/CoinLore (keyless-market), Binance and CryptoCompare candles
 // All keyless, no registration required
 // =============================================================================
 
@@ -1699,127 +2218,159 @@ async function getTrendingFallback(): Promise<TrendingCoin[]> {
   }
 }
 
-/** CoinPaprika /global fallback for getGlobalMarketData */
-async function getGlobalMarketDataFallback(): Promise<GlobalMarketData | null> {
-  try {
-    const response = await fetchWithTimeout(
-      `${COINPAPRIKA_BASE}/global`,
-      10000,
-      true,
-    );
-    if (!response.ok) return null;
-    const d = (await response.json()) as {
-      market_cap_usd?: number;
-      volume_24h_usd?: number;
-      bitcoin_dominance_percentage?: number;
-      cryptocurrencies_number?: number;
-    };
-    const result: GlobalMarketData = {
-      active_cryptocurrencies: d.cryptocurrencies_number || 0,
-      markets: 0,
-      total_market_cap: { usd: d.market_cap_usd || 0 },
-      total_volume: { usd: d.volume_24h_usd || 0 },
-      market_cap_percentage: { btc: d.bitcoin_dominance_percentage || 0 },
-      market_cap_change_percentage_24h_usd: 0,
-      updated_at: Math.floor(Date.now() / 1000),
-    };
-    setCache("global", result, CACHE_TTL.global);
-    return result;
-  } catch {
-    return null;
+/** How long "no provider knows this coin" is remembered */
+const UNKNOWN_COIN_TTL_MS = 60_000;
+const unknownCoins = new Map<string, number>();
+
+function markUnknownCoin(coinId: string): void {
+  if (unknownCoins.size >= MAX_CACHE_ENTRIES) {
+    unknownCoins.delete(unknownCoins.keys().next().value as string);
   }
+  unknownCoins.set(coinId, Date.now() + UNKNOWN_COIN_TTL_MS);
 }
 
-/** DefiLlama /chart fallback for getHistoricalPrices (prices only, no caps or volumes) */
-async function getHistoricalPricesFallback(
+function isUnknownCoin(coinId: string): boolean {
+  return (unknownCoins.get(coinId) ?? 0) > Date.now();
+}
+
+/** A candle with the volume traded during it, in USD */
+interface Candle extends OHLCData {
+  volumeUsd: number;
+}
+
+type CandleInterval = "1h" | "15m" | "4h" | "1d" | "1w";
+
+const INTERVAL_MS: Record<CandleInterval, number> = {
+  "15m": 900_000,
+  "1h": 3_600_000,
+  "4h": 14_400_000,
+  "1d": 86_400_000,
+  "1w": 604_800_000,
+};
+
+/** Candle size and count that cover a chart range */
+function candleWindow(
+  days: number | "max",
+  interval?: "minutely" | "hourly" | "daily",
+): { interval: CandleInterval; limit: number } {
+  if (days === "max") return { interval: "1w", limit: 500 };
+  if (interval === "daily") return { interval: "1d", limit: Math.min(Math.max(days, 1), 1000) };
+  if (interval === "hourly") return { interval: "1h", limit: Math.min(days * 24, 1000) };
+  if (days <= 1) return { interval: "15m", limit: 96 };
+  if (days <= 14) return { interval: "4h", limit: Math.ceil(days * 6) };
+  return { interval: "1d", limit: Math.min(days, 1000) };
+}
+
+/** Candles from Binance's USDT pair, or null when the coin has none */
+async function fetchBinanceCandles(
+  coinId: string,
+  window: { interval: CandleInterval; limit: number },
+): Promise<Candle[] | null> {
+  const symbol = binanceSymbol(coinId);
+  if (!symbol) return null;
+  const rows = await fetchBinanceJson<Array<[number, ...Array<string | number>]>>(
+    `/klines?symbol=${symbol}&interval=${window.interval}&limit=${window.limit}`,
+  );
+  if (!Array.isArray(rows) || rows.length === 0) return null;
+  // Delisted pairs keep answering with their last candles
+  const newest = rows[rows.length - 1][0];
+  if (Date.now() - newest > 2 * INTERVAL_MS[window.interval]) return null;
+  return rows.map((row) => ({
+    timestamp: row[0],
+    open: Number(row[1]),
+    high: Number(row[2]),
+    low: Number(row[3]),
+    close: Number(row[4]),
+    volumeUsd: Number(row[7]) || 0,
+  }));
+}
+
+/** Candles from CryptoCompare, which refuses requests without an API key */
+async function fetchCryptoCompareCandles(
+  coinId: string,
+  window: { interval: CandleInterval; limit: number },
+): Promise<Candle[] | null> {
+  const apiKey = process.env.CRYPTOCOMPARE_API_KEY;
+  const symbol = binanceSymbol(coinId)?.replace(/USDT$/, "");
+  if (!apiKey || !symbol) return null;
+  const [endpoint, aggregate] = {
+    "15m": ["histominute", 15],
+    "1h": ["histohour", 1],
+    "4h": ["histohour", 4],
+    "1d": ["histoday", 1],
+    "1w": ["histoday", 7],
+  }[window.interval] as [string, number];
+  const body = await fetchFallbackJson<{
+    Data?: {
+      Data?: Array<{
+        time: number;
+        open: number;
+        high: number;
+        low: number;
+        close: number;
+        volumeto: number;
+      }>;
+    };
+  }>(
+    `${CRYPTOCOMPARE_BASE}/v2/${endpoint}?fsym=${symbol}&tsym=USD&limit=${window.limit}&aggregate=${aggregate}`,
+    2_500,
+    { authorization: `Apikey ${apiKey}` },
+  );
+  // Days before the coin was listed come back as all zeros
+  const rows = (body?.Data?.Data ?? []).filter((row) => row.close > 0);
+  if (rows.length === 0) return null;
+  return rows.map((row) => ({
+    timestamp: row.time * 1000,
+    open: row.open,
+    high: row.high,
+    low: row.low,
+    close: row.close,
+    volumeUsd: row.volumeto || 0,
+  }));
+}
+
+/**
+ * DefiLlama price points for any CoinGecko id. DefiLlama answering with no
+ * history is the sign that the coin does not exist, so that is recorded.
+ */
+async function fetchLlamaHistory(
   coinId: string,
   days: number | "max",
-): Promise<HistoricalData> {
-  const empty: HistoricalData = {
-    prices: [],
-    market_caps: [],
-    total_volumes: [],
-  };
-  try {
-    const points = await getKeylessPriceHistory(coinId, historyWindowForDays(days));
-    if (points.length === 0) return empty;
-    const result: HistoricalData = {
-      prices: points.map((p): [number, number] => [p.time, p.priceUsd]),
-      market_caps: [],
-      total_volumes: [],
-    };
-    setCache(
-      `historical-${coinId}-${days === "max" ? "max" : days}-auto`,
-      result,
-      CACHE_TTL.historical_30d,
-    );
-    return result;
-  } catch (error) {
-    console.error("Keyless historical prices fallback error:", error);
-    return empty;
-  }
+): Promise<Array<{ time: number; priceUsd: number }> | null> {
+  const points = await getKeylessPriceHistory(coinId, historyWindowForDays(days));
+  if (points.length > 0) return points;
+  markUnknownCoin(coinId);
+  return null;
 }
 
-/** Binance klines fallback for getOHLC */
-async function getOHLCBinanceFallback(
-  coinId: string,
-  days: number,
-): Promise<OHLCData[]> {
-  const idToSymbol: Record<string, string> = {
-    bitcoin: "BTCUSDT",
-    ethereum: "ETHUSDT",
-    solana: "SOLUSDT",
-    ripple: "XRPUSDT",
-    cardano: "ADAUSDT",
-    dogecoin: "DOGEUSDT",
-    polkadot: "DOTUSDT",
-    "avalanche-2": "AVAXUSDT",
-    chainlink: "LINKUSDT",
-    polygon: "MATICUSDT",
-    "matic-network": "MATICUSDT",
-    litecoin: "LTCUSDT",
-    uniswap: "UNIUSDT",
-    binancecoin: "BNBUSDT",
-    tron: "TRXUSDT",
-    "shiba-inu": "SHIBUSDT",
-    apecoin: "APEUSDT",
-    near: "NEARUSDT",
-    cosmos: "ATOMUSDT",
-    algorand: "ALGOUSDT",
-    stellar: "XLMUSDT",
-    "ethereum-classic": "ETCUSDT",
-    monero: "XMRUSDT",
-    filecoin: "FILUSDT",
-    vechain: "VETUSDT",
-    aave: "AAVEUSDT",
-    maker: "MKRUSDT",
-    "hedera-hashgraph": "HBARUSDT",
-    "internet-computer": "ICPUSDT",
-    "curve-dao-token": "CRVUSDT",
-  };
-  const symbol = idToSymbol[coinId];
-  if (!symbol) return [];
-  try {
-    const interval = days <= 1 ? "1h" : days <= 7 ? "4h" : "1d";
-    const limit = Math.min(days <= 1 ? 24 : days <= 7 ? 42 : days, 500);
-    const response = await fetchWithTimeout(
-      `${BINANCE_BASE}/klines?symbol=${symbol}&interval=${interval}&limit=${limit}`,
-      10000,
-      true,
-    );
-    if (!response.ok) return [];
-    const raw: [number, string, string, string, string][] =
-      await response.json();
-    return raw.map(([time, open, high, low, close]) => ({
-      timestamp: time,
-      open: parseFloat(open),
-      high: parseFloat(high),
-      low: parseFloat(low),
-      close: parseFloat(close),
-    }));
-  } catch {
-    return [];
+/**
+ * Candles built by grouping DefiLlama's price points, for coins Binance does
+ * not list. Highs and lows are those of the sampled prices.
+ */
+async function fetchLlamaCandles(coinId: string, days: number): Promise<OHLCData[] | null> {
+  const points = await fetchLlamaHistory(coinId, days);
+  if (!points || points.length < 2) return null;
+  const spacing = (points[points.length - 1].time - points[0].time) / (points.length - 1);
+  const size = Math.max(INTERVAL_MS[candleWindow(days).interval], spacing * 4);
+  const candles = new Map<number, OHLCData>();
+  for (const { time, priceUsd } of points) {
+    const timestamp = Math.floor(time / size) * size;
+    const candle = candles.get(timestamp);
+    if (!candle) {
+      candles.set(timestamp, {
+        timestamp,
+        open: priceUsd,
+        high: priceUsd,
+        low: priceUsd,
+        close: priceUsd,
+      });
+      continue;
+    }
+    candle.high = Math.max(candle.high, priceUsd);
+    candle.low = Math.min(candle.low, priceUsd);
+    candle.close = priceUsd;
   }
+  return [...candles.values()];
 }
 
 /** CoinLore search fallback for searchCoins (top ~500 coins by market cap) */
@@ -1879,7 +2430,7 @@ export async function getFearGreedIndex(): Promise<FearGreedIndex | null> {
     return fng || null;
   } catch (error) {
     console.error("Error fetching fear & greed index:", error);
-    return null;
+    return getStale<FearGreedIndex>(cacheKey);
   }
 }
 
@@ -1913,7 +2464,7 @@ export async function getTopProtocols(limit = 20): Promise<ProtocolTVL[]> {
     return top;
   } catch (error) {
     console.error("Error fetching protocols:", error);
-    return [];
+    return getStale<ProtocolTVL[]>(cacheKey) ?? [];
   }
 }
 
@@ -1975,7 +2526,7 @@ export async function getProtocolBySlug(
     return protocol;
   } catch (error) {
     console.error("Error fetching protocol:", error);
-    return null;
+    return getStale<ProtocolTVL>(cacheKey);
   }
 }
 
@@ -2027,7 +2578,7 @@ export async function getTopChains(limit = 20): Promise<ChainTVL[]> {
     return top;
   } catch (error) {
     console.error("Error fetching chains:", error);
-    return [];
+    return getStale<ChainTVL[]>(cacheKey) ?? [];
   }
 }
 
@@ -2072,6 +2623,93 @@ export async function getMarketOverview(): Promise<MarketOverview> {
 // =============================================================================
 
 /**
+ * Ask CoinGecko for one coin's series. Null when it is unavailable; a 404 also
+ * records the coin as unknown.
+ */
+async function fetchCoinGeckoSeries<T>(coinId: string, path: string): Promise<T | null> {
+  if (!canMakeRequest()) return null;
+  const response = await fetchWithTimeout(
+    `${COINGECKO_BASE}/coins/${coinGeckoIdPath(coinId)}${path}`,
+    COINGECKO_TIMEOUT_MS,
+  );
+  if (response.status === 404) markUnknownCoin(coinId);
+  return response.ok ? ((await response.json()) as T) : null;
+}
+
+/** Load a series and say why when there is none */
+async function loadSeries<T>(
+  coinId: string,
+  key: string,
+  ttl: number,
+  empty: T,
+  providers: Array<() => Promise<T | null>>,
+): Promise<SeriesResult<T>> {
+  if (!isCoinGeckoId(coinId) || isUnknownCoin(coinId)) {
+    return { status: "not_found", data: empty };
+  }
+  const data = await loadCached(key, ttl, providers);
+  if (data !== null) {
+    unknownCoins.delete(coinId);
+    return { status: "ok", data };
+  }
+  return { status: isUnknownCoin(coinId) ? "not_found" : "unavailable", data: empty };
+}
+
+/**
+ * Price history for a coin: CoinGecko, then Binance, CryptoCompare and
+ * DefiLlama, then last-known-good data. The fallbacks have no market caps, and
+ * their volumes are per candle on one venue rather than rolling 24h totals.
+ */
+export async function loadMarketChart(
+  coinId: string,
+  days: number | "max",
+  interval?: "minutely" | "hourly" | "daily",
+): Promise<SeriesResult<HistoricalData>> {
+  const window = candleWindow(days, interval);
+  const fromCandles = (candles: Candle[] | null): HistoricalData | null => {
+    if (!candles) return null;
+    // A candle's close is the price at its end, or right now for the open one
+    const points = candles.map((candle) => ({
+      time: Math.min(candle.timestamp + INTERVAL_MS[window.interval], Date.now()),
+      ...candle,
+    }));
+    return {
+      prices: points.map((p): [number, number] => [p.time, p.close]),
+      market_caps: [],
+      total_volumes: points.map((p): [number, number] => [p.time, p.volumeUsd]),
+    };
+  };
+
+  return loadSeries<HistoricalData>(
+    coinId,
+    `historical-${coinId}-${days}-${interval || "auto"}`,
+    typeof days === "number" ? getHistoricalCacheTTL(days) : CACHE_TTL.historical_90d,
+    { prices: [], market_caps: [], total_volumes: [] },
+    [
+      async () => {
+        const chart = await fetchCoinGeckoSeries<HistoricalData>(
+          coinId,
+          `/market_chart?vs_currency=usd&days=${days}${interval ? `&interval=${interval}` : ""}`,
+        );
+        return chart?.prices?.length ? chart : null;
+      },
+      async () => fromCandles(await fetchBinanceCandles(coinId, window)),
+      async () => fromCandles(await fetchCryptoCompareCandles(coinId, window)),
+      async () => {
+        const points = await fetchLlamaHistory(coinId, days);
+        return (
+          points && {
+            prices: points.map((p): [number, number] => [p.time, p.priceUsd]),
+            market_caps: [],
+            total_volumes: [],
+          }
+        );
+      },
+    ],
+  );
+}
+
+/**
  * Get historical price data for a coin
  * @param coinId - CoinGecko coin ID
  * @param days - Number of days (1, 7, 14, 30, 90, 180, 365, or 'max')
@@ -2083,36 +2721,53 @@ export async function getHistoricalPrices(
   days: number | "max",
   interval?: "minutely" | "hourly" | "daily",
 ): Promise<HistoricalData> {
-  const daysParam = days === "max" ? "max" : days.toString();
-  const intervalParam = interval ? `&interval=${interval}` : "";
-  const cacheKey = `historical-${coinId}-${daysParam}-${interval || "auto"}`;
-  const cacheTTL =
-    typeof days === "number"
-      ? getHistoricalCacheTTL(days)
-      : CACHE_TTL.historical_90d;
+  return (await loadMarketChart(coinId, days, interval)).data;
+}
 
-  const cached = getCached<HistoricalData>(cacheKey);
-  if (cached) return cached.data;
+/**
+ * OHLC candles for a coin: CoinGecko, then Binance, CryptoCompare and
+ * DefiLlama, then last-known-good data.
+ */
+export async function loadOHLC(
+  coinId: string,
+  days: number,
+): Promise<SeriesResult<OHLCData[]>> {
+  // CoinGecko only supports specific ranges
+  const validDays = [1, 7, 14, 30, 90, 180, 365];
+  const normalizedDays = validDays.reduce((prev, curr) =>
+    Math.abs(curr - days) < Math.abs(prev - days) ? curr : prev,
+  );
+  const window = candleWindow(normalizedDays);
+  const withoutVolume = (candles: Candle[] | null): OHLCData[] | null =>
+    candles?.map(({ timestamp, open, high, low, close }) => ({ timestamp, open, high, low, close })) ??
+    null;
 
-  try {
-    const response = await fetchWithTimeout(
-      `${COINGECKO_BASE}/coins/${coinGeckoIdPath(coinId)}/market_chart?vs_currency=usd&days=${daysParam}${intervalParam}`,
-    );
-
-    if (!response.ok) {
-      throw new MarketDataError(
-        "Failed to fetch historical prices",
-        response.status,
-      );
-    }
-
-    const data: HistoricalData = await response.json();
-    setCache(cacheKey, data, cacheTTL);
-    return data;
-  } catch (error) {
-    console.error("Error fetching historical prices:", error);
-    return await getHistoricalPricesFallback(coinId, days);
-  }
+  return loadSeries<OHLCData[]>(
+    coinId,
+    `ohlc-${coinId}-${normalizedDays}`,
+    getHistoricalCacheTTL(normalizedDays),
+    [],
+    [
+      async () => {
+        // CoinGecko returns [[timestamp, open, high, low, close], ...]
+        const rows = await fetchCoinGeckoSeries<[number, number, number, number, number][]>(
+          coinId,
+          `/ohlc?vs_currency=usd&days=${normalizedDays}`,
+        );
+        if (!Array.isArray(rows) || rows.length === 0) return null;
+        return rows.map(([timestamp, open, high, low, close]) => ({
+          timestamp,
+          open,
+          high,
+          low,
+          close,
+        }));
+      },
+      async () => withoutVolume(await fetchBinanceCandles(coinId, window)),
+      async () => withoutVolume(await fetchCryptoCompareCandles(coinId, window)),
+      () => fetchLlamaCandles(coinId, normalizedDays),
+    ],
+  );
 }
 
 /**
@@ -2125,46 +2780,7 @@ export async function getOHLC(
   coinId: string,
   days: number,
 ): Promise<OHLCData[]> {
-  // Validate days parameter (CoinGecko only supports specific values)
-  const validDays = [1, 7, 14, 30, 90, 180, 365];
-  const normalizedDays = validDays.reduce((prev, curr) =>
-    Math.abs(curr - days) < Math.abs(prev - days) ? curr : prev,
-  );
-
-  const cacheKey = `ohlc-${coinId}-${normalizedDays}`;
-  const cacheTTL = getHistoricalCacheTTL(normalizedDays);
-
-  const cached = getCached<OHLCData[]>(cacheKey);
-  if (cached) return cached.data;
-
-  try {
-    const response = await fetchWithTimeout(
-      `${COINGECKO_BASE}/coins/${coinGeckoIdPath(coinId)}/ohlc?vs_currency=usd&days=${normalizedDays}`,
-    );
-
-    if (!response.ok) {
-      throw new MarketDataError("Failed to fetch OHLC data", response.status);
-    }
-
-    // CoinGecko returns [[timestamp, open, high, low, close], ...]
-    const rawData: [number, number, number, number, number][] =
-      await response.json();
-    const ohlcData: OHLCData[] = rawData.map(
-      ([timestamp, open, high, low, close]) => ({
-        timestamp,
-        open,
-        high,
-        low,
-        close,
-      }),
-    );
-
-    setCache(cacheKey, ohlcData, cacheTTL);
-    return ohlcData;
-  } catch (error) {
-    console.error("Error fetching OHLC data:", error);
-    return await getOHLCBinanceFallback(coinId, normalizedDays);
-  }
+  return (await loadOHLC(coinId, days)).data;
 }
 
 /**
@@ -2200,7 +2816,7 @@ export async function getHistoricalPrice(
     return data;
   } catch (error) {
     console.error("Error fetching historical price:", error);
-    return null;
+    return getStale<HistoricalSnapshot>(cacheKey);
   }
 }
 
@@ -2240,8 +2856,128 @@ export async function getCoinTickers(
     return data;
   } catch (error) {
     console.error("Error fetching coin tickers:", error);
-    return { name: coinId, tickers: [] };
+    return getStale<TickerData>(cacheKey) ?? { name: coinId, tickers: [] };
   }
+}
+
+/** The full ranked list from a provider that is not CoinGecko */
+interface FallbackExchanges {
+  exchanges: Exchange[];
+  source: "CoinPaprika" | "CoinLore";
+  /** Exchanges the provider counts as active, ranked or not */
+  activeCount: number;
+}
+
+/** Exchange row from a provider that has USD volume but no trust score */
+function fallbackExchange(
+  row: { id: string; name: string; url?: string; country?: string; volumeUsd: number },
+  btcUsd: number | undefined,
+): Exchange {
+  const volumeBtc = btcUsd ? row.volumeUsd / btcUsd : null;
+  return {
+    id: row.id,
+    name: row.name,
+    year_established: null,
+    country: row.country || null,
+    description: "",
+    url: row.url ?? "",
+    image: "",
+    has_trading_incentive: false,
+    trust_score: null,
+    trust_score_rank: null,
+    trade_volume_24h_btc: volumeBtc,
+    trade_volume_24h_btc_normalized: volumeBtc,
+    trade_volume_24h_usd: row.volumeUsd,
+  };
+}
+
+/** Exchanges from CoinPaprika, then CoinLore; both answer with one full list */
+function loadFallbackExchanges(): Promise<FallbackExchanges | null> {
+  // Only converts volume to BTC, so a slow price must not hold up the list
+  const btcPrice = async () => {
+    const coins = await withDeadline(loadTopCoins(), 1_500);
+    return coins?.find((coin) => coin.id === "bitcoin")?.current_price;
+  };
+
+  return loadCached<FallbackExchanges>("exchanges-fallback", CACHE_TTL.static, [
+    async () => {
+      const [rows, btcUsd] = await Promise.all([
+        fetchFallbackJson<CoinPaprikaExchange[]>(`${COINPAPRIKA_BASE}/exchanges`),
+        btcPrice(),
+      ]);
+      if (!Array.isArray(rows)) return null;
+      const active = rows.filter((row) => row.active === true);
+      const exchanges = active
+        .map((row) => ({ row, volumeUsd: row.quotes?.USD?.adjusted_volume_24h ?? 0 }))
+        .filter(({ row, volumeUsd }) => row.adjusted_rank > 0 && volumeUsd > 0)
+        .sort((a, b) => a.row.adjusted_rank - b.row.adjusted_rank)
+        .map(({ row, volumeUsd }) =>
+          fallbackExchange(
+            { id: row.id, name: row.name, url: row.links?.website?.[0], volumeUsd },
+            btcUsd,
+          ),
+        );
+      return exchanges.length > 0
+        ? { exchanges, source: "CoinPaprika", activeCount: active.length }
+        : null;
+    },
+    async () => {
+      const [body, btcUsd] = await Promise.all([
+        fetchFallbackJson<
+          Record<
+            string,
+            { name: string; name_id: string; volume_usd: number; url?: string; country?: string }
+          >
+        >(`${COINLORE_BASE}/exchanges/`),
+        btcPrice(),
+      ]);
+      const rows = Object.values(body ?? {}).filter((row) => row.volume_usd > 0);
+      if (rows.length === 0) return null;
+      const exchanges = rows
+        .sort((a, b) => b.volume_usd - a.volume_usd)
+        .map((row) =>
+          fallbackExchange(
+            {
+              id: row.name_id,
+              name: row.name,
+              url: row.url,
+              country: row.country,
+              volumeUsd: row.volume_usd,
+            },
+            btcUsd,
+          ),
+        );
+      return { exchanges, source: "CoinLore", activeCount: rows.length };
+    },
+  ]);
+}
+
+/**
+ * One page of exchanges and the provider it came from: CoinGecko, then
+ * CoinPaprika, then CoinLore, then last-known-good data. Null when all fail.
+ */
+export async function getExchangePage(
+  perPage: number = 100,
+  page: number = 1,
+): Promise<ExchangePage | null> {
+  return loadCached<ExchangePage>(
+    `exchanges-${perPage}-${page}`,
+    // Fallback rows lack trust scores, so give CoinGecko another chance sooner
+    (index) => (index === 0 ? CACHE_TTL.static : CACHE_TTL.global),
+    [
+      async () => {
+        const exchanges = await fetchCoinGeckoJson<Exchange[]>(
+          `/exchanges?per_page=${perPage}&page=${page}`,
+        );
+        return exchanges?.length ? { exchanges, source: "CoinGecko" } : null;
+      },
+      async () => {
+        const all = await loadFallbackExchanges();
+        const exchanges = all?.exchanges.slice((page - 1) * perPage, page * perPage) ?? [];
+        return all && exchanges.length > 0 ? { exchanges, source: all.source } : null;
+      },
+    ],
+  );
 }
 
 /**
@@ -2254,27 +2990,7 @@ export async function getExchanges(
   perPage: number = 100,
   page: number = 1,
 ): Promise<Exchange[]> {
-  const cacheKey = `exchanges-${perPage}-${page}`;
-
-  const cached = getCached<Exchange[]>(cacheKey);
-  if (cached) return cached.data;
-
-  try {
-    const response = await fetchWithTimeout(
-      `${COINGECKO_BASE}/exchanges?per_page=${perPage}&page=${page}`,
-    );
-
-    if (!response.ok) {
-      throw new MarketDataError("Failed to fetch exchanges", response.status);
-    }
-
-    const data: Exchange[] = await response.json();
-    setCache(cacheKey, data, CACHE_TTL.static);
-    return data;
-  } catch (error) {
-    console.error("Error fetching exchanges:", error);
-    return [];
-  }
+  return (await getExchangePage(perPage, page))?.exchanges ?? [];
 }
 
 /**
@@ -2308,7 +3024,7 @@ export async function getExchangeDetails(
     return data;
   } catch (error) {
     console.error("Error fetching exchange details:", error);
-    return null;
+    return getStale<ExchangeDetails>(cacheKey);
   }
 }
 
@@ -2340,7 +3056,7 @@ export async function getCategories(): Promise<Category[]> {
     return data;
   } catch (error) {
     console.error("Error fetching categories:", error);
-    return [];
+    return getStale<Category[]>(cacheKey) ?? [];
   }
 }
 
@@ -2378,7 +3094,7 @@ export async function getCategoryCoins(
     return data;
   } catch (error) {
     console.error("Error fetching category coins:", error);
-    return [];
+    return getStale<TokenPrice[]>(cacheKey) ?? [];
   }
 }
 
@@ -2415,101 +3131,128 @@ export async function searchCoins(query: string): Promise<SearchResult> {
     return data;
   } catch (error) {
     console.error("Error searching coins:", error);
-    return await searchCoinsKeylessFallback(query);
+    return getStale<SearchResult>(cacheKey) ?? (await searchCoinsKeylessFallback(query));
   }
+}
+
+function toCompareCoin(coin: TokenPrice): CompareCoin {
+  return {
+    id: coin.id,
+    symbol: coin.symbol,
+    name: coin.name,
+    image: coin.image ?? "",
+    current_price: coin.current_price,
+    market_cap: coin.market_cap,
+    market_cap_rank: coin.market_cap_rank,
+    total_volume: coin.total_volume,
+    price_change_percentage_24h: coin.price_change_percentage_24h,
+    price_change_percentage_7d: coin.price_change_percentage_7d_in_currency || 0,
+    price_change_percentage_30d: coin.price_change_percentage_30d_in_currency || 0,
+    circulating_supply: coin.circulating_supply,
+    total_supply: coin.total_supply,
+    max_supply: coin.max_supply,
+    ath: coin.ath,
+    ath_change_percentage: coin.ath_change_percentage,
+    ath_date: coin.ath_date ?? "",
+    atl: coin.atl ?? 0,
+    atl_change_percentage: coin.atl_change_percentage ?? 0,
+    atl_date: coin.atl_date ?? "",
+  };
+}
+
+/** One coin from CoinPaprika, then Binance */
+async function fetchSingleCoin(coinId: string): Promise<TokenPrice | null> {
+  const paprikaId = GECKO_TO_PAPRIKA[coinId];
+  if (paprikaId) {
+    const ticker = await fetchFallbackJson<PaprikaTicker>(
+      `${COINPAPRIKA_BASE}/tickers/${paprikaId}`,
+      1_500,
+    );
+    if (ticker && (ticker.quotes?.USD?.price ?? 0) > 0) return paprikaToTokenPrice(ticker, coinId);
+  }
+  const symbol = binanceSymbol(coinId);
+  const ticker = symbol && (await getBinanceTickers())?.get(symbol);
+  return ticker ? binanceToTokenPrice(coinId, symbol.replace(/USDT$/, ""), ticker) : null;
+}
+
+/** Find coins by id without asking CoinGecko for them; null when none is found */
+async function findCoins(coinIds: string[]): Promise<TokenPrice[] | null> {
+  const found = new Map<string, TokenPrice>();
+  const missing = () => coinIds.filter((id) => !found.has(id));
+
+  const topCoins = new Map((await loadTopCoins())?.map((coin) => [coin.id, coin]));
+  for (const id of coinIds) {
+    const coin = topCoins.get(id) ?? topCoins.get(COIN_ID_ALIASES[id]);
+    if (coin) found.set(id, { ...coin, id });
+  }
+  if (missing().length > 0) {
+    // DefiLlama prices any CoinGecko id, ranked or not
+    const coins = await withDeadline(getKeylessMarketCoins({ ids: missing() }), 1_500);
+    for (const coin of coins ?? []) found.set(coin.id, keylessToTokenPrice(coin));
+  }
+  for (const coin of await Promise.all(missing().map(fetchSingleCoin))) {
+    if (coin) found.set(coin.id, coin);
+  }
+  return found.size > 0 ? [...found.values()] : null;
 }
 
 /**
  * Compare multiple coins side by side
+ *
+ * CoinGecko first, then the coins are looked up in the fallback sources one
+ * way or another, then last-known-good data. Unknown ids are left out.
  * @param coinIds - Array of CoinGecko coin IDs (max 25)
  * @returns Comparison data for all coins
  */
 export async function compareCoins(coinIds: string[]): Promise<CompareData> {
-  if (coinIds.length === 0) {
-    return { coins: [], comparison_date: new Date().toISOString() };
-  }
-
   // Limit to 25 coins to avoid API limits
-  const limitedIds = coinIds.slice(0, 25);
-  const cacheKey = `compare-${limitedIds.sort().join(",")}`;
-
-  const cached = getCached<CompareData>(cacheKey);
-  if (cached) return cached.data;
-
-  try {
-    const response = await fetchWithTimeout(
-      `${COINGECKO_BASE}/coins/markets?vs_currency=usd&ids=${limitedIds.join(",")}&order=market_cap_desc&per_page=25&page=1&sparkline=false&price_change_percentage=7d,30d`,
-    );
-
-    if (!response.ok) {
-      throw new MarketDataError("Failed to compare coins", response.status);
-    }
-
-    const rawData = await response.json();
-    const coins: CompareCoin[] = rawData.map(
-      (coin: Record<string, unknown>) => ({
-        id: coin.id as string,
-        symbol: coin.symbol as string,
-        name: coin.name as string,
-        image: coin.image as string,
-        current_price: coin.current_price as number,
-        market_cap: coin.market_cap as number,
-        market_cap_rank: coin.market_cap_rank as number,
-        total_volume: coin.total_volume as number,
-        price_change_percentage_24h: coin.price_change_percentage_24h as number,
-        price_change_percentage_7d:
-          (coin.price_change_percentage_7d_in_currency as number) || 0,
-        price_change_percentage_30d:
-          (coin.price_change_percentage_30d_in_currency as number) || 0,
-        circulating_supply: coin.circulating_supply as number,
-        total_supply: coin.total_supply as number | null,
-        max_supply: coin.max_supply as number | null,
-        ath: coin.ath as number,
-        ath_change_percentage: coin.ath_change_percentage as number,
-        ath_date: coin.ath_date as string,
-        atl: coin.atl as number,
-        atl_change_percentage: coin.atl_change_percentage as number,
-        atl_date: coin.atl_date as string,
-      }),
-    );
-
-    const result: CompareData = {
-      coins,
-      comparison_date: new Date().toISOString(),
-    };
-
-    setCache(cacheKey, result, CACHE_TTL.prices);
-    return result;
-  } catch (error) {
-    console.error("Error comparing coins:", error);
+  const ids = [...new Set(coinIds)].filter(isCoinGeckoId).slice(0, 25).sort();
+  if (ids.length === 0) {
     return { coins: [], comparison_date: new Date().toISOString() };
   }
+
+  const toResult = (coins: TokenPrice[]): CompareData => ({
+    coins: coins.sort((a, b) => b.market_cap - a.market_cap).map(toCompareCoin),
+    comparison_date: new Date().toISOString(),
+  });
+
+  const result = await loadCached<CompareData>(`compare-${ids.join(",")}`, CACHE_TTL.prices, [
+    async () => {
+      const rows = await fetchCoinGeckoJson<TokenPrice[]>(
+        `/coins/markets?vs_currency=usd&ids=${ids.join(",")}&order=market_cap_desc&per_page=25&page=1&sparkline=false&price_change_percentage=7d,30d`,
+      );
+      return Array.isArray(rows) && rows.length > 0 ? toResult(rows) : null;
+    },
+    async () => {
+      const coins = await findCoins(ids);
+      return coins && toResult(coins);
+    },
+  ]);
+  return result ?? { coins: [], comparison_date: new Date().toISOString() };
 }
 
 /**
  * Get list of all coins (for autocomplete)
+ *
+ * CoinGecko's full list, or the top coins from a fallback source while it is
+ * unavailable.
  * @returns Array of all coins with basic info
  */
 export async function getCoinsList(): Promise<CoinListItem[]> {
-  const cacheKey = "coins-list";
-
-  const cached = getCached<CoinListItem[]>(cacheKey);
-  if (cached) return cached.data;
-
-  try {
-    const response = await fetchWithTimeout(`${COINGECKO_BASE}/coins/list`);
-
-    if (!response.ok) {
-      throw new MarketDataError("Failed to fetch coins list", response.status);
-    }
-
-    const data: CoinListItem[] = await response.json();
-    setCache(cacheKey, data, CACHE_TTL.static);
-    return data;
-  } catch (error) {
-    console.error("Error fetching coins list:", error);
-    return [];
-  }
+  const coins = await loadCached<CoinListItem[]>(
+    "coins-list",
+    // The fallback is far shorter, so replace it as soon as CoinGecko is back
+    (index) => (index === 0 ? CACHE_TTL.static : 60),
+    [
+      async () => {
+        const rows = await fetchCoinGeckoJson<CoinListItem[]>("/coins/list");
+        return rows?.length ? rows : null;
+      },
+      async () =>
+        (await loadTopCoins())?.map(({ id, symbol, name }) => ({ id, symbol, name })) ?? null,
+    ],
+  );
+  return coins ?? [];
 }
 
 // =============================================================================
@@ -2559,7 +3302,7 @@ export async function getCoinDeveloperData(
     return developerData;
   } catch (error) {
     console.error("Error fetching developer data:", error);
-    return null;
+    return getStale<DeveloperData>(cacheKey);
   }
 }
 
@@ -2603,7 +3346,7 @@ export async function getCoinCommunityData(
     return communityData;
   } catch (error) {
     console.error("Error fetching community data:", error);
-    return null;
+    return getStale<CommunityData>(cacheKey);
   }
 }
 
@@ -2648,7 +3391,7 @@ export async function getGlobalDeFiData(): Promise<GlobalDeFi | null> {
       setCache(cacheKey, fallback, CACHE_TTL.global);
       return fallback;
     }
-    return null;
+    return getStale<GlobalDeFi>(cacheKey);
   }
 }
 
@@ -2732,7 +3475,7 @@ export async function getDerivativesTickers(): Promise<DerivativeTicker[]> {
     return data;
   } catch (error) {
     console.error("Error fetching derivatives tickers:", error);
-    return [];
+    return getStale<DerivativeTicker[]>(cacheKey) ?? [];
   }
 }
 

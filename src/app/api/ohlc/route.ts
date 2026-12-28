@@ -10,11 +10,12 @@
 
 /**
  * OHLC API Route - Multi-timeframe OHLC data for charts
- * GET /api/ohlc?coinId=bitcoin&days=30
+ * GET /api/ohlc?coinId=bitcoin&days=30 (`coin` works too, as the docs say)
  */
 
 import { type NextRequest, NextResponse } from 'next/server';
-import { getOHLC } from '@/lib/market-data';
+import { isStale } from '@/lib/coingecko';
+import { loadOHLC } from '@/lib/market-data';
 import { ApiError } from '@/lib/api-error';
 
 const VALID_DAYS = [1, 7, 14, 30, 90, 180, 365];
@@ -22,7 +23,7 @@ const COIN_ID_PATTERN = /^[a-z0-9][a-z0-9-]{0,63}$/;
 
 export async function GET(request: NextRequest) {
   const { searchParams } = request.nextUrl;
-  const coinId = searchParams.get('coinId');
+  const coinId = (searchParams.get('coinId') ?? searchParams.get('coin'))?.trim().toLowerCase();
   const daysParam = searchParams.get('days');
 
   if (!coinId) {
@@ -39,10 +40,20 @@ export async function GET(request: NextRequest) {
   }
 
   try {
-    const data = await getOHLC(coinId, days);
+    const { status, data } = await loadOHLC(coinId, days);
+    if (status === 'not_found') {
+      return ApiError.notFound(`Unknown coin: ${coinId}`);
+    }
+    if (status === 'unavailable') {
+      return ApiError.serviceUnavailable('OHLC data is temporarily unavailable');
+    }
+    const stale = isStale(data);
     return NextResponse.json(data, {
       headers: {
-        'Cache-Control': 'public, s-maxage=120, stale-while-revalidate=300',
+        'Cache-Control': stale
+          ? 'public, s-maxage=15'
+          : 'public, s-maxage=120, stale-while-revalidate=300',
+        ...(stale && { 'X-Stale': '1' }),
       },
     });
   } catch (error) {

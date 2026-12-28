@@ -16,8 +16,9 @@
  * frozen at whatever they were the day someone typed them ("$2.1B" for
  * Coinbase). Two things were wrong with that: the figures were invented, and a
  * string where the exchange table expects a number is what put six "$NaN"
- * cells on /exchanges. It now serves the same live CoinGecko ranking that
- * /api/market/exchanges does, converted to USD.
+ * cells on /exchanges. It now serves the same live ranking that
+ * /api/market/exchanges does, converted to USD. CoinPaprika and CoinLore stand
+ * in for CoinGecko; they have no trust score, so those rows carry null.
  *
  * Query parameters:
  * - limit: rows to return (default 50, max 250)
@@ -25,12 +26,10 @@
  */
 
 import { type NextRequest, NextResponse } from 'next/server';
-import { getExchanges } from '@/lib/market-data';
-import { getExchanges as getPaprikaExchanges } from '@/lib/coinpaprika';
+import { getExchangePage } from '@/lib/market-data';
 import {
   type ExchangeSortKey,
   rankingsFromCoinGecko,
-  rankingsFromCoinPaprika,
   sortRankings,
 } from '@/lib/exchange-rankings';
 import { fetchCoinGecko } from '@/lib/coingecko';
@@ -38,7 +37,7 @@ import { COINGECKO_BASE } from '@/lib/constants';
 import { createRequestLogger } from '@/lib/logger';
 import { ApiError } from '@/lib/api-error';
 
-export const revalidate = 3600;
+export const dynamic = 'force-dynamic';
 
 /**
  * CoinGecko reports exchange volume in BTC. Rendering that as dollars would
@@ -64,24 +63,19 @@ export async function GET(request: NextRequest) {
   const limit = Math.min(Number.isNaN(limitRaw) ? 50 : Math.max(1, limitRaw), 250);
 
   try {
-    const [rows, btcUsd] = await Promise.all([getExchanges(limit, 1), getBtcPriceUsd()]);
-
-    let source = 'CoinGecko';
-    let exchanges = rankingsFromCoinGecko(rows, btcUsd);
-
-    // CoinGecko rate limits shared IPs; a cold instance has nothing cached to serve
-    if (exchanges.length === 0) {
-      try {
-        exchanges = rankingsFromCoinPaprika(await getPaprikaExchanges(), limit, btcUsd);
-        source = 'CoinPaprika';
-      } catch (error) {
-        logger.warn('CoinPaprika exchange fallback failed', { error: String(error) });
-      }
-    }
-
-    if (exchanges.length === 0) {
+    const [page, btcUsd] = await Promise.all([getExchangePage(limit, 1), getBtcPriceUsd()]);
+    if (!page) {
       return ApiError.serviceUnavailable('Exchange rankings are temporarily unavailable');
     }
+
+    const { exchanges: rows, source, _stale: stale } = page;
+    const exchanges = rankingsFromCoinGecko(rows, btcUsd).map((ranking, i) => ({
+      ...ranking,
+      url: ranking.url || null,
+      image: ranking.image || null,
+      trustScore: rows[i].trust_score,
+      volume24h: rows[i].trade_volume_24h_usd ?? ranking.volume24h,
+    }));
 
     sortRankings(exchanges, sort);
 
@@ -93,10 +87,15 @@ export async function GET(request: NextRequest) {
         btcPriceUsd: btcUsd,
         source,
         fetchedAt: new Date().toISOString(),
+        ...(stale && { _stale: true }),
       },
       {
         headers: {
-          'Cache-Control': 'public, s-maxage=3600, stale-while-revalidate=7200',
+          'Cache-Control': stale
+            ? 'public, s-maxage=15'
+            : source === 'CoinGecko'
+              ? 'public, s-maxage=3600, stale-while-revalidate=7200'
+              : 'public, s-maxage=300, stale-while-revalidate=7200',
           'Access-Control-Allow-Origin': '*',
         },
       },

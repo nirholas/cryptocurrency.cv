@@ -16,7 +16,12 @@
  * and respecting CoinGecko's free-tier rate limits (~10-30 calls/min).
  * 
  * Features:
- * - In-process stale-while-revalidate cache (shared by SSR + API routes)
+ * - In-process stale-while-revalidate cache (shared by SSR + API routes);
+ *   last-known-good data is kept for 30 minutes and marked `_stale: true`
+ *   when every live provider has failed
+ * - Circuit breaker: a 429, a 5xx or a timeout sends every caller straight to
+ *   the fallbacks for at least 60 s
+ * - Every request is capped at 3.5 s, queueing and fallback included
  * - Keyless fallback (DefiLlama prices, CoinLore market lists) for
  *   /simple/price and /coins/markets when CoinGecko is rate-limited
  * - Build-time short-circuit (returns null immediately during CI/build)
@@ -27,7 +32,11 @@
 
 import { resilientFetchResponse } from '@/lib/resilient-fetch';
 import { backOffCoinGecko, coinGeckoBackoffRemaining } from '@/lib/coingecko-backoff';
-import { getKeylessMarketCoins, getKeylessSimplePrice } from '@/lib/keyless-market';
+import {
+  getKeylessMarketCoins,
+  getKeylessSimplePrice,
+  type KeylessMarketCoin,
+} from '@/lib/keyless-market';
 import { logSafe } from '@/lib/log-safe';
 
 // ---------------------------------------------------------------------------
@@ -39,58 +48,178 @@ const IS_BUILD =
   (process.env.CI === 'true' && process.env.VERCEL_ENV === undefined);
 
 // ---------------------------------------------------------------------------
+// Circuit breaker
+// ---------------------------------------------------------------------------
+
+/** Hard cap on any CoinGecko request, response body included. */
+export const COINGECKO_TIMEOUT_MS = 3_500;
+
+/** How long last-known-good data may be served once it has expired. */
+export const STALE_TTL_MS = 30 * 60_000;
+
+/**
+ * Stop calling CoinGecko for at least 60 s. A longer Retry-After is honoured
+ * (up to 2 minutes); a shorter one is not, because CoinGecko sends values of a
+ * few seconds and then throttles again. The deadline lives in
+ * `coingecko-backoff`, so every module sees it. Returns the wait in ms.
+ */
+export function openCoinGeckoBreaker(retryAfter?: string | null): number {
+  if (retryAfter) backOffCoinGecko(retryAfter);
+  backOffCoinGecko(null);
+  return coinGeckoBackoffRemaining();
+}
+
+/** True while CoinGecko must be skipped in favour of the fallbacks. */
+export function isCoinGeckoBreakerOpen(): boolean {
+  return coinGeckoBackoffRemaining() > 0;
+}
+
+// ---------------------------------------------------------------------------
+// Provider chains
+// ---------------------------------------------------------------------------
+
+/** Resolve to null when `work` rejects or takes longer than `ms`. */
+export function withDeadline<T>(work: Promise<T>, ms: number): Promise<T | null> {
+  return new Promise((resolve) => {
+    const timer = setTimeout(() => resolve(null), ms);
+    work.then(
+      (value) => {
+        clearTimeout(timer);
+        resolve(value);
+      },
+      () => {
+        clearTimeout(timer);
+        resolve(null);
+      },
+    );
+  });
+}
+
+export interface ChainOptions {
+  /** Start the next provider if the current one has not answered by then */
+  hedgeMs?: number;
+  /** Give up on the whole chain after this long */
+  deadlineMs?: number;
+}
+
+/**
+ * Ask providers in order and return the first non-null answer.
+ *
+ * The next provider starts as soon as the previous one fails, or after
+ * `hedgeMs` when it is merely slow, so one hanging upstream cannot use up the
+ * whole budget. Resolves to null when every provider failed or `deadlineMs`
+ * passed. `index` says which provider answered.
+ */
+export function firstAvailable<T>(
+  providers: Array<() => Promise<T | null>>,
+  { hedgeMs = 1_200, deadlineMs = COINGECKO_TIMEOUT_MS }: ChainOptions = {},
+): Promise<{ value: T; index: number } | null> {
+  return new Promise((resolve) => {
+    let next = 0;
+    let pending = 0;
+    let settled = false;
+    let hedge: ReturnType<typeof setTimeout> | undefined;
+    const deadline = setTimeout(() => finish(null), deadlineMs);
+
+    function finish(result: { value: T; index: number } | null): void {
+      if (settled) return;
+      settled = true;
+      clearTimeout(deadline);
+      clearTimeout(hedge);
+      resolve(result);
+    }
+
+    function startNext(): void {
+      clearTimeout(hedge);
+      if (settled) return;
+      if (next >= providers.length) {
+        if (pending === 0) finish(null);
+        return;
+      }
+      const index = next++;
+      pending++;
+      if (next < providers.length) hedge = setTimeout(startNext, hedgeMs);
+      providers[index]()
+        .catch((err: unknown) => {
+          console.warn(`[market] Provider ${index} failed:`, (err as Error).message);
+          return null;
+        })
+        .then((value) => {
+          pending--;
+          if (value !== null) finish({ value, index });
+          else startNext();
+        });
+    }
+
+    startNext();
+  });
+}
+
+// ---------------------------------------------------------------------------
+// Stale markers
+// ---------------------------------------------------------------------------
+
+const staleValues = new WeakSet<object>();
+
+/**
+ * Copy `data` and mark the copy as stale. Objects also get `_stale: true` so
+ * the flag survives JSON; arrays cannot carry it, so callers check `isStale`.
+ */
+export function markStale<T>(data: T): T {
+  if (typeof data !== 'object' || data === null) return data;
+  const copy = (Array.isArray(data) ? [...data] : { ...data, _stale: true }) as T & object;
+  staleValues.add(copy);
+  return copy;
+}
+
+/** True when `markStale` produced this value. */
+export function isStale(data: unknown): boolean {
+  return typeof data === 'object' && data !== null && staleValues.has(data);
+}
+
+// ---------------------------------------------------------------------------
 // In-process cache (stale-while-revalidate)
 // ---------------------------------------------------------------------------
 interface CacheEntry<T> {
   data: T;
   timestamp: number;
-  /** TTL in ms – data is fresh until timestamp + freshMs */
+  /** Data is fresh until timestamp + freshMs */
   freshMs: number;
-  /** Data is usable (stale) until timestamp + staleMs */
-  staleMs: number;
+  /** Set when a refresh failed: serve marked-stale data until then, then retry */
+  retryAt?: number;
 }
 
 const dataCache = new Map<string, CacheEntry<unknown>>();
 const MAX_CACHE_ENTRIES = 200;
 
-function getCached<T>(key: string): { data: T; fresh: boolean } | null {
+/** Wait this long after a failed refresh before trying the providers again. */
+const REFRESH_RETRY_MS = 15_000;
+
+function getEntry<T>(key: string): CacheEntry<T> | null {
   const entry = dataCache.get(key) as CacheEntry<T> | undefined;
   if (!entry) return null;
-
-  const age = Date.now() - entry.timestamp;
-  // Serve stale data up to staleMs (typically 10× the fresh window)
-  if (age > entry.staleMs) {
+  if (Date.now() - entry.timestamp > entry.freshMs + STALE_TTL_MS) {
     dataCache.delete(key);
     return null;
   }
-  return { data: entry.data, fresh: age <= entry.freshMs };
+  return entry;
 }
 
 function setCache<T>(key: string, data: T, freshSec: number): void {
-  // Evict oldest entries if cache is full
-  if (dataCache.size >= MAX_CACHE_ENTRIES) {
+  // Evict the oldest entry if the cache is full
+  if (dataCache.size >= MAX_CACHE_ENTRIES && !dataCache.has(key)) {
     const oldest = dataCache.keys().next().value;
     if (oldest) dataCache.delete(oldest);
   }
-  dataCache.set(key, {
-    data,
-    timestamp: Date.now(),
-    freshMs: freshSec * 1000,
-    staleMs: freshSec * 10 * 1000, // serve stale for 10× TTL
-  });
+  dataCache.set(key, { data, timestamp: Date.now(), freshMs: freshSec * 1000 });
 }
 
 // ---------------------------------------------------------------------------
 // Rate-limit state (module-scoped singleton, per-process)
 // ---------------------------------------------------------------------------
-interface RateLimitState {
-  /** Timestamps (ms) of recent requests inside the current window */
-  timestamps: number[];
-}
 
-const state: RateLimitState = {
-  timestamps: [],
-};
+/** Timestamps (ms) of recent requests inside the current window */
+let recentRequests: number[] = [];
 
 /** Sliding window size in ms */
 const WINDOW_MS = 60_000;
@@ -102,20 +231,10 @@ const WINDOW_MS = 60_000;
 const MAX_REQUESTS = 10;
 
 /** Minimum delay between consecutive requests (ms) */
-const MIN_DELAY_MS = 2_000;
+const MIN_DELAY_MS = 250;
 
 /** Last request timestamp */
 let lastRequestTime = 0;
-
-// ---------------------------------------------------------------------------
-// Helpers
-// ---------------------------------------------------------------------------
-
-/** Remove expired timestamps from the sliding window */
-function pruneWindow(): void {
-  const cutoff = Date.now() - WINDOW_MS;
-  state.timestamps = state.timestamps.filter((t) => t > cutoff);
-}
 
 /** Sleep helper */
 const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
@@ -146,13 +265,37 @@ function idList(params: URLSearchParams): string[] {
     .filter(Boolean);
 }
 
+function toSimplePrice(
+  coins: KeylessMarketCoin[],
+  options: { include24hChange: boolean; includeMarketCap: boolean; include24hVol: boolean },
+): Record<string, Record<string, number>> {
+  const out: Record<string, Record<string, number>> = {};
+  for (const coin of coins) {
+    if (!(coin.current_price > 0)) continue;
+    const entry: Record<string, number> = { usd: coin.current_price };
+    if (options.include24hChange && coin.price_change_percentage_24h !== undefined) {
+      entry.usd_24h_change = coin.price_change_percentage_24h;
+    }
+    if (options.includeMarketCap && coin.market_cap !== undefined) {
+      entry.usd_market_cap = coin.market_cap;
+    }
+    if (options.include24hVol && coin.total_volume !== undefined) {
+      entry.usd_24h_vol = coin.total_volume;
+    }
+    out[coin.id] = entry;
+  }
+  return out;
+}
+
 /**
  * Answer a failed CoinGecko request from the keyless sources (DefiLlama and
  * CoinLore, see `keyless-market.ts`) in CoinGecko's own response shape.
  *
  * Covers `/simple/price` and `/coins/markets` in USD. Any other endpoint or
  * quote currency returns null, as does a total upstream failure, so the
- * caller's own degradation path runs instead of serving wrong data.
+ * caller's own degradation path runs instead of serving wrong data. An empty
+ * `/simple/price` object means the sources answered and know none of the ids,
+ * which is also how CoinGecko reports unknown ids.
  */
 async function tryKeylessFallback<T>(url: string): Promise<T | null> {
   try {
@@ -164,13 +307,16 @@ async function tryKeylessFallback<T>(url: string): Promise<T | null> {
       if (!currencies.includes('usd')) return null;
       const ids = idList(params);
       if (ids.length === 0) return null;
-      const data = await getKeylessSimplePrice(ids, {
+      const options = {
         include24hChange: flag(params, 'include_24hr_change'),
         includeMarketCap: flag(params, 'include_market_cap'),
         include24hVol: flag(params, 'include_24hr_vol'),
         includeLastUpdatedAt: flag(params, 'include_last_updated_at'),
-      });
-      if (!data) return null;
+      };
+      const data =
+        (await getKeylessSimplePrice(ids, options)) ??
+        // DefiLlama may be the part that is down; CoinLore alone still prices ranked coins
+        toSimplePrice(await getKeylessMarketCoins({ ids }), options);
       console.info(`[CoinGecko] Served ${Object.keys(data).length} prices from keyless fallback`);
       return data as unknown as T;
     }
@@ -202,123 +348,142 @@ async function tryKeylessFallback<T>(url: string): Promise<T | null> {
 export interface CoinGeckoFetchOptions {
   /** Next.js revalidate seconds (default 120) */
   revalidate?: number;
-  /** Fetch timeout in ms (default 15 000) */
+  /** CoinGecko timeout in ms (default and maximum 3 500) */
   timeout?: number;
   /** In-process cache TTL in seconds (default = revalidate value) */
   cacheTtl?: number;
   /** Skip in-process cache (e.g. for one-off requests) */
   skipCache?: boolean;
+  /** Stop waiting when this aborts; cached data is still served if there is any */
+  signal?: AbortSignal;
 }
+
+/** Live requests by URL, so concurrent callers share one upstream call */
+const inFlight = new Map<string, Promise<unknown>>();
 
 /**
  * Rate-limited fetch for CoinGecko endpoints.
- * 
+ *
  * - In-process stale-while-revalidate cache (shared across SSR + API)
  * - Serializes requests so only one is in flight at a time
  * - Enforces a sliding-window rate limit
- * - Respects `retry-after` headers on 429 responses
+ * - Skips CoinGecko while the circuit breaker is open
  * - Falls back to DefiLlama/CoinLore for /simple/price and /coins/markets
- * - Returns `null` on failure so pages can render gracefully with empty data
+ * - Serves last-known-good data marked `_stale: true` when all of that fails
+ * - Returns `null` within 3.5 s otherwise, so pages can render without data
  */
 export async function fetchCoinGecko<T = unknown>(
   url: string,
   options: CoinGeckoFetchOptions = {},
 ): Promise<T | null> {
-  const { revalidate = 120, timeout = 15_000, skipCache = false } = options;
+  const { revalidate = 120, skipCache = false, signal } = options;
+  const timeout = Math.min(options.timeout ?? COINGECKO_TIMEOUT_MS, COINGECKO_TIMEOUT_MS);
   const cacheTtl = options.cacheTtl ?? revalidate;
 
   // Short-circuit during build to avoid rate-limiting
   if (IS_BUILD) return null;
 
-  // --- check in-process cache first ---
-  const cacheKey = url;
-  if (!skipCache) {
-    const cached = getCached<T>(cacheKey);
-    if (cached) {
-      if (!cached.fresh) {
-        // Trigger background refresh (non-blocking)
-        enqueue(async () => {
-          const fresh = await _fetchFromCoinGecko<T>(url, revalidate, timeout);
-          if (fresh !== null) setCache(cacheKey, fresh, cacheTtl);
-        }).catch(() => {});
+  const entry = skipCache ? null : getEntry<T>(url);
+  if (entry) {
+    const age = Date.now() - entry.timestamp;
+    if (age <= entry.freshMs) return entry.data;
+    if (entry.retryAt === undefined) {
+      // Revalidate in the background; `retryAt` is set if that fails
+      void loadLive<T>(url, revalidate, timeout, cacheTtl, false);
+      return entry.data;
+    }
+    if (Date.now() < entry.retryAt) return markStale(entry.data);
+  }
+
+  const data = await untilAborted(loadLive<T>(url, revalidate, timeout, cacheTtl, skipCache), signal);
+  if (data !== null) return data;
+  if (!entry) return null;
+  console.warn(`[CoinGecko] Serving stale cache for ${logSafe(url)}`);
+  return markStale(entry.data);
+}
+
+/** Resolve to null as soon as `signal` aborts */
+function untilAborted<T>(work: Promise<T | null>, signal?: AbortSignal): Promise<T | null> {
+  if (!signal) return work;
+  if (signal.aborted) return Promise.resolve(null);
+  return new Promise((resolve, reject) => {
+    const onAbort = () => resolve(null);
+    signal.addEventListener('abort', onAbort, { once: true });
+    work.then(resolve, reject).finally(() => signal.removeEventListener('abort', onAbort));
+  });
+}
+
+/** Ask CoinGecko, then the keyless sources, and cache whichever answers. */
+function loadLive<T>(
+  url: string,
+  revalidate: number,
+  timeout: number,
+  cacheTtl: number,
+  skipCache: boolean,
+): Promise<T | null> {
+  const running = inFlight.get(url) as Promise<T | null> | undefined;
+  if (running) return running;
+
+  const load = firstAvailable<T>([
+    () => fetchFromCoinGecko<T>(url, revalidate, timeout),
+    () => tryKeylessFallback<T>(url),
+  ])
+    .then((result) => {
+      if (result === null) {
+        const entry = dataCache.get(url);
+        if (entry) entry.retryAt = Date.now() + REFRESH_RETRY_MS;
+        return null;
       }
-      return cached.data;
-    }
-  }
-
-  // --- fetch from CoinGecko ---
-  const data = await enqueue(() => _fetchFromCoinGecko<T>(url, revalidate, timeout));
-
-  if (data !== null) {
-    if (!skipCache) setCache(cacheKey, data, cacheTtl);
-    return data;
-  }
-
-  // --- CoinGecko failed: try stale cache ---
-  if (!skipCache) {
-    // getCached already returned null above if nothing cached, but the entry
-    // may have been evicted during the await. Re-check the raw map.
-    const stale = dataCache.get(cacheKey) as CacheEntry<T> | undefined;
-    if (stale) {
-      console.warn(`[CoinGecko] Serving stale cache for ${logSafe(url)}`);
-      return stale.data;
-    }
-  }
-
-  // --- keyless fallback (DefiLlama / CoinLore) ---
-  const fallback = await tryKeylessFallback<T>(url);
-  if (fallback !== null && !skipCache) {
-    // Cache the fallback data with a shorter TTL
-    setCache(cacheKey, fallback, Math.min(cacheTtl, 60));
-  }
-  return fallback;
+      // Fallback data gets a shorter TTL so CoinGecko takes over again soon
+      if (!skipCache) {
+        setCache(url, result.value, result.index === 0 ? cacheTtl : Math.min(cacheTtl, 60));
+      }
+      return result.value;
+    })
+    .finally(() => inFlight.delete(url));
+  inFlight.set(url, load);
+  return load;
 }
 
 // ---------------------------------------------------------------------------
 // Internal: raw CoinGecko fetch (no cache, no fallback)
 // ---------------------------------------------------------------------------
-async function _fetchFromCoinGecko<T>(
+async function fetchFromCoinGecko<T>(
   url: string,
   revalidate: number,
   timeout: number,
 ): Promise<T | null> {
-  // ---- wait for retry-after window if set ----
-  const backoff = coinGeckoBackoffRemaining();
-  if (backoff > 0) {
-    // If the wait is very long (>30s), don't block — return null so fallbacks kick in
-    if (backoff > 30_000) {
-      console.warn(`[CoinGecko] Retry-after ${(backoff / 1000).toFixed(0)}s too long, skipping`);
+  // Checked before queueing too, so an open breaker answers without waiting
+  if (isCoinGeckoBreakerOpen()) return null;
+  const giveUpAt = Date.now() + timeout;
+
+  return enqueue(async () => {
+    if (isCoinGeckoBreakerOpen()) return null;
+
+    recentRequests = recentRequests.filter((t) => t > Date.now() - WINDOW_MS);
+    if (recentRequests.length >= MAX_REQUESTS) {
+      console.warn('[CoinGecko] Local rate limit reached, skipping');
       return null;
     }
-    console.warn(`[CoinGecko] Waiting ${(backoff / 1000).toFixed(1)}s for retry-after`);
-    await sleep(backoff);
-  }
 
-  // ---- sliding-window gate ----
-  pruneWindow();
-  if (state.timestamps.length >= MAX_REQUESTS) {
-    const oldest = state.timestamps[0];
-    const wait = oldest + WINDOW_MS - Date.now() + 500;
-    if (wait > 30_000) {
-      console.warn(`[CoinGecko] Rate limit wait ${(wait / 1000).toFixed(0)}s too long, skipping`);
-      return null;
-    }
-    console.warn(`[CoinGecko] Rate limit window full – waiting ${(wait / 1000).toFixed(1)}s`);
-    await sleep(Math.max(wait, 0));
-    pruneWindow();
-  }
+    const gap = lastRequestTime + MIN_DELAY_MS - Date.now();
+    if (gap > 0) await sleep(gap);
 
-  // ---- enforce minimum gap between requests ----
-  const elapsed = Date.now() - lastRequestTime;
-  if (elapsed < MIN_DELAY_MS) {
-    await sleep(MIN_DELAY_MS - elapsed);
-  }
+    const remaining = giveUpAt - Date.now();
+    if (remaining < 500) return null;
 
-  // ---- make request ----
-  try {
-    state.timestamps.push(Date.now());
     lastRequestTime = Date.now();
+    recentRequests.push(lastRequestTime);
+    return withDeadline(requestCoinGecko<T>(url, revalidate, remaining), remaining);
+  });
+}
 
+async function requestCoinGecko<T>(
+  url: string,
+  revalidate: number,
+  timeout: number,
+): Promise<T | null> {
+  try {
     // Include CoinGecko demo key if available
     const headers: Record<string, string> = {
       Accept: 'application/json',
@@ -328,7 +493,7 @@ async function _fetchFromCoinGecko<T>(
       headers['x-cg-demo-api-key'] = process.env.COINGECKO_API_KEY;
     }
 
-    // retries: 0 because this module runs its own 429 back-off state below
+    // retries: 0 because a failure opens the breaker and the fallbacks answer
     const res = await resilientFetchResponse(url, {
       service: 'coingecko',
       timeoutMs: timeout,
@@ -337,9 +502,9 @@ async function _fetchFromCoinGecko<T>(
       next: { revalidate },
     });
 
-    if (res.status === 429) {
-      const backoffMs = backOffCoinGecko(res.headers.get('retry-after'));
-      console.warn(`[CoinGecko] 429 received – backing off ${backoffMs / 1000}s`);
+    if (res.status === 429 || res.status >= 500) {
+      const waitMs = openCoinGeckoBreaker(res.headers.get('retry-after'));
+      console.warn(`[CoinGecko] ${res.status} received, skipping it for ${waitMs / 1000}s`);
       return null;
     }
 
@@ -351,6 +516,8 @@ async function _fetchFromCoinGecko<T>(
     return (await res.json()) as T;
   } catch (err) {
     if ((err as Error).name === 'AbortError') {
+      // A request that queued for most of its budget says nothing about CoinGecko
+      if (timeout > COINGECKO_TIMEOUT_MS / 2) openCoinGeckoBreaker();
       console.warn(`[CoinGecko] Timeout after ${timeout}ms for ${logSafe(url)}`);
     } else {
       console.warn(`[CoinGecko] Fetch error:`, (err as Error).message);

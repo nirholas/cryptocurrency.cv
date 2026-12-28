@@ -11,8 +11,10 @@
 import { type NextRequest, NextResponse } from 'next/server';
 import { getGlobalMarketData } from '@/lib/market-data';
 
-export const runtime = 'edge';
-export const revalidate = 300;
+// Not edge: each edge route keeps its own cache and circuit breaker, which
+// multiplies upstream calls and lets routes disagree with each other.
+export const runtime = 'nodejs';
+export const dynamic = 'force-dynamic';
 
 /**
  * GET /api/market/dominance
@@ -22,14 +24,14 @@ export async function GET(_request: NextRequest): Promise<NextResponse> {
   try {
     const data = await getGlobalMarketData();
     if (!data) {
-      // getGlobalMarketData already falls back to CoinPaprika, so null means
-      // every upstream is down. Degrade to a 200 empty payload so the
-      // dominance widget renders an empty state instead of a 5xx.
+      // Null means every provider is down and nothing is cached. Degrade to a
+      // 200 empty payload so the dominance widget renders an empty state
+      // instead of a 5xx, but never let a cache keep it.
       return NextResponse.json(
         { dominance: {}, totalMarketCap: 0, timestamp: Date.now() },
         {
           headers: {
-            'Cache-Control': 'public, s-maxage=30',
+            'Cache-Control': 'no-store',
             'Access-Control-Allow-Origin': '*',
           },
         }
@@ -44,10 +46,13 @@ export async function GET(_request: NextRequest): Promise<NextResponse> {
         dominance: market_cap_percentage,
         totalMarketCap: totalMarketCapUsd,
         timestamp: Date.now(),
+        ...(data._stale && { _stale: true }),
       },
       {
         headers: {
-          'Cache-Control': 'public, s-maxage=300, stale-while-revalidate=600',
+          'Cache-Control': data._stale
+            ? 'public, s-maxage=15'
+            : 'public, s-maxage=300, stale-while-revalidate=600',
           'Access-Control-Allow-Origin': '*',
         },
       }

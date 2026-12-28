@@ -9,11 +9,14 @@
  */
 
 import { type NextRequest, NextResponse } from 'next/server';
+import { ApiError } from '@/lib/api-error';
+import { isStale } from '@/lib/coingecko';
 import { getTopCoins } from '@/lib/market-data';
 import { intParam } from '@/lib/query-params';
 
-export const runtime = 'edge';
-export const revalidate = 300;
+// Not edge: each edge route keeps its own cache and circuit breaker, which
+// multiplies upstream calls and lets routes disagree with each other.
+export const runtime = 'nodejs';
 
 /**
  * GET /api/market/losers
@@ -36,6 +39,10 @@ export async function GET(request: NextRequest): Promise<NextResponse> {
 
   try {
     const coins = await getTopCoins(limit * 4);
+    if (coins.length === 0) {
+      return ApiError.serviceUnavailable('Market data is temporarily unavailable');
+    }
+    const stale = isStale(coins);
     const losers = coins
       .filter(c => (c[sortField as keyof typeof c] as number | undefined) != null)
       .sort((a, b) =>
@@ -45,10 +52,12 @@ export async function GET(request: NextRequest): Promise<NextResponse> {
       .slice(0, limit);
 
     return NextResponse.json(
-      { losers, timeframe, count: losers.length, timestamp: Date.now() },
+      { losers, timeframe, count: losers.length, timestamp: Date.now(), ...(stale && { _stale: true }) },
       {
         headers: {
-          'Cache-Control': 'public, s-maxage=300, stale-while-revalidate=600',
+          'Cache-Control': stale
+            ? 'public, s-maxage=15'
+            : 'public, s-maxage=300, stale-while-revalidate=600',
           'Access-Control-Allow-Origin': '*',
         },
       }
