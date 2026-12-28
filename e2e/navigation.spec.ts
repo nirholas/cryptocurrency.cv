@@ -23,7 +23,7 @@
  * Footer anatomy:
  * - Trending Topics bar
  * - 4 link sections: News, Markets, Tools, Company
- * - Social icons: GitHub, Twitter / X, Discord, Telegram (via aria-label)
+ * - Social icons: GitHub, Twitter / X (via aria-label)
  * - Newsletter signup, Language selector, copyright bar
  */
 
