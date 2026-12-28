@@ -4,7 +4,7 @@
 
 Give Claude, Cursor, ChatGPT or any other [Model Context Protocol](https://modelcontextprotocol.io) client live crypto news, prices, DeFi, derivatives and on-chain data from [cryptocurrency.cv](https://cryptocurrency.cv).
 
-No API key. No account. No signup.
+Works without an API key or account, within the [rate limits](https://cryptocurrency.cv/pricing). A key raises them.
 
 ---
 
@@ -20,7 +20,9 @@ The server runs on our infrastructure at `https://cryptocurrency.cv/api/mcp` ove
 claude mcp add --transport http crypto-news https://cryptocurrency.cv/api/mcp
 ```
 
-**Claude Desktop / Cursor / Windsurf** (`claude_desktop_config.json`, `.cursor/mcp.json`, and friends)
+**Claude Desktop**: Settings, Connectors, Add custom connector, and enter `https://cryptocurrency.cv/api/mcp`. Its config file only starts local servers, so use Option 2 there.
+
+**Cursor** (`.cursor/mcp.json`; Windsurf takes the same with `serverUrl` in place of `url`)
 
 ```json
 {
@@ -30,6 +32,12 @@ claude mcp add --transport http crypto-news https://cryptocurrency.cv/api/mcp
     }
   }
 }
+```
+
+Clients that can send headers may add `X-API-Key` with a [key](https://cryptocurrency.cv/keys) for higher limits:
+
+```bash
+claude mcp add --transport http crypto-news https://cryptocurrency.cv/api/mcp --header "X-API-Key: YOUR_KEY"
 ```
 
 ### Option 2: local (stdio)
@@ -100,7 +108,7 @@ Every setting is optional.
 | Transport | Command | Use for |
 | --- | --- | --- |
 | stdio | `npm start` | Local MCP clients (Claude Desktop, Cursor, Windsurf) |
-| Streamable HTTP | `npm run start:http` | Self-hosting the HTTP endpoint yourself (`PORT`, default 8787) |
+| Streamable HTTP | `npm run start:http` | Self-hosting the HTTP endpoint yourself (`PORT`, default 3333) |
 
 The hosted endpoint at `https://cryptocurrency.cv/api/mcp` serves this same tool registry from the main Next.js app (`src/app/api/mcp/route.ts`), stateless, one server instance per request.
 
@@ -126,12 +134,12 @@ Most tools are free and unauthenticated. A few sit behind the [x402](https://cry
 | `get_breaking_news` | Breaking crypto news from the last few hours, ranked by urgency. Use for "what just happened" questions. | `GET /api/breaking` |
 | `search_news` | Full-text search across every indexed article. Pass a topic, coin, company or event. Set semantic=true for embedding-based search that matches meaning rather than exact words. | `GET /api/search` |
 | `get_article` | Fetch one article. Give an archive id or slug to read it from the archive, or give any article URL to extract its full text and metadata from the publisher page. | `GET /api/articles?id= \| GET /api/article?url=` |
-| `get_archive` | Query the historical news archive by date range, ticker, source, sentiment or keyword. Every article carries market context (price at publish time). | `GET /api/archive` |
+| `get_archive` | Query the historical news archive by date range, ticker, source, sentiment or keyword. Coverage starts in September 2017; the response names the exact range. Many entries are Chinese-language newswire items. | `GET /api/archive` |
 | `get_archive_stats` | Coverage statistics for the historical archive: article counts, date range, sources and categories. | `GET /api/archive?stats=true` |
 | `get_regulatory_news` | Regulatory and legal developments: SEC, CFTC, MiCA, court rulings, enforcement. Filter by jurisdiction, agency, sector or lookback window, or ask for jurisdiction profiles, agencies, deadlines or an intelligence summary. | `GET /api/regulatory` |
 | `get_portfolio_news` | News for a specific set of holdings, optionally with live prices for each coin. Use when the user names the coins they hold. | `GET /api/portfolio` |
 | `get_daily_digest` | A compiled digest of the most important stories over the last 6, 12 or 24 hours, in full, brief or newsletter form. | `GET /api/digest` |
-| `list_categories` | Every news category the API understands, with article counts. Use the ids as the category argument of get_latest_news. | `GET /api/news/categories` |
+| `list_categories` | Every news category the API understands, with source counts. Use the ids as the category argument of get_latest_news. | `GET /api/news/categories` |
 
 ### Analysis (6)
 
@@ -142,7 +150,7 @@ Most tools are free and unauthenticated. A few sit behind the [x402](https://cry
 | `get_sentiment` | AI sentiment for one asset or the whole market: score, confidence, and the headlines that drove it. | `GET /api/sentiment` |
 | `analyze_news` | Recent articles with topic classification and sentiment labels, filterable by topic or sentiment. Good for "show me bearish regulation stories". | `GET /api/analyze` |
 | `get_trading_signals` | News-derived trading signals with direction, confidence and the evidence behind each. Filter by ticker or minimum confidence. | `GET /api/signals` |
-| `get_social_sentiment` | Aggregate social-media sentiment (X, Reddit, Telegram) across the market. | `GET /api/social/sentiment` |
+| `get_social_sentiment` | Social sentiment for one coin or the whole market from StockTwits and Reddit posts, news wording and the Fear & Greed Index. The inputs field counts what each source contributed. | `GET /api/social/sentiment` |
 
 ### Market (12)
 
@@ -159,7 +167,7 @@ Most tools are free and unauthenticated. A few sit behind the [x402](https://cry
 | `get_top_gainers` | Best-performing coins over 1h, 24h or 7d. | `GET /api/market/gainers` |
 | `get_top_losers` | Worst-performing coins over 1h, 24h or 7d. | `GET /api/market/losers` |
 | `search_coins` | Resolve a name, symbol or partial string to CoinGecko coin ids. Use before price or chart tools when you only know a ticker. | `GET /api/market/search` |
-| `get_market_dominance` | Market-cap dominance split across BTC, ETH, stablecoins and the rest. | `GET /api/market/dominance` |
+| `get_market_dominance` | Market-cap dominance split across BTC, ETH and other leading coins, with total market cap. | `GET /api/market/dominance` |
 
 ### DeFi (6)
 
@@ -176,7 +184,7 @@ Most tools are free and unauthenticated. A few sit behind the [x402](https://cry
 
 | Tool | Does | Calls |
 | --- | --- | --- |
-| `get_funding_rates` | Perpetual futures funding rates across Binance, Bybit, OKX and Hyperliquid, with cross-exchange spreads. Positive means longs pay shorts. | `GET /api/funding` |
+| `get_funding_rates` | Perpetual futures funding rates across Binance, Bybit, OKX, Bitget, Hyperliquid and dYdX, with cross-exchange spreads. Positive means longs pay shorts. | `GET /api/funding` |
 | `get_liquidations` | Recent forced liquidations across exchanges: totals, long/short split and largest events. | `GET /api/liquidations` |
 | `get_derivatives` | Perpetual and futures tickers: open interest, volume, funding and basis across major venues. | `GET /api/derivatives` |
 | `get_options_data` | Options market for BTC or ETH: dashboard, flow, volatility surface, max pain or gamma views. limit caps the trades listed in the dashboard and flow views. | `GET /api/options` |
@@ -187,10 +195,10 @@ Most tools are free and unauthenticated. A few sit behind the [x402](https://cry
 
 | Tool | Does | Calls |
 | --- | --- | --- |
-| `get_whale_alerts` | Large on-chain transfers between wallets and exchanges, with USD value and direction, across major chains. | `GET /api/whale-alerts` |
-| `get_exchange_flows` | Net inflow/outflow of an asset to and from centralised exchanges, a classic accumulation or distribution signal. | `GET /api/onchain/exchange-flows` |
+| `get_whale_alerts` | Large BTC and ETH transfers from the newest blocks, with USD value and, when an exchange is involved, direction. | `GET /api/whale-alerts` |
+| `get_exchange_flows` | Inflow, outflow and net flow of an asset to and from centralised exchanges over the last complete day, a classic accumulation or distribution signal. | `GET /api/onchain/exchange-flows` |
 | `get_token_unlocks` | Upcoming token unlock schedules with amounts, USD value and share of circulating supply. calendar=true groups them by date. | `GET /api/unlocks` |
-| `get_events_calendar` | Upcoming crypto events: conferences, hard forks, mainnet launches, token unlocks, macro dates. | `GET /api/events` |
+| `get_events_calendar` | Upcoming crypto events: conferences, network upgrades, token unlocks, macro dates and halvings. | `GET /api/events` |
 | `get_airdrops` | Upcoming, active and ended airdrops with eligibility notes and estimated value. | `GET /api/airdrops` |
 
 ### Reference (5)
@@ -200,7 +208,7 @@ Most tools are free and unauthenticated. A few sit behind the [x402](https://cry
 | `get_exchanges` | Exchange directory ranked by trust score or volume: 24h volume, trust score, year established, country. | `GET /api/exchanges` |
 | `list_sources` | The news sources the aggregator indexes: key (usable as the source argument elsewhere), name, category, tier and feed URL. Filter by category, tier or search text. Returns 50 per page by default; when hasMore is true, call again with a higher offset. | `GET /api/sources` |
 | `get_source_health` | Health of the API and each upstream feed: status, latency, last successful fetch, failing sources. | `GET /api/health` |
-| `get_macro_indicators` | Macro backdrop for crypto: rates, CPI, DXY, equities and their correlation with BTC. | `GET /api/macro` |
+| `get_macro_indicators` | Macro backdrop for crypto: Federal Reserve rate, Treasury yields and other headline indicators, with a risk-appetite reading. | `GET /api/macro` |
 | `get_glossary` | Look up a crypto term or browse a glossary category. | `GET /api/glossary` |
 
 ### AI (3)
@@ -215,7 +223,7 @@ Most tools are free and unauthenticated. A few sit behind the [x402](https://cry
 
 | Tool | Does | Calls |
 | --- | --- | --- |
-| `get_rss_feeds` | RSS, Atom and OPML feed URLs for the news categories. Pass fetch=true to return the XML of one feed instead of just its URL. | `GET /api/rss \| GET /api/atom \| GET /api/opml` |
+| `get_rss_feeds` | RSS, Atom and OPML feed URLs, one feed per news category plus "all". Pass fetch=true to return the XML of the chosen feed instead of the list of URLs. | `GET /api/feeds \| GET /api/rss` |
 | `list_endpoints` | Discover the REST API behind these tools: the live OpenAPI path list (optionally filtered) plus the endpoint each MCP tool maps to. | `GET /api/openapi.json` |
 
 ### Provenance (4)

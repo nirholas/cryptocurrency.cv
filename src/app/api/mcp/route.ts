@@ -17,7 +17,8 @@
  * horizontally. Tools proxy the public REST API on this origin with the same
  * auth, x402 and rate-limit rules as any other anonymous caller. Each request
  * carries the MCP client's address, signed, so that the limits count against
- * that client and not against this server, which every client would share.
+ * that client and not against this server, which every client would share. A key
+ * of this API sent with the MCP connection is passed on, so its tier applies.
  *
  * @module app/api/mcp
  */
@@ -58,7 +59,7 @@ const USER_AGENT = 'cryptocurrency.cv-mcp/1.0';
 const CORS_HEADERS: Record<string, string> = {
   'Access-Control-Allow-Origin': '*',
   'Access-Control-Allow-Methods': 'GET, POST, DELETE, OPTIONS',
-  'Access-Control-Allow-Headers': 'Content-Type, Accept, Authorization, Mcp-Session-Id, Mcp-Protocol-Version, Last-Event-ID',
+  'Access-Control-Allow-Headers': 'Content-Type, Accept, Authorization, X-API-Key, Mcp-Session-Id, Mcp-Protocol-Version, Last-Event-ID',
   'Access-Control-Expose-Headers': 'Mcp-Session-Id, Mcp-Protocol-Version',
   'Access-Control-Max-Age': '86400',
 };
@@ -111,7 +112,7 @@ const PROMPTS: readonly PromptDefinition[] = [
         '1. get_market_overview and get_fear_greed_index (days=2) for the macro snapshot.',
         '2. get_top_gainers and get_top_losers (limit=5) for movers.',
         '3. get_breaking_news, then get_crypto_news (limit=15, sort="impact") for stories.',
-        '4. get_trending_topics (limit=8) and get_narratives (limit=8) for themes.',
+        '4. get_trending_topics (limit=8) and get_narratives for themes.',
         '5. get_funding_rates (symbol="BTCUSDT") and get_liquidations for positioning.',
         '6. get_events_calendar (limit=8) and get_token_unlocks (limit=5) for the week ahead.',
         '',
@@ -132,7 +133,7 @@ const PROMPTS: readonly PromptDefinition[] = [
         '2. get_coin_detail for current market data and get_price_chart (range="30d") for the trend; summarise the 7d and 30d move.',
         '3. search_crypto_news (keywords=coin name, limit=15) and get_ai_sentiment (asset=ticker) for the news picture.',
         '4. get_funding_rates (symbol=<TICKER>USDT) and get_derivatives for positioning, if the coin has perps.',
-        "5. get_token_unlocks (project=coin) for supply overhangs and get_whale_alerts (limit=50), keeping only transfers on the coin's chain, for large flows.",
+        "5. get_token_unlocks (project=coin) for supply overhangs and get_whale_alerts (coin=ticker, only for eth, usdt, usdc and btc) for large flows.",
         '',
         'Deliver: what the coin is and why it is in the news; price and volume context with numbers; the three most important recent developments with sources; sentiment and positioning; supply and unlock risks; and a balanced bull/bear summary. Every claim must trace to a tool result.',
       ].join('\n'),
@@ -201,7 +202,13 @@ async function readOpenApi(): Promise<string> {
   return response.text();
 }
 
-function createServer(clientIp: string): Server {
+/** The caller's key for this API, if any. Other bearer tokens are not ours to pass on. */
+function callerKey(request: Request): Record<string, string> {
+  const key = request.headers.get('x-api-key') || request.headers.get('authorization')?.replace(/^Bearer\s+/i, '');
+  return key?.startsWith('cda_') ? { 'X-API-Key': key } : {};
+}
+
+function createServer(clientIp: string, apiKey: Record<string, string>): Server {
   const server = new Server(
     { name: MCP_SERVER_NAME, version: MCP_SERVER_VERSION },
     {
@@ -223,7 +230,7 @@ function createServer(clientIp: string): Server {
     const result = await executeTool(tool, request.params.arguments ?? {}, {
       apiBase: apiBase(),
       userAgent: USER_AGENT,
-      headers: { [RELAYED_IP_HEADER]: await signRelayedIp(clientIp) },
+      headers: { ...apiKey, [RELAYED_IP_HEADER]: await signRelayedIp(clientIp) },
     });
     return { content: result.content, isError: result.isError };
   });
@@ -266,7 +273,7 @@ function withCors(response: Response): Response {
 }
 
 async function handle(request: Request): Promise<Response> {
-  const server = createServer(getClientIp(request));
+  const server = createServer(getClientIp(request), callerKey(request));
   const transport = new WebStandardStreamableHTTPServerTransport({
     sessionIdGenerator: undefined,
     enableJsonResponse: true,

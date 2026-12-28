@@ -2,8 +2,8 @@
  * HTTP client for the cryptocurrency.cv REST API.
  *
  * One place owns the base URL, the optional API key, the timeout (10 s unless
- * a tool declares its own), the single retry on 502 / 503 / 504 / network
- * failure, the size cap on results, and the translation of every failure into
+ * a tool declares its own), the single retry on a quick 502 / 503 / 504 /
+ * network failure, the size cap on results, and the translation of every failure into
  * a short human-readable sentence. Tool handlers never see a stack trace and
  * never leak one to the model.
  */
@@ -126,7 +126,7 @@ function describePayment(parsed: unknown, url: string): string {
   return (
     `Payment required for ${url}${what}: this endpoint is paid via x402` +
     (price ? ` at ${price} per request` : '') +
-    '. Set CRYPTO_NEWS_API_KEY to a key from https://cryptocurrency.cv/api/keys or call it with an x402-capable client.'
+    '. Set CRYPTO_NEWS_API_KEY to a key from https://cryptocurrency.cv/keys or call it with an x402-capable client.'
   );
 }
 
@@ -186,18 +186,24 @@ function networkMessage(config: ApiConfig, request: ApiRequest, error: unknown, 
 }
 
 const RETRY_DELAY_MS = 500;
+/** Only failures that came back this quickly are retried. */
+const RETRY_WINDOW_MS = 3_000;
 
 /**
  * Performs one API call with a single retry on 502, 503, 504 or a network
- * failure. A timeout is never retried: the caller has already waited the full
- * budget. Resolves with the response for 2xx; rejects with ApiError otherwise.
+ * failure. A timeout or a slow failure is never retried: the caller has already
+ * waited, and the second attempt would wait as long again. Resolves with the response for 2xx; rejects with ApiError otherwise.
  */
 export async function apiRequest(config: ApiConfig, request: ApiRequest): Promise<ApiResponse> {
   const url = buildUrl(config, request.path, request.query);
   let lastError: unknown;
   let lastResponse: ApiResponse | undefined;
+  const startedAt = Date.now();
   for (let attemptNo = 0; attemptNo < 2; attemptNo += 1) {
-    if (attemptNo > 0) await new Promise((resolve) => setTimeout(resolve, RETRY_DELAY_MS));
+    if (attemptNo > 0) {
+      if (Date.now() - startedAt > RETRY_WINDOW_MS) break;
+      await new Promise((resolve) => setTimeout(resolve, RETRY_DELAY_MS));
+    }
     try {
       const response = await attempt(config, request);
       if (response.status >= 200 && response.status < 300) return response;

@@ -42,7 +42,7 @@ const ADDED: Array<[name: string, args: ToolArgs, request: string]> = [
   ['get_derivatives', {}, '/api/market/derivatives'],
   ['get_dex_volumes', { chain: 'base' }, '/api/dex-volumes?chain=base&top=20'],
   ['get_market_dominance', {}, '/api/market/dominance'],
-  ['get_narratives', { emerging: true }, '/api/narratives?limit=20&emerging=true'],
+  ['get_narratives', { emerging: true }, '/api/narratives?limit=50&emerging=true'],
   ['get_ohlc', { coin: 'bitcoin', days: 7 }, '/api/ohlc?coinId=bitcoin&days=7'],
   ['get_price_chart', { coin: 'ethereum' }, '/api/charts?coin=ethereum&range=24h'],
   ['get_source_feed_health', { summary_only: true }, '/api/sources/health?summary=1'],
@@ -52,7 +52,7 @@ const ADDED: Array<[name: string, args: ToolArgs, request: string]> = [
   ['get_story', { id: 'kvg38rbchm4h' }, '/api/stories/kvg38rbchm4h'],
   ['get_top_gainers', {}, '/api/market/gainers?limit=10&timeframe=24h'],
   ['get_top_losers', { timeframe: '7d' }, '/api/market/losers?limit=10&timeframe=7d'],
-  ['get_trading_signals', { ticker: 'BTC' }, '/api/signals?ticker=BTC&min_confidence=50&limit=20'],
+  ['get_trading_signals', { ticker: 'BTC' }, '/api/signals?ticker=BTC&limit=30'],
   ['list_categories', {}, '/api/news/categories'],
   ['list_endpoints', { filter: 'defi' }, '/api/openapi.json'],
   ['list_sources', { category: 'defi', offset: 50 }, '/api/sources?category=defi'],
@@ -82,8 +82,8 @@ afterEach(() => {
 });
 
 describe('v4 parity', () => {
-  it('is version 4.1.0', () => {
-    expect(MCP_SERVER_VERSION).toBe('4.1.0');
+  it('is version 4.2.0', () => {
+    expect(MCP_SERVER_VERSION).toBe('4.2.0');
   });
 
   it.each(ADDED)('lists %s and maps it to its route', (name, args, request) => {
@@ -157,8 +157,14 @@ describe('parameter forwarding', () => {
     expect(requestPath('get_orderbook', { exchange: 'kraken' })).toContain('exchanges=kraken');
   });
 
+  it('translates sentiment into the words the archive uses', () => {
+    expect(requestPath('get_archive', { sentiment: 'bullish', limit: 1 })).toBe('/api/archive?sentiment=positive&limit=1');
+    expect(requestPath('get_archive', { sentiment: 'neutral', limit: 1 })).toBe('/api/archive?sentiment=neutral&limit=1');
+    expect(requestPath('analyze_news', { sentiment: 'bullish', limit: 1 })).toBe('/api/analyze?limit=1&sentiment=bullish');
+  });
+
   it('leaves false flags out', () => {
-    expect(requestPath('get_top_coins')).toBe('/api/market/coins');
+    expect(requestPath('get_top_coins')).toBe('/api/market/coins?limit=50');
     expect(requestPath('get_stablecoins', { chains: false })).toBe('/api/stablecoins?limit=20');
   });
 
@@ -234,6 +240,28 @@ describe('executeTool results', () => {
     expect(JSON.parse((await run('list_sources', {}, { sources })).text)).toMatchObject({ offset: 0, limit: 50, hasMore: true });
   });
 
+  it('says when a call timed out, and does not repeat it', async () => {
+    const fetchImpl = vi.fn(async () => {
+      throw new DOMException('late', 'TimeoutError');
+    });
+    const result = await executeTool(tool('get_gas_prices'), {}, {
+      apiBase: 'https://cryptocurrency.cv',
+      userAgent: 'test',
+      fetchImpl,
+    });
+    expect(fetchImpl).toHaveBeenCalledTimes(1);
+    expect(result).toMatchObject({ isError: true, content: [{ text: expect.stringContaining('did not answer in time') }] });
+  });
+
+  it('says how to raise the limit after a 429', async () => {
+    const result = await executeTool(tool('get_gas_prices'), {}, {
+      apiBase: 'https://cryptocurrency.cv',
+      userAgent: 'test',
+      fetchImpl: async () => Response.json({ error: 'Too many requests' }, { status: 429 }),
+    });
+    expect(result).toMatchObject({ isError: true, content: [{ text: expect.stringContaining('X-API-Key') }] });
+  });
+
   it('summarizes the OpenAPI spec', async () => {
     const spec = { paths: { '/api/defi': { get: { summary: 'DeFi news' } }, '/api/news': { get: {} } } };
     const parsed = JSON.parse((await run('list_endpoints', { filter: 'DEFI' }, spec)).text);
@@ -270,7 +298,7 @@ describe('POST /api/mcp', () => {
       capabilities: {},
       clientInfo: { name: 'test', version: '1.0' },
     });
-    expect(result.serverInfo.version).toBe('4.1.0');
+    expect(result.serverInfo.version).toBe('4.2.0');
     expect(result.capabilities).toMatchObject({ tools: {}, resources: {}, prompts: {} });
   });
 
@@ -307,6 +335,24 @@ describe('POST /api/mcp', () => {
     expect(first.slice(0, 20)).not.toContain(true);
     expect(first[20]).toBe(true);
     expect(await call('203.0.113.51')).toBe(false);
+  });
+
+  it.each([
+    [{ 'X-API-Key': 'cda_free_example' }, 'cda_free_example'],
+    [{ Authorization: 'Bearer cda_pro_example' }, 'cda_pro_example'],
+    [{ Authorization: 'Bearer another-service' }, null],
+  ])('passes on only a key of this API: %j', async (headers, expected) => {
+    const fetchMock = vi.spyOn(globalThis, 'fetch').mockImplementation(async () => Response.json({ ok: true }));
+    await POST(
+      new Request('https://cryptocurrency.cv/api/mcp', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Accept: 'application/json, text/event-stream', ...(headers as Record<string, string>) },
+        body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'get_gas_prices', arguments: {} } }),
+      }),
+    );
+    const sent = new Headers(fetchMock.mock.calls[0][1]?.headers);
+    expect(sent.get('x-api-key')).toBe(expected);
+    expect(sent.has('authorization')).toBe(false);
   });
 
   it('lists the three prompts', async () => {

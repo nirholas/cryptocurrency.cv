@@ -1,27 +1,31 @@
 name: free-crypto-news
-description: Real-time crypto news, market data, and AI sentiment analysis from 300+ sources. Free, no API key required.
+description: Real-time crypto news, market data and sentiment from 300+ sources. Works without an API key, within rate limits.
 author: nirholas
 repository: https://github.com/nirholas/cryptocurrency.cv
-install: npx @nirholas/free-crypto-news-mcp
+install: npx -y @nirholas/free-crypto-news-mcp
 category: finance
 tags:
   - cryptocurrency
   - news
   - market-data
   - sentiment-analysis
+  - defi
   - ai
-  - free
-  - no-api-key
+# A selection. mcp/README.md lists every tool.
 tools:
   - name: get_latest_news
-    description: Get latest crypto news with optional category/source filters
+    description: Latest crypto news, with category and source filters
   - name: search_news
-    description: Search crypto news articles by keyword
-  - name: get_market_data
-    description: Get cryptocurrency market prices and data
+    description: Search recent crypto news
+  - name: get_archive
+    description: Historical news from September 2017
+  - name: get_coin_prices
+    description: Current prices with market cap and 24h change
+  - name: get_market_overview
+    description: Total market cap, volume and dominance
   - name: get_sentiment
-    description: Get AI-powered sentiment analysis for any crypto asset
-  - name: get_trending
-    description: Get currently trending crypto topics
+    description: Sentiment of recent news for an asset
+  - name: get_trending_topics
+    description: Topics trending in the news
   - name: get_fear_greed
-    description: Get the Crypto Fear & Greed Index
+    description: Crypto Fear & Greed Index

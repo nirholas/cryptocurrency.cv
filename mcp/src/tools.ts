@@ -60,7 +60,7 @@ export const NEWS_CATEGORIES = [
   'stablecoin', 'geopolitical', 'security', 'developer', 'layer2', 'solana', 'trading',
 ] as const;
 
-export const RSS_FEEDS = ['all', 'bitcoin', 'defi'] as const;
+export const RSS_FEED_EXAMPLES = ['all', 'bitcoin', 'ethereum', 'defi', 'solana', 'layer2', 'stablecoin', 'etf'] as const;
 
 const limit = (max: number, def: number, what = 'items') =>
   z.number().int().min(1).max(max).default(def).describe(`Maximum ${what} to return (1-${max})`);
@@ -176,6 +176,7 @@ export const TOOLS: ReadonlyArray<ToolDefinition> = [
       'Fetch one article. Give an archive id or slug to read it from the archive, or give any article URL to extract its full text and metadata from the publisher page.',
     group: 'News',
     endpoint: 'GET /api/articles?id= | GET /api/article?url=',
+    timeoutMs: AI_TIMEOUT_MS,
     input: {
       id: z.string().max(200).optional().describe('Archive article id'),
       slug: z.string().max(200).optional().describe('Archive article slug'),
@@ -192,8 +193,9 @@ export const TOOLS: ReadonlyArray<ToolDefinition> = [
     name: 'get_archive',
     title: 'Historical archive',
     description:
-      'Query the historical news archive by date range, ticker, source, sentiment or keyword. Every article carries market context (price at publish time).',
+      'Query the historical news archive by date range, ticker, source, sentiment or keyword. Coverage starts in September 2017; the response names the exact range. Many entries are Chinese-language newswire items.',
     group: 'News',
+    timeoutMs: AI_TIMEOUT_MS,
     endpoint: 'GET /api/archive',
     input: {
       start_date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional().describe('Start date YYYY-MM-DD'),
@@ -212,7 +214,8 @@ export const TOOLS: ReadonlyArray<ToolDefinition> = [
         q: a.query,
         ticker: a.ticker,
         source: a.source,
-        sentiment: a.sentiment,
+        // The archive labels articles positive or negative.
+        sentiment: a.sentiment && { bullish: 'positive', bearish: 'negative', neutral: 'neutral' }[a.sentiment],
         limit: a.limit,
         offset: a.offset || undefined,
       }),
@@ -222,6 +225,7 @@ export const TOOLS: ReadonlyArray<ToolDefinition> = [
     title: 'Archive statistics',
     description: 'Coverage statistics for the historical archive: article counts, date range, sources and categories.',
     group: 'News',
+    timeoutMs: AI_TIMEOUT_MS,
     endpoint: 'GET /api/archive?stats=true',
     input: {},
     run: (_a, ctx) => ctx.get('/api/archive', { stats: 'true' }),
@@ -282,7 +286,7 @@ export const TOOLS: ReadonlyArray<ToolDefinition> = [
   define({
     name: 'list_categories',
     title: 'News categories',
-    description: 'Every news category the API understands, with article counts. Use the ids as the category argument of get_latest_news.',
+    description: 'Every news category the API understands, with source counts. Use the ids as the category argument of get_latest_news.',
     group: 'News',
     endpoint: 'GET /api/news/categories',
     input: {},
@@ -309,7 +313,7 @@ export const TOOLS: ReadonlyArray<ToolDefinition> = [
     endpoint: 'GET /api/narratives',
     timeoutMs: AI_TIMEOUT_MS,
     input: {
-      limit: limit(80, 20, 'narratives'),
+      limit: limit(80, 50, 'headlines to analyse, not narratives returned'),
       emerging: z.boolean().default(false).describe('Only emerging narratives'),
     },
     run: (a, ctx) => ctx.get('/api/narratives', { limit: a.limit, emerging: a.emerging ? 'true' : undefined }),
@@ -350,19 +354,27 @@ export const TOOLS: ReadonlyArray<ToolDefinition> = [
     timeoutMs: AI_TIMEOUT_MS,
     input: {
       ticker: z.string().max(16).optional().describe('Coin symbol filter, e.g. BTC'),
-      min_confidence: z.number().int().min(0).max(100).default(50).describe('Minimum confidence percentage'),
-      limit: limit(50, 20, 'signals'),
+      min_confidence: z
+        .number()
+        .int()
+        .min(0)
+        .max(100)
+        .optional()
+        .describe('Leave out signals below this confidence percentage. Signals read from headlines without AI rarely pass 50'),
+      limit: limit(50, 30, 'headlines to analyse, not signals returned'),
     },
     run: (a, ctx) => ctx.get('/api/signals', { ticker: a.ticker, min_confidence: a.min_confidence, limit: a.limit }),
   }),
   define({
     name: 'get_social_sentiment',
     title: 'Social sentiment',
-    description: 'Aggregate social-media sentiment (X, Reddit, Telegram) across the market.',
+    description: 'Social sentiment for one coin or the whole market from StockTwits and Reddit posts, news wording and the Fear & Greed Index. The inputs field counts what each source contributed.',
     group: 'Analysis',
     endpoint: 'GET /api/social/sentiment',
-    input: {},
-    run: (_a, ctx) => ctx.get('/api/social/sentiment'),
+    input: {
+      coin: z.string().max(16).optional().describe('Coin symbol, e.g. BTC. Omit for the whole market'),
+    },
+    run: (a, ctx) => ctx.get('/api/social/sentiment', { coin: a.coin }),
   }),
 
   define({
@@ -491,7 +503,7 @@ export const TOOLS: ReadonlyArray<ToolDefinition> = [
   define({
     name: 'get_market_dominance',
     title: 'Market dominance',
-    description: 'Market-cap dominance split across BTC, ETH, stablecoins and the rest.',
+    description: 'Market-cap dominance split across BTC, ETH and other leading coins, with total market cap.',
     group: 'Market',
     endpoint: 'GET /api/market/dominance',
     input: {},
@@ -512,6 +524,7 @@ export const TOOLS: ReadonlyArray<ToolDefinition> = [
     title: 'DeFi yields',
     description: 'Yield opportunities with APY, TVL, chain and project. Filter by chain, project, APY band, minimum TVL or stablecoin-only pools.',
     group: 'DeFi',
+    timeoutMs: AI_TIMEOUT_MS,
     endpoint: 'GET /api/defi/yields',
     input: {
       chain: z.string().max(32).optional().describe('Chain filter, e.g. ethereum, arbitrum, solana, base'),
@@ -579,12 +592,12 @@ export const TOOLS: ReadonlyArray<ToolDefinition> = [
   define({
     name: 'get_funding_rates',
     title: 'Funding rates',
-    description: 'Perpetual futures funding rates across Binance, Bybit, OKX and Hyperliquid, with cross-exchange spreads. Positive means longs pay shorts.',
+    description: 'Perpetual futures funding rates across Binance, Bybit, OKX, Bitget, Hyperliquid and dYdX, with cross-exchange spreads. Positive means longs pay shorts.',
     group: 'Derivatives',
     endpoint: 'GET /api/funding',
     input: {
       symbol: z.string().max(20).optional().describe('Pair filter, e.g. BTCUSDT'),
-      exchange: z.enum(['binance', 'bybit', 'okx', 'hyperliquid']).optional(),
+      exchange: z.enum(['binance', 'bybit', 'okx', 'bitget', 'hyperliquid', 'dydx']).optional(),
       min_spread: z.number().min(0).default(0).describe('Only pairs whose cross-exchange spread exceeds this (percent)'),
       limit: limit(200, 50, 'rows'),
     },
@@ -657,11 +670,12 @@ export const TOOLS: ReadonlyArray<ToolDefinition> = [
   define({
     name: 'get_whale_alerts',
     title: 'Whale alerts',
-    description: 'Large on-chain transfers between wallets and exchanges, with USD value and direction, across major chains.',
+    description:
+      'Large BTC and ETH transfers from the newest blocks, with USD value and, when an exchange is involved, direction.',
     group: 'On-chain',
     endpoint: 'GET /api/whale-alerts',
     input: {
-      blockchain: z.string().max(32).default('all').describe('Chain filter, e.g. bitcoin, ethereum, solana, or all'),
+      blockchain: z.enum(['all', 'ethereum', 'bitcoin']).default('all').describe('bitcoin for BTC, ethereum for ETH'),
       min_value: z.number().int().min(0).default(1_000_000).describe('Minimum transfer value in USD'),
       limit: limit(100, 20, 'transfers'),
     },
@@ -670,7 +684,7 @@ export const TOOLS: ReadonlyArray<ToolDefinition> = [
   define({
     name: 'get_exchange_flows',
     title: 'Exchange flows',
-    description: 'Net inflow/outflow of an asset to and from centralised exchanges, a classic accumulation or distribution signal.',
+    description: 'Inflow, outflow and net flow of an asset to and from centralised exchanges over the last complete day, a classic accumulation or distribution signal.',
     group: 'On-chain',
     endpoint: 'GET /api/onchain/exchange-flows',
     input: {
@@ -694,12 +708,12 @@ export const TOOLS: ReadonlyArray<ToolDefinition> = [
   define({
     name: 'get_events_calendar',
     title: 'Events calendar',
-    description: 'Upcoming crypto events: conferences, hard forks, mainnet launches, token unlocks, macro dates.',
+    description: 'Upcoming crypto events: conferences, network upgrades, token unlocks, macro dates and halvings.',
     group: 'On-chain',
     endpoint: 'GET /api/events',
     input: {
-      category: z.string().max(32).optional().describe('Event category, e.g. conference, hardfork, unlock, launch'),
-      importance: z.string().max(16).optional().describe('Importance filter, e.g. high'),
+      category: z.string().max(32).optional().describe('Event category: conference, upgrade, macro, halving or unlock'),
+      importance: z.string().max(16).optional().describe('Importance filter: critical, high, medium or low'),
       limit: limit(100, 20, 'events'),
     },
     run: (a, ctx) => ctx.get('/api/events', { category: a.category, importance: a.importance, limit: a.limit }),
@@ -780,7 +794,7 @@ export const TOOLS: ReadonlyArray<ToolDefinition> = [
   define({
     name: 'get_macro_indicators',
     title: 'Macro indicators',
-    description: 'Macro backdrop for crypto: rates, CPI, DXY, equities and their correlation with BTC.',
+    description: 'Macro backdrop for crypto: Federal Reserve rate, Treasury yields and other headline indicators, with a risk-appetite reading.',
     group: 'Reference',
     endpoint: 'GET /api/macro',
     input: {},
@@ -794,7 +808,7 @@ export const TOOLS: ReadonlyArray<ToolDefinition> = [
     endpoint: 'GET /api/glossary',
     input: {
       query: z.string().max(64).optional().describe('Term to define, e.g. "impermanent loss"'),
-      category: z.string().max(32).optional().describe('Category filter, e.g. trading, defi, blockchain'),
+      category: z.string().max(32).optional().describe('Category filter: basics, blockchain, culture, defi, governance, mining, nfts, security or trading'),
       limit: limit(100, 20, 'terms'),
     },
     run: (a, ctx) => ctx.get('/api/glossary', { q: a.query, category: a.category, limit: a.limit }),
@@ -843,28 +857,33 @@ export const TOOLS: ReadonlyArray<ToolDefinition> = [
   define({
     name: 'get_rss_feeds',
     title: 'RSS feed URLs',
-    description: 'RSS, Atom and OPML feed URLs for the news categories. Pass fetch=true to return the XML of one feed instead of just its URL.',
+    description:
+      'RSS, Atom and OPML feed URLs, one feed per news category plus "all". Pass fetch=true to return the XML of the chosen feed instead of the list of URLs.',
     group: 'Feeds & Discovery',
-    endpoint: 'GET /api/rss | GET /api/atom | GET /api/opml',
+    endpoint: 'GET /api/feeds | GET /api/rss',
     input: {
-      feed: z.enum(RSS_FEEDS).default('all'),
+      feed: z
+        .string()
+        .max(32)
+        .regex(/^[a-z0-9_-]+$/, 'Feed slugs are lowercase, e.g. "bitcoin"')
+        .default('all')
+        .describe(`Feed slug, e.g. ${RSS_FEED_EXAMPLES.join(', ')}. The URL list names every slug`),
       fetch: z.boolean().default(false).describe('Download the RSS XML for the chosen feed'),
       limit: limit(50, 20, 'items when fetching'),
     },
     run: async (a, ctx) => {
-      const base = ctx.config.baseUrl;
       if (a.fetch) {
         return ctx.getText('/api/rss', { feed: a.feed, limit: a.limit }, 'application/rss+xml, application/xml, text/xml');
       }
-      return {
-        feeds: RSS_FEEDS.map((feed) => ({
-          feed,
-          rss: `${base}/api/rss?feed=${feed}`,
-          atom: `${base}/api/atom?feed=${feed}`,
-        })),
-        opml: `${base}/api/opml`,
-        selected: { feed: a.feed, rss: `${base}/api/rss?feed=${a.feed}&limit=${a.limit}` },
-      };
+      const base = ctx.config.baseUrl;
+      const { feeds = [] } = (await ctx.get('/api/feeds')) as { feeds?: Array<{ slug: string; name?: string }> };
+      const urls = feeds.map(({ slug, name }) => ({
+        feed: slug,
+        name,
+        rss: `${base}/api/rss?feed=${slug}`,
+        atom: `${base}/api/atom?feed=${slug}`,
+      }));
+      return { selected: urls.find(({ feed }) => feed === a.feed), feeds: urls, opml: `${base}/api/opml` };
     },
   }),
   define({

@@ -9,12 +9,12 @@
     "subfolder": "mcp"
   },
   "websiteUrl": "https://cryptocurrency.cv",
-  "version": "4.0.1",
+  "version": "4.2.0",
   "packages": [
     {
       "registryType": "npm",
       "identifier": "@nirholas/free-crypto-news-mcp",
-      "version": "4.0.1",
+      "version": "4.2.0",
       "transport": {
         "type": "stdio"
       }
