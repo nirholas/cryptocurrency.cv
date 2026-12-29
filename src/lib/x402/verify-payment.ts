@@ -25,6 +25,7 @@
  * @module lib/x402/verify-payment
  */
 
+import { facilitatorAuthHeaders } from './cdp-auth';
 import { FACILITATOR_URL, RECEIVE_ADDRESS } from './config';
 import { buildPaymentRequirement, type PaymentRequirement } from './payment-required';
 import { createLogger } from '@/lib/logger';
@@ -126,11 +127,16 @@ async function callFacilitator(
   requirement: PaymentRequirement,
   timeoutMs: number,
 ): Promise<{ status: number; ok: boolean; result: Record<string, unknown> }> {
-  const response = await fetch(`${FACILITATOR_URL.replace(/\/$/, '')}/${step}`, {
+  const url = `${FACILITATOR_URL.replace(/\/$/, '')}/${step}`;
+  const response = await fetch(url, {
     method: 'POST',
     cache: 'no-store',
     signal: AbortSignal.timeout(timeoutMs),
-    headers: { 'Content-Type': 'application/json' },
+    // Signed anew for every call: a Coinbase token is good for one path, for two minutes.
+    headers: {
+      'Content-Type': 'application/json',
+      ...(await facilitatorAuthHeaders('POST', url)),
+    },
     body: JSON.stringify({
       x402Version: 2,
       paymentPayload: payload,

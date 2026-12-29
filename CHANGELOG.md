@@ -44,6 +44,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Listed with the methods they accept** - four premium endpoints that take POST were advertised, with a price, as GET.
 - **"Create key" is hidden while keys cannot be stored** - the dashboard button always ended in an error.
 - **Agents can find the paid endpoints** - the `PAYMENT-REQUIRED` header now carries the input and output schemas in the x402 bazaar format, where x402scan and payment clients read them. `/openapi.json` is cached for 5 minutes instead of an hour, so a deploy does not leave old prices behind.
+- **Payments can settle through Coinbase** - set `CDP_API_KEY_ID` and `CDP_API_KEY_SECRET`. Its facilitator is the one whose payments list a route on agentic.market.
 - **No offer the site cannot honour** - the 402 also advertised payment over MPP on Tempo, which nothing here could verify. It is gone.
 
 ### Sign-in

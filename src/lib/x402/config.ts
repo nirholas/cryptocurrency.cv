@@ -132,7 +132,8 @@ export type FacilitatorId = keyof typeof FACILITATORS;
 
 /**
  * Active facilitator URL
- * - Production: PayAI, which settles USDC on Base without an account
+ * - Production: Coinbase when its API key is set, which also lists routes on
+ *   agentic.market; otherwise PayAI, which needs no account
  * - Development: x402.org public facilitator (free, no setup)
  */
 export const FACILITATOR_URL: string = (() => {
@@ -141,6 +142,7 @@ export const FACILITATOR_URL: string = (() => {
     return process.env.X402_FACILITATOR_URL;
   }
   if (IS_PRODUCTION && !IS_TESTNET) {
+    if (process.env.CDP_API_KEY_ID && process.env.CDP_API_KEY_SECRET) return FACILITATORS.CDP;
     return FACILITATORS.PAYAI;
   }
   // Default to x402.org for testing

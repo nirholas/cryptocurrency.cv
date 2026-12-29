@@ -33,6 +33,7 @@ import {
   isEvmNetwork,
   type NetworkId,
 } from './config';
+import { facilitatorAuthHeaders } from './cdp-auth';
 
 // Track if we've already logged initialization
 let _hasLoggedInit = false;
@@ -53,6 +54,15 @@ function getFacilitatorClient(): HTTPFacilitatorClient {
   if (!_facilitatorClient) {
     _facilitatorClient = new HTTPFacilitatorClient({
       url: FACILITATOR_URL,
+      createAuthHeaders: async () => {
+        const headers = (method: string, step: string) =>
+          facilitatorAuthHeaders(method, `${FACILITATOR_URL.replace(/\/$/, '')}/${step}`);
+        return {
+          verify: await headers('POST', 'verify'),
+          settle: await headers('POST', 'settle'),
+          supported: await headers('GET', 'supported'),
+        };
+      },
     });
   }
   return _facilitatorClient;
