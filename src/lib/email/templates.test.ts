@@ -22,6 +22,11 @@ describe('Email Templates', () => {
       expect(result.html).toContain('Sign In');
       expect(result.text).toContain('https://example.com/auth?token=abc');
     });
+
+    it('shows the link as text for mail apps that break the button', () => {
+      const link = 'https://example.com/auth?token=abc';
+      expect(magicLinkEmail(link).html).toContain(`>${link}</a>`);
+    });
   });
 
   describe('notificationDigestEmail', () => {

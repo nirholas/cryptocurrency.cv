@@ -10,21 +10,40 @@
  * Pre-built HTML/text templates for transactional emails.
  */
 
-const BRAND_COLOR = '#3b82f6';
+const BRAND_COLOR = '#2563eb';
 const BRAND_NAME = 'Crypto Vision News';
 const SITE_URL = process.env.NEXT_PUBLIC_SITE_URL || 'https://cryptocurrency.cv';
 
-function baseLayout(content: string): string {
+interface LayoutOptions {
+  /** Inbox preview line, shown after the subject. */
+  preview?: string;
+  /** Set to false for templates that draw their own header. */
+  header?: boolean;
+}
+
+function baseLayout(content: string, { preview, header = true }: LayoutOptions = {}): string {
+  const previewHtml = preview
+    ? `<div style="display:none;max-height:0;overflow:hidden;">${preview}</div>`
+    : '';
+  const headerHtml = header
+    ? `<div style="padding:32px 32px 0;">
+      <a href="${SITE_URL}" style="text-decoration:none;color:#0f172a;font-size:16px;font-weight:700;">
+        <img src="${SITE_URL}/icons/icon-96x96.png" width="32" height="32" alt="" style="vertical-align:middle;border:0;border-radius:8px;margin-right:10px;"><span style="vertical-align:middle;">${BRAND_NAME}</span>
+      </a>
+    </div>`
+    : '';
   return `
 <!DOCTYPE html>
-<html>
+<html lang="en">
 <head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1.0"></head>
-<body style="margin:0;padding:20px;background:#f5f5f5;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;">
-  <div style="max-width:480px;margin:0 auto;background:#fff;border-radius:8px;overflow:hidden;">
+<body style="margin:0;padding:32px 16px;background:#f1f5f9;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Arial,sans-serif;">
+  ${previewHtml}
+  <div style="max-width:480px;margin:0 auto;background:#fff;border:1px solid #e2e8f0;border-radius:12px;overflow:hidden;">
+    ${headerHtml}
     ${content}
-    <div style="padding:24px 32px;border-top:1px solid #e2e8f0;">
-      <p style="margin:0;color:#94a3b8;font-size:12px;">
-        ${BRAND_NAME} &mdash; <a href="${SITE_URL}" style="color:${BRAND_COLOR};">${SITE_URL.replace('https://', '')}</a>
+    <div style="padding:20px 32px;border-top:1px solid #e2e8f0;">
+      <p style="margin:0;color:#64748b;font-size:12px;">
+        <a href="${SITE_URL}" style="color:#64748b;">${SITE_URL.replace('https://', '')}</a>
       </p>
     </div>
   </div>
@@ -32,8 +51,9 @@ function baseLayout(content: string): string {
 </html>`.trim();
 }
 
+/** The table cell is for Outlook, which ignores padding on links and would show bare text. */
 function button(href: string, label: string): string {
-  return `<a href="${href}" style="display:inline-block;background:${BRAND_COLOR};color:#fff;padding:12px 32px;border-radius:8px;text-decoration:none;font-weight:600;font-size:16px;">${label}</a>`;
+  return `<table role="presentation" cellpadding="0" cellspacing="0" border="0"><tr><td bgcolor="${BRAND_COLOR}" style="background:${BRAND_COLOR};border-radius:8px;mso-padding-alt:14px 32px;"><a href="${href}" style="display:inline-block;padding:14px 32px;color:#fff;text-decoration:none;font-weight:600;font-size:16px;line-height:20px;">${label}</a></td></tr></table>`;
 }
 
 /* ─── Magic Link ─── */
@@ -41,19 +61,28 @@ function button(href: string, label: string): string {
 export function magicLinkEmail(link: string): { subject: string; html: string; text: string } {
   return {
     subject: `Sign in to ${BRAND_NAME}`,
-    html: baseLayout(`
-      <div style="padding:40px 32px;">
-        <h1 style="font-size:24px;font-weight:700;color:#1e293b;margin:0 0 16px;">Sign in to ${BRAND_NAME}</h1>
-        <p style="color:#64748b;font-size:16px;line-height:1.5;margin:0 0 24px;">
-          Click the button below to sign in to your developer dashboard. This link expires in 15 minutes.
+    html: baseLayout(
+      `
+      <div style="padding:28px 32px 32px;">
+        <h1 style="font-size:24px;line-height:1.3;font-weight:700;color:#0f172a;margin:0 0 12px;">Your sign-in link</h1>
+        <p style="color:#475569;font-size:16px;line-height:1.5;margin:0 0 24px;">
+          Use this button to sign in to your dashboard. It works once and expires in 15 minutes.
         </p>
         ${button(link, 'Sign In')}
-        <p style="color:#94a3b8;font-size:13px;margin-top:32px;line-height:1.5;">
-          If you didn&rsquo;t request this email, you can safely ignore it.<br/>This link will expire in 15 minutes.
+        <p style="color:#64748b;font-size:13px;line-height:1.5;margin:28px 0 4px;">
+          Button not working? Copy this link into your browser:
+        </p>
+        <p style="font-size:13px;line-height:1.5;margin:0 0 20px;word-break:break-all;">
+          <a href="${link}" style="color:${BRAND_COLOR};">${link}</a>
+        </p>
+        <p style="color:#64748b;font-size:13px;line-height:1.5;margin:0;">
+          Didn&rsquo;t ask for this? You can ignore this email. Nobody can sign in without the link.
         </p>
       </div>
-    `),
-    text: `Sign in to ${BRAND_NAME}\n\nClick the link below to sign in:\n${link}\n\nThis link expires in 15 minutes. If you didn't request this, ignore this email.`,
+    `,
+      { preview: 'This link works once and expires in 15 minutes.' },
+    ),
+    text: `Sign in to ${BRAND_NAME}\n\nOpen this link to sign in to your dashboard:\n${link}\n\nIt works once and expires in 15 minutes. If you didn't ask for this, ignore this email.`,
   };
 }
 
@@ -96,15 +125,15 @@ export function notificationDigestEmail(
       </div>
       <div style="padding:24px 32px;">
         <table width="100%" cellpadding="0" cellspacing="0">${rows}</table>
-        <p style="margin-top:24px;text-align:center;">
-          ${button(`${SITE_URL}/news`, 'View All News')}
-        </p>
+        <div align="center" style="margin-top:24px;">
+          ${button(SITE_URL, 'View All News')}
+        </div>
         <p style="color:#94a3b8;font-size:12px;margin-top:24px;text-align:center;">
           <a href="${unsubscribeUrl}" style="color:#94a3b8;">Unsubscribe</a> from email digests
         </p>
       </div>
-    `),
-    text: `Crypto News Digest — ${count} updates\n\n${textList}\n\nView all: ${SITE_URL}/news\n\nUnsubscribe: ${unsubscribeUrl}`,
+    `, { header: false }),
+    text: `Crypto News Digest — ${count} updates\n\n${textList}\n\nView all: ${SITE_URL}\n\nUnsubscribe: ${unsubscribeUrl}`,
   };
 }
 
@@ -145,10 +174,10 @@ export function alertTriggeredEmail(alert: AlertData): {
             Condition: ${alert.condition} ${alert.threshold}
           </p>
         </div>
-        ${button(`${SITE_URL}/dashboard/alerts`, 'View Alerts')}
+        ${button(`${SITE_URL}/alerts`, 'View Alerts')}
       </div>
     `),
-    text: `${alert.ticker} Alert\n\n${alert.ticker} ${alert.alertType} is now ${formatted}.\nCondition: ${alert.condition} ${alert.threshold}\n\nView alerts: ${SITE_URL}/dashboard/alerts`,
+    text: `${alert.ticker} Alert\n\n${alert.ticker} ${alert.alertType} is now ${formatted}.\nCondition: ${alert.condition} ${alert.threshold}\n\nView alerts: ${SITE_URL}/alerts`,
   };
 }
 

@@ -13,7 +13,8 @@
 // Service Worker for Crypto Vision News PWA
 // Version: 2.0.0
 
-const CACHE_VERSION = 'v2';
+// v3 drops the v2 caches, which could hold signed-in pages
+const CACHE_VERSION = 'v3';
 const STATIC_CACHE = `static-${CACHE_VERSION}`;
 const DYNAMIC_CACHE = `dynamic-${CACHE_VERSION}`;
 const API_CACHE = `api-${CACHE_VERSION}`;
@@ -57,6 +58,14 @@ const MAX_CACHE_ITEMS = {
   dynamic: 500,
   images: 300,
 };
+
+// Account pages (with or without a locale prefix) and the APIs behind them
+const PRIVATE_PATHS =
+  /^(?:\/[a-z]{2}(?:-[A-Za-z]+)?)?\/(?:dashboard|login)(?:\/|$)|^\/api\/(?:auth|dashboard|notifications)(?:\/|$)/;
+
+function isPrivatePath(pathname) {
+  return PRIVATE_PATHS.test(pathname);
+}
 
 // Service Worker global scope
 
@@ -127,6 +136,11 @@ self.addEventListener('fetch', (event) => {
     return;
   }
   
+  // Pages and data that belong to one person: never keep a copy in the browser
+  if (isPrivatePath(url.pathname)) {
+    return;
+  }
+
   // Skip caching for high-frequency low-value API calls
   if (url.pathname.startsWith('/api/clickbait') || url.pathname.startsWith('/api/analytics')) {
     return;
