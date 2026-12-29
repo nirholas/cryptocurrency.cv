@@ -1,67 +1,21 @@
-# x402 Vercel Environment Variables Setup
+# x402 server settings
 
-> Copy-paste these into **Vercel Dashboard → Settings → Environment Variables**.
-> Set environment to **Production** (or all environments).
-> After adding, **redeploy** from the Deployments tab.
-
----
-
-## Required
+Settings for a deployment that charges for its paid endpoints.
 
 | Name | Value | Description |
 |------|-------|-------------|
-| `X402_PAYMENT_ADDRESS` | `0x4027FdaC1a5216e264A00a5928b8366aE59cE888` | EVM wallet address for collecting USDC payments |
-| `X402_TESTNET` | `false` | Disable testnet mode for production |
+| `X402_PAY_TO` | your EVM address | Wallet that receives the USDC. Setting it switches charging on; there is no default |
+| `X402_NETWORK` | `eip155:8453` | Optional. Base is the default in production |
+| `X402_FACILITATOR_URL` | `https://facilitator.payai.network` | Optional. Must support the network |
+| `X402_TESTNET` | `false` | Optional. `true` uses Base Sepolia and `https://x402.org/facilitator` |
 
-## Recommended
+Use a wallet whose key you hold. Payments cannot be reversed or redirected afterwards.
 
-| Name | Value | Description |
-|------|-------|-------------|
-| `X402_RECEIVE_ADDRESS` | `0x4027FdaC1a5216e264A00a5928b8366aE59cE888` | Override payTo address (defaults to `X402_PAYMENT_ADDRESS`) |
-| `X402_NETWORK` | `eip155:42161` | Arbitrum mainnet (CAIP-2 format) |
-| `X402_FACILITATOR_URL` | `https://x402.sperax.io` | Sperax facilitator for payment verification & settlement |
+The facilitator pays the gas and may charge the operator for it. PayAI settles a limited number of
+payments free per wallet and then needs an account; when it refuses, buyers get a `503`, nothing is
+granted, and the server logs `The facilitator could not settle a verified payment`.
 
-## Optional
-
-| Name | Value | Description |
-|------|-------|-------------|
-| `X402_SOLANA_PAYMENT_ADDRESS` | `YOUR_SOLANA_ADDRESS` | Solana wallet for Solana USDC payments |
-
----
-
-## Quick Reference
-
-```env
-# Required
-X402_PAYMENT_ADDRESS=0x4027FdaC1a5216e264A00a5928b8366aE59cE888
-X402_TESTNET=false
-
-# Recommended
-X402_RECEIVE_ADDRESS=0x4027FdaC1a5216e264A00a5928b8366aE59cE888
-X402_NETWORK=eip155:42161
-X402_FACILITATOR_URL=https://x402.sperax.io
-
-# Optional
-X402_SOLANA_PAYMENT_ADDRESS=YOUR_SOLANA_ADDRESS
-```
-
----
-
-## How It Works
-
-1. Agent (or x402 client) requests a paid endpoint (e.g. `/api/v1/coins`)
-2. Server returns **HTTP 402** with payment requirements (price, network, USDC address)
-3. Client signs a USDC transfer via EIP-3009 (gasless)
-4. Client retries the request with payment proof in headers
-5. Server forwards proof to the Sperax facilitator for on-chain settlement
-6. Facilitator settles USDC on Arbitrum to your wallet
-7. Server returns the data
-
-## Pricing
-
-- **Free tier**: `/api/news`, `/api/search`, `/api/bitcoin`, `/api/defi`, `/api/breaking`, `/api/sources`
-- **v1 API**: $0.001–$0.01 per request
-- **Premium API**: $0.01–$0.20 per request
+Prices are in `src/lib/x402/pricing.ts` and listed in [X402.md](X402.md#paid-endpoints).
 
 ## Discovery
 

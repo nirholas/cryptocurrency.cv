@@ -42,7 +42,12 @@ import {
   isKvConfigured,
 } from '@/lib/api-keys';
 import { API_TIERS } from '@/lib/x402/pricing';
-import { RECEIVE_ADDRESS, CURRENT_NETWORK, isX402Configured } from '@/lib/x402/config';
+import {
+  RECEIVE_ADDRESS,
+  CURRENT_NETWORK,
+  getNetworkDisplayName,
+  isX402Configured,
+} from '@/lib/x402/config';
 import { collectPayment } from '@/lib/x402/verify-payment';
 
 export const runtime = 'nodejs';
@@ -80,7 +85,7 @@ export async function GET(request: NextRequest) {
     payment: {
       method: 'x402',
       currency: 'USDC',
-      network: 'Base (eip155:8453)',
+      network: `${getNetworkDisplayName()} (${CURRENT_NETWORK})`,
       description: 'Pay with USDC via x402 protocol',
       instructions: [
         'Include x-api-key header with your current key',
@@ -176,8 +181,9 @@ export async function POST(request: NextRequest) {
     );
   }
 
-  // x402 clients send X-PAYMENT; the two legacy names are still accepted.
+  // x402 v2 clients send PAYMENT-SIGNATURE, v1 clients X-PAYMENT; the two legacy names are still accepted.
   const paymentHeader =
+    request.headers.get('payment-signature') ||
     request.headers.get('x-payment') ||
     request.headers.get('x-402-payment') ||
     request.headers.get('402-receipt');
@@ -221,7 +227,6 @@ export async function POST(request: NextRequest) {
     priceUsd: price,
     description: `${tierConfig.name} tier upgrade for ${months} month(s)`,
     payTo: RECEIVE_ADDRESS,
-    resource: '/api/keys/upgrade',
   });
 
   if (!verification.valid) {

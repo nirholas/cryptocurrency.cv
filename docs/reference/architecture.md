@@ -11,7 +11,7 @@
 | Does it need a database? | No. Postgres is optional | [Database](../DATABASE.md) |
 | How many requests are allowed? | 120 or 20 an hour per IP without a key; 50,000 or 500,000 a day with one | [Architecture](../ARCHITECTURE.md#rate-limiting) |
 | How do keys work? | `X-API-Key` header | [Security](../SECURITY.md#api-key-management) |
-| How do payments work? | x402 with USDC on Arbitrum One, switched off at the moment | [X402.md](../X402.md) |
+| How do payments work? | x402 with USDC on Base | [X402.md](../X402.md) |
 | How is it tested? | Vitest for units, Playwright for whole pages and accessibility | [Testing](../TESTING.md) |
 | How does question answering work? | Search over the news, then an AI model writes the answer with citations | [RAG](../RAG.md) |
 | How do I report a vulnerability? | Privately, as described in the security policy | [SECURITY.md](https://github.com/nirholas/cryptocurrency.cv/blob/main/SECURITY.md) |

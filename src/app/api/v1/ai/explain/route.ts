@@ -15,7 +15,6 @@
  * Provides plain-language explanations of crypto concepts, protocols, and events.
  * Requires x402 payment or valid API key.
  *
- * @price $0.003 per request
  */
 
 import { type NextRequest, NextResponse } from "next/server";

@@ -21,7 +21,13 @@
 // ROUTE PATTERNS
 // =============================================================================
 
-/** Routes that are free and publicly accessible without any key or payment. */
+/**
+ * The advertised free product, with the generous anonymous rate limit.
+ *
+ * This list sets the limits only. What costs money is listed in
+ * lib/x402/pricing and decided in lib/x402/charges; a route in neither list is
+ * free under the tighter limits.
+ */
 export const FREE_TIER_PATTERNS = [
   /^\/api\/sample$/, // /api/sample — 2 headlines + 2 prices, heavily stripped
   /^\/api\/news/,    // news feeds — core product, free tier
@@ -39,14 +45,13 @@ export const FREE_TIER_PATTERNS = [
   /^\/api\/archive/, // historical news archive
   /^\/api\/article/, // individual article
   /^\/api\/articles/, // article listing
-  /^\/api\/signals/, // market signals
   /^\/api\/exchanges/, // exchange data — used by UI components
   // /api/coins, /api/feed, /api/categories and /api/status used to be listed
   // here but no such routes exist: categories live at /api/news/categories
   // (covered by the /api/news pattern above) and the others were removed.
 ];
 
-/** Routes exempt from rate limiting and x402 payment. */
+/** Routes exempt from rate limiting. */
 export const EXEMPT_PATTERNS = [
   /^\/api\/health/,
   /^\/api\/\.well-known/,

@@ -15,7 +15,6 @@
  * Returns all tags, filterable by category or retrievable by slug.
  * Requires x402 payment or valid API key.
  *
- * @price $0.001 per request
  */
 
 import { type NextRequest, NextResponse } from 'next/server';

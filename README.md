@@ -129,10 +129,10 @@ Limits come from `src/middleware/config.ts`; the narrative version is in [docs/A
 
 | Caller | Routes | Limit |
 | --- | --- | --- |
-| Anonymous | Free-tier routes: `/api/news*`, `/api/prices*`, `/api/sources*`, `/api/market*`, `/api/global`, `/api/defi`, `/api/coins*`, `/api/archive*`, `/api/article*`, `/api/signals*`, `/api/exchanges*`, `/api/rss*`, `/api/atom*`, `/api/fear-greed`, `/api/trending`, `/api/unlocks` | 120 requests/hour per IP, no key |
-| Anonymous | Every other route, including the AI routes | 20 requests/hour per IP for scripts, 10 for browsers |
+| Anonymous | Free-tier routes: `/api/news*`, `/api/prices*`, `/api/sources*`, `/api/market*`, `/api/global`, `/api/defi`, `/api/coins*`, `/api/archive*`, `/api/article*`, `/api/exchanges*`, `/api/rss*`, `/api/atom*`, `/api/fear-greed`, `/api/trending`, `/api/unlocks` | 120 requests/hour per IP, no key |
+| Anonymous | Every other free route | 20 requests/hour per IP for scripts, 10 for browsers |
 | Anonymous | `/api/health`, `/api/version`, `/api/openapi.json`, `/api/mcp`, `/api/sse` | Exempt |
-| Paid | `/api/v1/*` and `/api/premium/*` | x402 micropayment in USDC, from $0.001 per call, no account and no request limit ([x402 docs](docs/X402.md)) |
+| Paid | AI answers, sentiment, signals, bulk exports, archive searches older than 30 days, `/api/premium/*` | x402 payment in USDC on Base, from $0.01 per call, no account and no request limit ([x402 docs](docs/X402.md)) |
 
 Anonymous `/api/news` returns at most 3 articles and `/api/prices` at most 3 coins; the paid routes return full results. Cache on your side and identify your client with a `User-Agent`; abusive traffic gets throttled.
 
@@ -403,7 +403,7 @@ Deeper reading: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md), [docs/reference/ar
 A REST API, set of RSS and Atom feeds, and MCP server that aggregates crypto news from 300+ sources, with search, sentiment, a 662,047-article archive from 2017, market data and AI summaries. It is hosted at [cryptocurrency.cv](https://cryptocurrency.cv) and the source is in this repository.
 
 **Is it free?**
-The anonymous tier is free: news, prices, sources, market data, the archive and feeds need no payment. Premium routes under `/api/v1/*` and `/api/premium/*` are pay-per-call with USDC through x402, from $0.001 per call. See [Rate limits and access](#rate-limits-and-access) and [docs/X402.md](docs/X402.md).
+The anonymous tier is free: news, prices, sources, market data, the archive and feeds need no payment. AI answers, sentiment, signals, bulk exports, archive searches older than 30 days and `/api/premium/*` are pay-per-call with USDC through x402, from $0.01 per call. See [Rate limits and access](#rate-limits-and-access) and [docs/X402.md](docs/X402.md).
 
 **Do I need an API key?**
 No for the anonymous tier: a plain `curl https://cryptocurrency.cv/api/news` works. Anonymous `/api/news` returns at most 3 articles, and free API keys are no longer issued. Paid tiers use an `X-API-Key` header or an x402 payment ([docs/PREMIUM.md](docs/PREMIUM.md)).

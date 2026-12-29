@@ -15,7 +15,6 @@
  * AI-powered price predictions using news sentiment and market data.
  * Requires x402 payment or valid API key.
  *
- * @price $0.005 per request
  */
 
 import { type NextRequest, NextResponse } from "next/server";

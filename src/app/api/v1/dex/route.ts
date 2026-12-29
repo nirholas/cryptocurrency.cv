@@ -22,7 +22,6 @@
  *   sort      — Sort by: volume, liquidity, txns (default: volume)
  *   limit     — Number of results (1-100, default: 20)
  *
- * @price $0.002 per request
  */
 
 import { type NextRequest, NextResponse } from 'next/server';

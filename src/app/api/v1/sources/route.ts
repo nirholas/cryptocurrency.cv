@@ -15,7 +15,6 @@
  * Returns all available news sources with metadata.
  * Requires x402 payment or valid API key.
  *
- * @price $0.001 per request
  */
 
 import { type NextRequest, NextResponse } from 'next/server';

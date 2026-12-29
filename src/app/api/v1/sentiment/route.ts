@@ -15,7 +15,6 @@
  * Uses AI to analyze crypto news articles for market sentiment.
  * Requires x402 payment or valid API key.
  *
- * @price $0.005 per request
  */
 
 import { type NextRequest, NextResponse } from 'next/server';

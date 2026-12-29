@@ -19,8 +19,8 @@ export const SOURCES_COPY = '300+ crypto news & market intelligence sources';
 export const OPERATIONS_COPY = '450+ API operations across 390+ REST paths';
 
 export const ACCESS_COPY =
-  'Public endpoints (/api/news, /api/market/*, /api/defi, /api/rss, etc.) are free with no API key required; ' +
-  '/api/v1/* and /api/premium/* endpoints use API keys or x402 USDC micropayments.';
+  'News, prices, market data and RSS (/api/news, /api/market/*, /api/defi, /api/rss, etc.) are free with no API key required; ' +
+  'AI answers, sentiment, signals, bulk exports, archive searches older than 30 days and /api/premium/* cost from $0.01 per request, paid with x402 (USDC on Base) or an API key.';
 
 const perDay = (n: number) => `${n.toLocaleString('en-US')} requests/day`;
 

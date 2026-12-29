@@ -31,6 +31,8 @@ export const DEFAULT_API_BASE = 'https://cryptocurrency.cv';
 export const MAX_RESULT_CHARS = 60_000;
 
 export const DEFAULT_TIMEOUT_MS = 10_000;
+/** Extra time for a paid call: the payment is verified before the answer and settled after it. */
+const SETTLEMENT_TIMEOUT_MS = 40_000;
 /** For tools whose route waits on a language model. */
 export const AI_TIMEOUT_MS = 25_000;
 
@@ -95,7 +97,8 @@ const limit = (max: number, def = 10): ToolParam => ({
   default: def,
 });
 
-const X402 = ' Paid endpoint when payments are switched on: anonymous callers then receive an x402 payment-required response with the price and payment instructions.';
+/** Every tool marked with it maps to an endpoint priced in lib/x402/pricing. */
+const X402 = ' Paid: $0.01 per answer in USDC on Base through x402. An unpaid call costs nothing and returns the payment requirements.';
 
 const NEWS_CATEGORIES = [
   'general', 'bitcoin', 'ethereum', 'defi', 'nft', 'research', 'institutional', 'etf', 'derivatives',
@@ -215,7 +218,7 @@ export const MCP_TOOLS: readonly ToolDefinition[] = [
     name: 'search_crypto_news',
     aliases: ['search_news'],
     description:
-      'Full-text search of crypto news across all sources. Use when the user wants news about a specific topic, coin, or event.' + X402,
+      'Full-text search of crypto news across all sources. Use when the user wants news about a specific topic, coin, or event. Free.',
     path: '/api/search',
     params: {
       keywords: { type: 'string', description: 'Search keywords, comma-separated (e.g. "ethereum,ETF" or "SEC,regulation")' },
@@ -226,7 +229,6 @@ export const MCP_TOOLS: readonly ToolDefinition[] = [
     argAliases: { query: 'keywords' },
     required: ['keywords'],
     query: { keywords: 'q' },
-    x402: true,
   },
   {
     name: 'get_defi_news',
@@ -236,10 +238,9 @@ export const MCP_TOOLS: readonly ToolDefinition[] = [
   },
   {
     name: 'get_bitcoin_news',
-    description: 'Bitcoin-specific news: BTC, Lightning Network, miners, ordinals.' + X402,
+    description: 'Bitcoin-specific news: BTC, Lightning Network, miners, ordinals. Free.',
     path: '/api/bitcoin',
     params: { limit: limit(30) },
-    x402: true,
   },
   {
     name: 'get_ethereum_news',
@@ -257,10 +258,9 @@ export const MCP_TOOLS: readonly ToolDefinition[] = [
   },
   {
     name: 'get_breaking_news',
-    description: 'Breaking crypto news from the last few hours. Use for the most recent or urgent headlines.' + X402,
+    description: 'Breaking crypto news from the last few hours. Use for the most recent or urgent headlines. Free.',
     path: '/api/breaking',
     params: { limit: limit(20, 5), lang: LANG },
-    x402: true,
   },
   {
     name: 'get_crypto_prices',
@@ -309,14 +309,13 @@ export const MCP_TOOLS: readonly ToolDefinition[] = [
   },
   {
     name: 'get_gas_prices',
-    description: 'Current Ethereum gas prices (slow, standard, fast) in Gwei and network congestion.' + X402,
+    description: 'Current Ethereum gas prices (slow, standard, fast) in Gwei and network congestion. Free.',
     path: '/api/gas',
     params: {},
-    x402: true,
   },
   {
     name: 'get_regulatory_news',
-    description: 'Regulatory and legal crypto news: SEC, CFTC, global regulation, lawsuits, compliance.' + X402,
+    description: 'Regulatory and legal crypto news: SEC, CFTC, global regulation, lawsuits, compliance. Free.',
     path: '/api/regulatory',
     params: {
       limit: limit(30),
@@ -333,11 +332,10 @@ export const MCP_TOOLS: readonly ToolDefinition[] = [
       days: { type: 'number', description: 'Lookback window in days (1-30 for events)' },
     },
     query: { view: 'action' },
-    x402: true,
   },
   {
     name: 'get_whale_alerts',
-    description: 'Large BTC and ETH transfers from the newest blocks, labelled with the exchange when one is involved.' + X402,
+    description: 'Large BTC and ETH transfers from the newest blocks, labelled with the exchange when one is involved. Free.',
     path: '/api/whales',
     params: {
       limit: limit(50),
@@ -345,11 +343,10 @@ export const MCP_TOOLS: readonly ToolDefinition[] = [
       coin: { type: 'string', description: 'Only this coin', enum: ['btc', 'eth'] },
     },
     argAliases: { min_value: 'min_usd' },
-    x402: true,
   },
   {
     name: 'get_funding_rates',
-    description: 'Perpetual futures funding rates across exchanges. Positive = longs pay shorts.' + X402,
+    description: 'Perpetual futures funding rates across exchanges. Positive = longs pay shorts. Free.',
     path: '/api/funding',
     params: {
       symbol: { type: 'string', description: 'Trading pair (e.g. BTCUSDT, ETHUSDT)', default: 'BTCUSDT' },
@@ -358,18 +355,16 @@ export const MCP_TOOLS: readonly ToolDefinition[] = [
       limit: limit(200, 50),
     },
     query: { min_spread: 'minSpread' },
-    x402: true,
   },
   {
     name: 'get_liquidations',
-    description: 'Recent forced liquidations across crypto exchanges.' + X402,
+    description: 'Recent forced liquidations across crypto exchanges. Free.',
     path: '/api/liquidations',
     params: {},
-    x402: true,
   },
   {
     name: 'get_defi_yields',
-    description: 'Top DeFi yield opportunities with APY, TVL and risk level.' + X402,
+    description: 'Top DeFi yield opportunities with APY, TVL and risk level. Free.',
     path: '/api/defi/yields',
     timeoutMs: AI_TIMEOUT_MS,
     params: {
@@ -381,7 +376,6 @@ export const MCP_TOOLS: readonly ToolDefinition[] = [
       stable: { type: 'boolean', description: 'Only stablecoin pools', flag: 'true' },
       min_tvl: { type: 'number', description: 'Minimum TVL in USD', default: 1_000_000 },
     },
-    x402: true,
   },
   {
     name: 'get_ai_market_brief',
@@ -396,14 +390,13 @@ export const MCP_TOOLS: readonly ToolDefinition[] = [
   },
   {
     name: 'get_exchange_flows',
-    description: 'Exchange inflow, outflow and net flow of a coin over the last complete day.' + X402,
+    description: 'Exchange inflow, outflow and net flow of a coin over the last complete day. Free.',
     path: '/api/onchain/exchange-flows',
     params: {
       coin: { type: 'string', description: 'Coin to track: btc or eth', default: 'btc' },
     },
     query: { coin: 'asset' },
     argAliases: { asset: 'coin' },
-    x402: true,
   },
   {
     name: 'get_token_unlocks',
@@ -442,14 +435,13 @@ export const MCP_TOOLS: readonly ToolDefinition[] = [
   },
   {
     name: 'get_crypto_stats',
-    description: 'News analytics: articles per source, hourly distribution, category breakdown.' + X402,
+    description: 'News analytics: articles per source, hourly distribution, category breakdown. Free.',
     path: '/api/stats',
     params: {},
-    x402: true,
   },
   {
     name: 'analyze_news',
-    description: 'News with topic classification and sentiment analysis, filterable by topic or sentiment.' + X402,
+    description: 'News with topic classification and sentiment analysis, filterable by topic or sentiment. Free.',
     path: '/api/analyze',
     params: {
       limit: limit(50),
@@ -457,11 +449,10 @@ export const MCP_TOOLS: readonly ToolDefinition[] = [
       sentiment: { type: 'string', description: 'Filter by sentiment', enum: ['bullish', 'bearish', 'neutral'] },
     },
     timeoutMs: AI_TIMEOUT_MS,
-    x402: true,
   },
   {
     name: 'get_archive',
-    description: 'Query the historical crypto news archive by date range, source, ticker or keyword. Coverage starts in September 2017; the response names the exact range. Many entries are Chinese-language newswire items. Free.',
+    description: 'Query the historical crypto news archive by date range, source, ticker or keyword. Coverage starts in September 2017; the response names the exact range. Many entries are Chinese-language newswire items. Free for the last 30 days; a search with older dates costs $0.01 in USDC on Base through x402.',
     path: '/api/archive',
     timeoutMs: AI_TIMEOUT_MS,
     params: {
@@ -488,7 +479,7 @@ export const MCP_TOOLS: readonly ToolDefinition[] = [
   {
     name: 'find_original_sources',
     description:
-      'Trace where a story came from: the outlet that published it first, or the agency, company, research firm or social post the article credits.' + X402,
+      'Trace where a story came from: the outlet that published it first, or the agency, company, research firm or social post the article credits. Free.',
     path: '/api/origins',
     params: {
       limit: limit(50),
@@ -500,11 +491,10 @@ export const MCP_TOOLS: readonly ToolDefinition[] = [
       },
     },
     query: { search: 'q' },
-    x402: true,
   },
   {
     name: 'get_portfolio_news',
-    description: 'News for a set of coins with optional price data. Use when the user names specific holdings.' + X402,
+    description: 'News for a set of coins with optional price data. Use when the user names specific holdings. Free.',
     path: '/api/portfolio',
     params: {
       coins: { type: 'string', description: 'Comma-separated coin symbols or names (e.g. "btc,eth,sol")' },
@@ -512,11 +502,10 @@ export const MCP_TOOLS: readonly ToolDefinition[] = [
       prices: { type: 'boolean', description: 'Include price data (USD, 24h change, market cap)', default: true },
     },
     required: ['coins'],
-    x402: true,
   },
   {
     name: 'get_arbitrage',
-    description: 'Cross-exchange arbitrage opportunities for a trading pair.' + X402,
+    description: 'Cross-exchange arbitrage opportunities for a trading pair. Free.',
     path: '/api/trading/arbitrage',
     params: {
       symbol: { type: 'string', description: 'Asset symbol (e.g. BTC, ETH)', default: 'BTC' },
@@ -524,11 +513,10 @@ export const MCP_TOOLS: readonly ToolDefinition[] = [
       limit: limit(100),
     },
     query: { min_spread: 'minSpread' },
-    x402: true,
   },
   {
     name: 'get_orderbook',
-    description: 'Order book depth (bid/ask levels and liquidity) for a trading pair on one or more exchanges.' + X402,
+    description: 'Order book depth (bid/ask levels and liquidity) for a trading pair on one or more exchanges. Free.',
     path: '/api/trading/orderbook',
     params: {
       symbol: { type: 'string', description: 'Trading pair (e.g. BTCUSDT)', default: 'BTCUSDT' },
@@ -536,30 +524,27 @@ export const MCP_TOOLS: readonly ToolDefinition[] = [
       depth: { type: 'number', description: 'Number of price levels (1-100)', default: 20 },
     },
     argAliases: { exchange: 'exchanges' },
-    x402: true,
   },
   {
     name: 'get_nft_news',
-    description: 'NFT news articles: collections, marketplaces, drops, digital art.' + X402,
+    description: 'NFT news articles: collections, marketplaces, drops, digital art. Free.',
     path: '/api/search',
     params: { limit: limit(30) },
     fixedQuery: { q: 'NFT', type: 'news' },
-    x402: true,
   },
   {
     name: 'get_stablecoin_data',
     aliases: ['get_stablecoins'],
-    description: 'Stablecoin market data: market caps, volumes and peg status (USDT, USDC, DAI, ...).' + X402,
+    description: 'Stablecoin market data: market caps, volumes and peg status (USDT, USDC, DAI, ...). Free.',
     path: '/api/stablecoins',
     params: {
       limit: limit(100, 20),
       chains: { type: 'boolean', description: 'Return the per-chain breakdown instead', flag: 'true' },
     },
-    x402: true,
   },
   {
     name: 'get_options_data',
-    description: 'Bitcoin or Ethereum options market: dashboard, trade flow, volatility surface, max pain or gamma exposure.' + X402,
+    description: 'Bitcoin or Ethereum options market: dashboard, trade flow, volatility surface, max pain or gamma exposure. Free.',
     path: '/api/options',
     params: {
       coin: { type: 'string', description: 'Coin symbol: btc or eth', default: 'btc' },
@@ -575,11 +560,10 @@ export const MCP_TOOLS: readonly ToolDefinition[] = [
     query: { coin: 'underlying' },
     argAliases: { underlying: 'coin' },
     transform: trimOptions,
-    x402: true,
   },
   {
     name: 'get_events_calendar',
-    description: 'Upcoming crypto events: conferences, hard forks, token unlocks, launches.' + X402,
+    description: 'Upcoming crypto events: conferences, hard forks, token unlocks, launches. Free.',
     path: '/api/events',
     params: {
       days: { type: 'number', description: 'Days to look ahead (1-90)', default: 30 },
@@ -587,7 +571,6 @@ export const MCP_TOOLS: readonly ToolDefinition[] = [
       importance: { type: 'string', description: 'Importance filter: critical, high, medium or low' },
       limit: limit(100, 20),
     },
-    x402: true,
   },
   {
     name: 'get_ai_sentiment',
@@ -616,10 +599,9 @@ export const MCP_TOOLS: readonly ToolDefinition[] = [
   },
   {
     name: 'get_alerts',
-    description: 'What needs attention now: the largest 24-hour price moves and breaking news, each with a severity.' + X402,
+    description: 'What needs attention now: the largest 24-hour price moves and breaking news, each with a severity. Free.',
     path: '/api/alerts',
     params: {},
-    x402: true,
   },
   {
     name: 'get_rss_feed',
@@ -634,39 +616,35 @@ export const MCP_TOOLS: readonly ToolDefinition[] = [
   },
   {
     name: 'get_predictions',
-    description: 'AI price predictions and analyst forecasts for a coin over a timeframe.' + X402,
+    description: 'AI price predictions and analyst forecasts for a coin over a timeframe. Free.',
     path: '/api/predictions',
     params: {
       coin: { type: 'string', description: 'Coin symbol (btc, eth, sol, ...)', default: 'btc' },
       timeframe: { type: 'string', description: 'Prediction horizon', enum: ['24h', '7d', '30d', '90d'], default: '7d' },
     },
-    x402: true,
   },
   {
     name: 'get_l2_data',
     aliases: ['get_layer2_data'],
-    description: 'Layer 2 data (TVL, transactions, fees) for Arbitrum, Optimism, Base, zkSync and more.' + X402,
+    description: 'Layer 2 data (TVL, transactions, fees) for Arbitrum, Optimism, Base, zkSync and more. Free.',
     path: '/api/l2',
     params: {},
-    x402: true,
   },
   {
     name: 'get_airdrops',
-    description: 'Upcoming, active and ended crypto airdrops with eligibility and estimated value.' + X402,
+    description: 'Upcoming, active and ended crypto airdrops with eligibility and estimated value. Free.',
     path: '/api/airdrops',
     params: {
       status: { type: 'string', description: 'Filter by status', enum: ['upcoming', 'active', 'ended'], default: 'upcoming' },
       limit: limit(30),
     },
-    x402: true,
   },
   {
     name: 'get_macro_data',
     aliases: ['get_macro_indicators'],
-    description: 'Macro backdrop for crypto: Federal Reserve rate, Treasury yields and other headline indicators, with a risk-appetite reading.' + X402,
+    description: 'Macro backdrop for crypto: Federal Reserve rate, Treasury yields and other headline indicators, with a risk-appetite reading. Free.',
     path: '/api/macro',
     params: {},
-    x402: true,
   },
   {
     name: 'get_exchanges',
@@ -679,7 +657,7 @@ export const MCP_TOOLS: readonly ToolDefinition[] = [
   },
   {
     name: 'get_glossary',
-    description: 'Crypto glossary: look up a term or browse a category.' + X402,
+    description: 'Crypto glossary: look up a term or browse a category. Free.',
     path: '/api/glossary',
     params: {
       limit: limit(100, 20),
@@ -691,7 +669,6 @@ export const MCP_TOOLS: readonly ToolDefinition[] = [
       },
     },
     argAliases: { query: 'term' },
-    x402: true,
   },
   {
     name: 'ask_crypto_question',
@@ -746,10 +723,9 @@ export const MCP_TOOLS: readonly ToolDefinition[] = [
   },
   {
     name: 'get_defi_overview',
-    description: 'DeFi total value locked: overall TVL, top protocols, chain distribution and 24h change.' + X402,
+    description: 'DeFi total value locked: overall TVL, top protocols, chain distribution and 24h change. Free.',
     path: '/api/defi/summary',
     params: {},
-    x402: true,
   },
   {
     name: 'get_derivatives',
@@ -759,13 +735,12 @@ export const MCP_TOOLS: readonly ToolDefinition[] = [
   },
   {
     name: 'get_dex_volumes',
-    description: 'Decentralised exchange trading volumes by protocol, optionally for one chain.' + X402,
+    description: 'Decentralised exchange trading volumes by protocol, optionally for one chain. Free.',
     path: '/api/dex-volumes',
     params: {
       chain: { type: 'string', description: 'Filter by chain, e.g. ethereum, solana, base' },
       top: { type: 'number', description: 'Number of DEXes to return (1-100)', default: 20 },
     },
-    x402: true,
   },
   {
     name: 'get_market_dominance',
@@ -787,7 +762,7 @@ export const MCP_TOOLS: readonly ToolDefinition[] = [
   },
   {
     name: 'get_ohlc',
-    description: 'Open/high/low/close candles for one coin over 1 to 365 days.' + X402,
+    description: 'Open/high/low/close candles for one coin over 1 to 365 days. Free.',
     path: '/api/ohlc',
     params: {
       coin: coinId('bitcoin'),
@@ -795,18 +770,16 @@ export const MCP_TOOLS: readonly ToolDefinition[] = [
     },
     required: ['coin'],
     query: { coin: 'coinId' },
-    x402: true,
   },
   {
     name: 'get_price_chart',
-    description: 'Price, market cap and volume time series for one coin, from the last hour to all time.' + X402,
+    description: 'Price, market cap and volume time series for one coin, from the last hour to all time. Free.',
     path: '/api/charts',
     params: {
       coin: coinId('ethereum'),
       range: { type: 'string', description: 'Time range', enum: ['1h', '24h', '7d', '30d', '90d', '1y', 'all'], default: '24h' },
     },
     required: ['coin'],
-    x402: true,
   },
   {
     name: 'get_source_feed_health',
@@ -841,7 +814,7 @@ export const MCP_TOOLS: readonly ToolDefinition[] = [
   {
     name: 'get_stories',
     description:
-      'News grouped into events: one entry per story, with the outlet that published first and every outlet that followed. Use for "what happened" rather than "what was published", or to see who broke something. A story whose timing cannot be verified reports originator: null.' + X402,
+      'News grouped into events: one entry per story, with the outlet that published first and every outlet that followed. Use for "what happened" rather than "what was published", or to see who broke something. A story whose timing cannot be verified reports originator: null. Free.',
     path: '/api/stories',
     params: {
       limit: { type: 'number', description: 'Maximum stories to return (1-300)', default: 150 },
@@ -854,16 +827,14 @@ export const MCP_TOOLS: readonly ToolDefinition[] = [
       },
     },
     query: { min_outlets: 'minOutlets' },
-    x402: true,
   },
   {
     name: 'get_story',
     description:
-      'One clustered story in full: the originating outlet, every outlet that followed, the lag for each and the terms that grouped them. Ids come from get_stories and expire as the story leaves the analysis window.' + X402,
+      'One clustered story in full: the originating outlet, every outlet that followed, the lag for each and the terms that grouped them. Ids come from get_stories and expire as the story leaves the analysis window. Free.',
     path: '/api/stories/{id}',
     params: { id: { type: 'string', description: 'Story id from get_stories', pattern: '^[A-Za-z0-9]{1,16}$' } },
     required: ['id'],
-    x402: true,
   },
   {
     name: 'get_top_gainers',
@@ -885,7 +856,7 @@ export const MCP_TOOLS: readonly ToolDefinition[] = [
   },
   {
     name: 'get_trading_signals',
-    description: 'News-derived trading signals with direction, confidence and the evidence behind each. Free.',
+    description: 'News-derived trading signals with direction, confidence and the evidence behind each.' + X402,
     path: '/api/signals',
     params: {
       ticker: { type: 'string', description: 'Filter by coin symbol, e.g. BTC' },
@@ -893,6 +864,7 @@ export const MCP_TOOLS: readonly ToolDefinition[] = [
       limit: { type: 'number', description: 'Headlines to analyse, not signals returned (1-50)', default: 30 },
     },
     timeoutMs: AI_TIMEOUT_MS,
+    x402: true,
   },
   {
     name: 'list_categories',
@@ -1061,6 +1033,7 @@ export function buildToolRequest(tool: ToolDefinition, args: ToolArgs, apiBase: 
 interface PaymentRequiredPayload {
   x402Version?: number;
   error?: string;
+  message?: string;
   accepts?: Array<{ scheme?: string; network?: string; amount?: string; extra?: { name?: string } }>;
   resource?: { url?: string; description?: string };
 }
@@ -1084,8 +1057,50 @@ export function formatPaymentRequired(payload: unknown, requestUrl: string): str
   if (description) parts.push(`(${description})`);
   if (price) parts.push(`costs ${price} ${asset}${network ? ` on ${network}` : ''} per request via x402.`);
   else parts.push('is a paid endpoint (x402).');
-  parts.push('Retry with an x402-capable client (for example @x402/fetch) to pay per request. Docs: https://cryptocurrency.cv/llms.txt');
+  if (data.message) parts.push(data.message);
+  parts.push(
+    'To pay, sign one of the accepts entries with an x402 client (for example @x402/mcp) and repeat this call with the payment in _meta["x402/payment"]. Docs: https://cryptocurrency.cv/llms.txt',
+  );
   return parts.join(' ');
+}
+
+/** `_meta` keys of the x402 MCP transport (specs/transports-v2/mcp.md). */
+export const PAYMENT_META = 'x402/payment';
+export const PAYMENT_RESPONSE_META = 'x402/payment-response';
+
+/**
+ * A 402 as the x402 MCP transport wants it: the challenge as structured
+ * content, and the same as JSON in the first text block. The second block is
+ * for a model whose client knows nothing about x402.
+ */
+function paymentRequiredResult(payload: unknown, requestUrl: string): ToolResult {
+  const readable: ToolResultContent = {
+    type: 'text',
+    text: formatPaymentRequired(payload, requestUrl),
+  };
+  const data = (payload && typeof payload === 'object' ? payload : {}) as JsonObject;
+  if (!Array.isArray(data.accepts)) return { content: [readable], isError: true };
+
+  const challenge: JsonObject = {
+    x402Version: data.x402Version,
+    error: data.message ?? data.error,
+    resource: data.resource,
+    // The v1 name and the schemas are for HTTP clients; signers need the rest.
+    accepts: data.accepts.map(({ maxAmountRequired: _v1, outputSchema: _schema, ...accept }) => accept),
+  };
+  return {
+    content: [{ type: 'text', text: JSON.stringify(challenge) }, readable],
+    structuredContent: challenge,
+    isError: true,
+  };
+}
+
+/** The settlement receipt the API returned, or undefined when nothing was charged. */
+function settlementMeta(response: Response): Record<string, unknown> | undefined {
+  const receipt = response.headers.get('payment-response');
+  if (!receipt) return undefined;
+  const decoded = parseJsonBody(Buffer.from(receipt, 'base64').toString('utf8'));
+  return decoded ? { [PAYMENT_RESPONSE_META]: decoded } : undefined;
 }
 
 export interface ToolResultContent {
@@ -1096,11 +1111,15 @@ export interface ToolResultContent {
 export interface ToolResult {
   content: ToolResultContent[];
   isError?: boolean;
+  structuredContent?: Record<string, unknown>;
+  _meta?: Record<string, unknown>;
 }
 
 export interface ExecuteOptions {
   apiBase?: string;
   userAgent: string;
+  /** The x402 PaymentPayload the client sent with this call, if any. */
+  payment?: unknown;
   /** Extra request headers, sent with every call. */
   headers?: Record<string, string>;
   fetchImpl?: typeof fetch;
@@ -1354,6 +1373,9 @@ export async function executeTool(tool: ToolDefinition, args: ToolArgs, options:
     Accept: tool.responseType === 'text' ? 'application/rss+xml, application/xml, text/xml, application/json' : 'application/json',
   };
   if (request.body) headers['Content-Type'] = 'application/json';
+  if (options.payment && typeof options.payment === 'object') {
+    headers['PAYMENT-SIGNATURE'] = Buffer.from(JSON.stringify(options.payment)).toString('base64');
+  }
 
   let response: Response;
   let raw: string;
@@ -1362,7 +1384,10 @@ export async function executeTool(tool: ToolDefinition, args: ToolArgs, options:
       method: request.method,
       headers,
       body: request.body,
-      signal: AbortSignal.timeout(options.timeoutMs ?? tool.timeoutMs ?? DEFAULT_TIMEOUT_MS),
+      signal: AbortSignal.timeout(
+        (options.timeoutMs ?? tool.timeoutMs ?? DEFAULT_TIMEOUT_MS) +
+          (headers['PAYMENT-SIGNATURE'] ? SETTLEMENT_TIMEOUT_MS : 0),
+      ),
     });
     raw = await response.text();
   } catch (error) {
@@ -1379,7 +1404,7 @@ export async function executeTool(tool: ToolDefinition, args: ToolArgs, options:
   const parsed = parseJsonBody(raw);
 
   if (response.status === 402) {
-    return textResult(formatPaymentRequired(parsed, request.url), true);
+    return paymentRequiredResult(parsed, request.url);
   }
   if (!response.ok) {
     const detail =
@@ -1392,8 +1417,10 @@ export async function executeTool(tool: ToolDefinition, args: ToolArgs, options:
         : '';
     return textResult(`${request.url} returned HTTP ${response.status}${detail ? `: ${detail}` : ''}${hint}`, true);
   }
-  if (parsed !== undefined) {
-    return jsonResult(tool.transform ? tool.transform(parsed, resolved, apiBase) : parsed);
-  }
-  return textResult(raw);
+  const _meta = settlementMeta(response);
+  const result =
+    parsed !== undefined
+      ? jsonResult(tool.transform ? tool.transform(parsed, resolved, apiBase) : parsed)
+      : textResult(raw);
+  return _meta ? { ...result, _meta } : result;
 }

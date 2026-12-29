@@ -17,7 +17,6 @@
  * outcome tracking, accuracy scoring, and leaderboard functionality.
  * Requires x402 payment or valid API key.
  *
- * @price $0.003 per request
  */
 
 import { type NextRequest, NextResponse } from 'next/server';

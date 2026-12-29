@@ -14,7 +14,7 @@ import {
   toolDescriptor,
   toolInputSchema,
 } from '@/lib/mcp/tools';
-import { EXEMPT_PATTERNS, FREE_TIER_PATTERNS, matchesPattern } from '@/middleware/config';
+import { getCharge } from '@/lib/x402/charges';
 
 function tool(name: string) {
   const found = getTool(name);
@@ -48,12 +48,12 @@ describe('MCP tool registry', () => {
     for (const tool of MCP_TOOLS.filter((t) => t.x402)) expect(tool.description).toMatch(/x402/);
   });
 
-  it('flags as x402 exactly the tools whose endpoint is outside the free tier', () => {
-    const open = [...FREE_TIER_PATTERNS, ...EXEMPT_PATTERNS];
-    const wrong = MCP_TOOLS.filter((t) => t.path && Boolean(t.x402) === matchesPattern(t.path, open)).map(
-      (t) => `${t.name} ${t.path} x402=${Boolean(t.x402)}`,
-    );
-    expect(wrong).toEqual([]);
+  it('flags as x402 exactly the tools whose endpoint is charged for, at the price it names', () => {
+    const priceOf = (t: (typeof MCP_TOOLS)[number]) => getCharge(t.method ?? 'GET', t.path);
+    const wrong = MCP_TOOLS.filter((t) => Boolean(t.x402) !== (priceOf(t) !== null));
+    expect(wrong.map((t) => t.name)).toEqual([]);
+    for (const t of MCP_TOOLS.filter((t) => t.x402)) expect(t.description).toContain(priceOf(t));
+    for (const t of MCP_TOOLS.filter((t) => !t.x402)) expect(t.description).toMatch(/\bFree\b/);
   });
 
   it('produces valid MCP descriptors with read-only annotations', () => {
@@ -100,15 +100,34 @@ describe('x402 handling', () => {
   const payload = {
     x402Version: 2,
     error: 'Payment Required',
-    accepts: [{ scheme: 'exact', network: 'eip155:42161', amount: '1000', extra: { name: 'USD Coin', version: '2' } }],
-    resource: { url: 'https://cryptocurrency.cv/api/gas', description: 'Ethereum gas prices' },
+    accepts: [{ scheme: 'exact', network: 'eip155:8453', amount: '10000', payTo: '0x1', maxAmountRequired: '10000', outputSchema: {}, extra: { name: 'USD Coin', version: '2' } }],
+    resource: { url: 'https://cryptocurrency.cv/api/sentiment', description: 'Market sentiment' },
+    message: 'This endpoint requires a payment',
   };
 
   it('formats the 402 payload as one readable line', () => {
-    const text = formatPaymentRequired(payload, 'https://cryptocurrency.cv/api/gas?x=1');
-    expect(text).toMatch(/^Payment required: https:\/\/cryptocurrency\.cv\/api\/gas /);
-    expect(text).toContain('$0.001 USD Coin on eip155:42161');
+    const text = formatPaymentRequired(payload, 'https://cryptocurrency.cv/api/sentiment?x=1');
+    expect(text).toMatch(/^Payment required: https:\/\/cryptocurrency\.cv\/api\/sentiment /);
+    expect(text).toContain('$0.01 USD Coin on eip155:8453');
     expect(text).toContain('x402');
+  });
+
+  it('passes a payment on and returns the receipt', async () => {
+    const payment = { x402Version: 2, payload: { signature: '0xabc' } };
+    const receipt = { success: true, transaction: '0xdef', network: 'eip155:8453' };
+    let sent: string | undefined;
+    const fetchImpl = (async (_url: string | URL | Request, init?: RequestInit) => {
+      sent = (init?.headers as Record<string, string>)['PAYMENT-SIGNATURE'];
+      return Response.json(
+        { market: 'up' },
+        { headers: { 'PAYMENT-RESPONSE': Buffer.from(JSON.stringify(receipt)).toString('base64') } },
+      );
+    }) as typeof fetch;
+
+    const result = await executeTool(tool('get_ai_sentiment'), {}, { userAgent: 't', fetchImpl, payment });
+    expect(JSON.parse(Buffer.from(sent ?? '', 'base64').toString())).toEqual(payment);
+    expect(result.isError).toBeUndefined();
+    expect(result._meta).toEqual({ 'x402/payment-response': receipt });
   });
 
   it('surfaces a 402 from the API as a tool error, with the correct headers sent', async () => {
@@ -118,9 +137,18 @@ describe('x402 handling', () => {
       return new Response(JSON.stringify(payload), { status: 402, headers: { 'Content-Type': 'application/json' } });
     }) as typeof fetch;
 
-    const result = await executeTool(tool('get_gas_prices'), {}, { userAgent: 'test-agent/1.0', fetchImpl });
+    const result = await executeTool(tool('get_ai_sentiment'), {}, { userAgent: 'test-agent/1.0', fetchImpl });
     expect(result.isError).toBe(true);
-    expect(result.content[0].text).toMatch(/^Payment required: /);
+    // The x402 MCP transport: structured content, and the same as JSON in the first block.
+    expect(result.structuredContent).toEqual({
+      x402Version: 2,
+      error: payload.message,
+      resource: payload.resource,
+      accepts: [{ scheme: 'exact', network: 'eip155:8453', amount: '10000', payTo: '0x1', extra: { name: 'USD Coin', version: '2' } }],
+    });
+    expect(JSON.parse(result.content[0].text)).toEqual(result.structuredContent);
+    expect(result.content[1].text).toMatch(/^Payment required: /);
+    expect(seenHeaders).not.toHaveProperty('PAYMENT-SIGNATURE');
     expect(seenHeaders['User-Agent']).toBe('test-agent/1.0');
     expect(seenHeaders.Accept).toBe('application/json');
   });

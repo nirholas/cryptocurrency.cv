@@ -20,7 +20,6 @@
  *   interval — Candle interval (1m,5m,15m,1h,4h,1d,1w — default: 1h)
  *   limit    — Number of candles (1-1000, default: 100)
  *
- * @price $0.002 per request
  */
 
 import { type NextRequest, NextResponse } from 'next/server';

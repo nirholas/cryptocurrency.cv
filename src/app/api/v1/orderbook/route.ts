@@ -19,7 +19,6 @@
  *   symbol — Trading pair (e.g. "BTCUSDT", default: BTCUSDT)
  *   depth  — Depth levels (5, 10, 20, 50, 100 — default: 20)
  *
- * @price $0.003 per request
  */
 
 import { type NextRequest, NextResponse } from 'next/server';

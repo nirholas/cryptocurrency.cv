@@ -131,35 +131,17 @@ function getPrice(routePath) {
   );
   if (premMatch) return `$${premMatch[1]}`;
 
-  return "$0.001";
-}
-
-// ─── Free routes ─────────────────────────────────────────────────────────────
-
-const middlewareConfig = fs.readFileSync(
-  path.join(__dirname, "..", "src", "middleware", "config.ts"),
-  "utf-8"
-);
-
-/** Read one exported RegExp[] out of the middleware config. */
-function readPatterns(name) {
-  const block = middlewareConfig.match(
-    new RegExp(`export const ${name}[^=]*= \\[\\n([\\s\\S]*?)\\n\\];`)
-  );
-  const patterns = [...(block?.[1] ?? "").matchAll(/^\s*\/(\^.+?)\/,/gm)].map(
-    (match) => new RegExp(match[1])
-  );
-  if (patterns.length === 0) {
-    throw new Error(`No patterns found for ${name} in src/middleware/config.ts`);
+  // Check SITE_PRICING
+  const site = pricingContent
+    .split("\n")
+    .find((line) => line.trim().startsWith(`"${routePath}": paid(`));
+  if (site) {
+    const [price, ...methods] = [...site.split("paid(")[1].matchAll(/"([^"]+)"/g)].map((m) => m[1]);
+    return `${price} (${methods.join(", ")})`;
   }
-  return patterns;
-}
 
-const freePatterns = [
-  ...readPatterns("FREE_TIER_PATTERNS"),
-  ...readPatterns("EXEMPT_PATTERNS"),
-];
-const isFree = (routePath) => freePatterns.some((p) => p.test(routePath));
+  return null;
+}
 
 // ─── Hand-written notes ──────────────────────────────────────────────────────
 
@@ -248,7 +230,7 @@ for (const cat of sortedCategories) {
 
     // Price badge
     lines.push(
-      isFree(routePath) ? `**Price:** free` : `**Price:** \`${price}/request\``
+      price ? `**Price:** \`${price}\` per request` : `**Price:** free`
     );
     if (meta.streaming) {
       lines.push(`  \n**Type:** Server-Sent Events (streaming)`);

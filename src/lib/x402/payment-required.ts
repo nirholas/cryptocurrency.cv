@@ -24,31 +24,42 @@
  */
 
 import { NextResponse } from 'next/server';
-import {
-  API_PRICING,
-  PREMIUM_PRICING,
-  ENDPOINT_METADATA,
-  usdToUsdc,
-} from '@/lib/x402/pricing';
-import {
-  getReceiveAddress,
-  CURRENT_NETWORK,
-  USDC_ADDRESSES,
-} from '@/lib/x402/config';
+import { ENDPOINT_METADATA, usdToUsdc } from '@/lib/x402/pricing';
+import { getReceiveAddress, CURRENT_NETWORK, USDC_ADDRESS, USDC_DOMAIN } from '@/lib/x402/config';
 import { ENDPOINT_METADATA_FULL } from '@/lib/openapi/endpoint-metadata.generated';
 
-const USDC_ASSET =
-  USDC_ADDRESSES[CURRENT_NETWORK as keyof typeof USDC_ADDRESSES] ??
-  USDC_ADDRESSES['eip155:42161'];
+const USDC_ASSET = USDC_ADDRESS;
 
-/** Arbitrum USDC (6 decimals, EIP-3009) */
-export const ARBITRUM_USDC = {
-  address: '0xaf88d065e77c8cC2239327C5EDb3A432268e5831',
-  name: 'USD Coin',
-  version: '2',
-  decimals: 6,
-};
+/** Seconds a signed payment stays valid. Covers the slowest answer plus settlement. */
+export const PAYMENT_TIMEOUT_SECONDS = 300;
 
+/** What a payer signs, and what the facilitator checks the signature against. */
+export interface PaymentRequirement {
+  scheme: 'exact';
+  network: string;
+  /** Atomic token units (6 decimals), never decimal dollars. */
+  amount: string;
+  asset: string;
+  payTo: string;
+  maxTimeoutSeconds: number;
+  extra: { name: string; version: string };
+}
+
+/**
+ * The x402 v2 payment requirement for a price. The challenge quotes it, the
+ * facilitator verifies and settles against it, and both must be identical.
+ */
+export function buildPaymentRequirement(price: string | number, payTo: string): PaymentRequirement {
+  return {
+    scheme: 'exact',
+    network: CURRENT_NETWORK,
+    amount: usdToUsdc(price),
+    asset: USDC_ASSET,
+    payTo,
+    maxTimeoutSeconds: PAYMENT_TIMEOUT_SECONDS,
+    extra: { ...USDC_DOMAIN },
+  };
+}
 
 export const BASE_URL = process.env.NEXT_PUBLIC_APP_URL || 'https://cryptocurrency.cv';
 
@@ -164,15 +175,6 @@ export function buildInputSchemaForAccepts(
   }
 
   return schema;
-}
-
-/** Get the USD price string for a route path */
-export function getRoutePrice(path: string): string {
-  const v1Price = (API_PRICING as Record<string, string>)[path];
-  if (v1Price) return v1Price;
-  const premiumConfig = (PREMIUM_PRICING as Record<string, { price: number }>)[path];
-  if (premiumConfig) return `$${premiumConfig.price}`;
-  return '$0.001';
 }
 
 /**
@@ -338,11 +340,11 @@ export function buildMppChallenge(pathname: string, amountAtomic: string, origin
 export function buildPaymentRequiredBody(
   pathname: string,
   method: string,
+  price: string,
   origin: string = BASE_URL,
-  price: string = getRoutePrice(pathname),
 ): Record<string, unknown> {
   const payTo = getReceiveAddress();
-  const amount = usdToUsdc(price);
+  const { payTo: _payTo, ...requirement } = buildPaymentRequirement(price, payTo ?? '');
   const meta = getEndpointMeta(pathname, method);
   const inputSchema = buildInputSchemaForAccepts(pathname, method, origin);
   const outputSchema = meta.outputSchema ?? GENERIC_OUTPUT_SCHEMA;
@@ -352,21 +354,10 @@ export function buildPaymentRequiredBody(
     error: 'Payment Required',
     accepts: [
       {
-        scheme: 'exact',
-        network: CURRENT_NETWORK,
-        // Atomic token units, never decimal dollars. The OpenAPI spec quotes
-        // the same price in decimal USD; mixing the two is the mismatch
-        // x402scan reports as a malformed runtime amount.
-        amount,
-        // The x402 v1 name for the same figure, still read by v1 clients.
-        maxAmountRequired: amount,
-        asset: USDC_ASSET,
+        ...requirement,
         ...(payTo && { payTo }),
-        maxTimeoutSeconds: 60,
-        extra: {
-          name: ARBITRUM_USDC.name,
-          version: ARBITRUM_USDC.version,
-        },
+        // The x402 v1 name for the same figure, still read by v1 clients.
+        maxAmountRequired: requirement.amount,
         outputSchema: {
           input: inputSchema,
           output: outputSchema,
@@ -410,6 +401,16 @@ export function paymentsNotConfiguredResponse(endpoint: string): NextResponse {
 }
 
 /**
+ * The PAYMENT-REQUIRED header, where x402 v2 clients look for the challenge.
+ * Only what they sign: the body carries the schemas, which would not fit.
+ */
+function paymentRequiredHeader(body: Record<string, unknown>, price: string, payTo: string): string {
+  const { x402Version, error, resource } = body;
+  const accepts = [buildPaymentRequirement(price, payTo)];
+  return Buffer.from(JSON.stringify({ x402Version, error, resource, accepts })).toString('base64');
+}
+
+/**
  * 402 challenge for a request that carries no usable credentials, built from
  * local pricing alone so it never waits on the facilitator.
  *
@@ -419,16 +420,18 @@ export function paymentsNotConfiguredResponse(endpoint: string): NextResponse {
 export function paymentRequiredResponse(
   request: GatedRequest,
   endpoint: string,
-  price: string = getRoutePrice(endpoint),
+  price: string,
   message = `This endpoint requires a payment of ${price} USD, or a valid API key.`,
 ): NextResponse {
-  if (!getReceiveAddress()) return paymentsNotConfiguredResponse(endpoint);
+  const payTo = getReceiveAddress();
+  if (!payTo) return paymentsNotConfiguredResponse(endpoint);
 
   const origin = resolveOrigin(request);
   const { pathname } = request.nextUrl;
+  const body = buildPaymentRequiredBody(pathname, request.method, price, origin);
   return NextResponse.json(
     {
-      ...buildPaymentRequiredBody(pathname, request.method, origin, price),
+      ...body,
       code: 'PAYMENT_REQUIRED',
       message,
       price,
@@ -438,6 +441,8 @@ export function paymentRequiredResponse(
       status: 402,
       headers: {
         ...GATE_HEADERS,
+        'PAYMENT-REQUIRED': paymentRequiredHeader(body, price, payTo),
+        'Access-Control-Expose-Headers': 'PAYMENT-REQUIRED',
         'WWW-Authenticate': buildMppChallenge(pathname, usdToUsdc(price), origin),
         'X-Payment-Required': 'true',
         'X-Price-USD': price,

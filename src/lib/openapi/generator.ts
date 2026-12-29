@@ -18,9 +18,10 @@
  * @see https://github.com/Merit-Systems/x402scan
  */
 
-import { API_PRICING, PREMIUM_PRICING, ENDPOINT_METADATA } from '@/lib/x402/pricing';
+import { getCharge } from '@/lib/x402/charges';
+import { CURRENT_NETWORK, getNetworkDisplayName } from '@/lib/x402/config';
+import { PREMIUM_PRICING, ENDPOINT_METADATA } from '@/lib/x402/pricing';
 import { getOwnershipProofs } from '@/lib/x402/config';
-import { EXEMPT_PATTERNS, FREE_TIER_PATTERNS, matchesPattern } from '@/middleware/config';
 import { ACCESS_COPY, RATE_LIMITS_COPY, SOURCES_COPY } from './discovery-copy';
 import { ROUTE_MANIFEST, ROUTE_CATEGORIES } from './routes.generated';
 import { ENDPOINT_METADATA_FULL } from './endpoint-metadata.generated';
@@ -53,17 +54,6 @@ function paymentInfo(usdPrice: string) {
     },
     protocols: [{ x402: {} }],
   };
-}
-
-/** Get price for a route — check pricing configs, default to $0.001 */
-function getPrice(path: string): string {
-  const v1Price = (API_PRICING as Record<string, string>)[path];
-  if (v1Price) return v1Price.replace('$', '');
-
-  const premiumConfig = (PREMIUM_PRICING as Record<string, { price: number }>)[path];
-  if (premiumConfig) return `${premiumConfig.price}`;
-
-  return '0.001';
 }
 
 /** Generate a unique operationId from path and method */
@@ -118,19 +108,6 @@ const DISCOVERY_EXCLUDED = new Set([
   '/api/register',
   '/api/cron',
 ]);
-
-/**
- * True when a route sits behind the x402 gate at runtime.
- *
- * Read from the same patterns the middleware gate uses, never from a list kept
- * in parallel. x402scan treats the live 402 as authoritative over the spec, so
- * a route advertised as paid that answers 200 to an unpaid probe fails
- * registration. The free tier (news, prices, market data, the MCP endpoint,
- * discovery) is large here, and it used to be advertised at $0.001 a call.
- */
-function isPaidRoute(path: string): boolean {
-  return !matchesPattern(path, EXEMPT_PATTERNS) && !matchesPattern(path, FREE_TIER_PATTERNS);
-}
 
 /** Default query parameters for GET endpoints without explicit schemas */
 const DEFAULT_GET_PARAMS: Record<string, { type: string; description: string; required?: boolean; default?: string }> = {
@@ -242,8 +219,6 @@ export function generateOpenAPISpec(origin: string = DEFAULT_ORIGIN) {
     // Skip discovery/internal endpoints — they are free and not behind x402
     if (DISCOVERY_EXCLUDED.has(path)) continue;
 
-    const paid = isPaidRoute(path);
-    const price = getPrice(path);
 
     // Use comprehensive metadata (generated), fall back to legacy pricing metadata
     const fullMeta = (ENDPOINT_METADATA_FULL as Record<string, {
@@ -270,6 +245,11 @@ export function generateOpenAPISpec(origin: string = DEFAULT_ORIGIN) {
     for (const method of methods) {
       const methodLower = method.toLowerCase();
 
+      // The same rule the payment gate applies. x402scan treats the live 402
+      // as authoritative over the spec, so a route advertised as paid that
+      // answers an unpaid probe with 200 fails registration.
+      const price = getCharge(method, path);
+
       // Every operation carries a response schema. x402scan errors an operation
       // with none ("Operation has no input or output schema"), so a route whose
       // body could not be derived from its handler advertises the honest
@@ -291,12 +271,12 @@ export function generateOpenAPISpec(origin: string = DEFAULT_ORIGIN) {
                 content: { 'application/json': { schema: methodOutput } },
               },
           // A 402 on a free route is a promise the runtime never keeps.
-          ...(paid ? { '402': { description: 'Payment Required' } } : {}),
+          ...(price ? { '402': { description: 'Payment Required' } } : {}),
         },
-        ...(paid ? { 'x-payment-info': paymentInfo(price) } : {}),
+        ...(price ? { 'x-payment-info': paymentInfo(price) } : {}),
         // `security: []` marks a route as explicitly public. Omitting it
         // entirely reads as an undeclared auth mode, not as "free".
-        security: paid ? [{ X402Payment: [] }] : [],
+        security: price ? [{ X402Payment: [] }] : [],
       };
 
       // Path parameters apply to every method: DELETE /api/alerts/{id} needs
@@ -355,7 +335,7 @@ export function generateOpenAPISpec(origin: string = DEFAULT_ORIGIN) {
       }
 
       // v1 + non-premium paid routes also accept API key auth
-      if (paid && !path.startsWith('/api/premium/')) {
+      if (price && !path.startsWith('/api/premium/')) {
         operation.security = [{ ApiKeyAuth: [] }, { X402Payment: [] }];
       }
 
@@ -402,10 +382,15 @@ export function generateOpenAPISpec(origin: string = DEFAULT_ORIGIN) {
         '',
         '## Payment',
         'Operations carrying x-payment-info require an x402 micropayment in USDC',
-        'on Arbitrum (eip155:42161); that block holds the exact price.',
-        'Default: $0.001/request. AI endpoints: $0.001-$0.005. Premium: $0.005-$0.10.',
-        'Operations with security: [] are free and need no payment or key: the',
-        'news, market, archive, RSS/Atom and discovery surfaces (see Free below).',
+        `on ${getNetworkDisplayName()} (${CURRENT_NETWORK}); that block holds the exact price.`,
+        'Paid: AI answers, sentiment and signals ($0.01-$0.05), bulk exports ($0.05)',
+        'and /api/premium/* ($0.01-$0.10). Archive searches further back than 30 days',
+        'cost $0.01. A request that fails, or is answered without the AI it asked',
+        'for, is not charged.',
+        'Operations with security: [] are free and need no payment or key.',
+        'Without a payment the answer is a 402 whose PAYMENT-REQUIRED header and JSON',
+        'body say what to pay. Send the signed payment in PAYMENT-SIGNATURE.',
+        'Over MCP, send it in _meta["x402/payment"] of the tools/call request.',
         'Use @x402/fetch (npm), x402-client (Python/Go), or any x402-compatible SDK.',
         'The facilitator verifies payment signatures automatically.',
         '',
@@ -422,35 +407,35 @@ export function generateOpenAPISpec(origin: string = DEFAULT_ORIGIN) {
         '## Recommended endpoints by task',
         '',
         '### Get current crypto news',
-        'GET /api/v1/news — latest headlines from 300+ sources ($0.001)',
-        'GET /api/breaking — breaking news only ($0.001)',
-        'GET /api/search?q={keywords} — full-text search ($0.001)',
+        'GET /api/v1/news — latest headlines from 300+ sources (free)',
+        'GET /api/breaking — breaking news only (free)',
+        'GET /api/search?q={keywords} — full-text search (free)',
         '',
         '### Market data & prices',
-        'GET /api/v1/coins — top coins with prices, market cap, volume ($0.001)',
-        'GET /api/v1/market-data — global market overview ($0.002)',
-        'GET /api/v1/trending — trending coins ($0.001)',
-        'GET /api/v1/fear-greed — Fear & Greed Index ($0.002)',
+        'GET /api/v1/coins — top coins with prices, market cap, volume (free)',
+        'GET /api/v1/market-data — global market overview (free)',
+        'GET /api/v1/trending — trending coins (free)',
+        'GET /api/v1/fear-greed — Fear & Greed Index (free)',
         'GET /api/market/gainers — biggest gainers (free)',
         'GET /api/market/losers — biggest losers (free)',
         '',
         '### AI analysis',
-        'GET /api/v1/sentiment?asset=BTC — sentiment analysis ($0.005)',
-        'GET /api/v1/ask?q={question} — ask anything about crypto ($0.005)',
-        'GET /api/v1/forecast?coinId=bitcoin — price forecast ($0.005)',
-        'GET /api/ai/research?topic={topic} — deep research report ($0.001)',
-        'GET /api/v1/digest — daily market digest ($0.005)',
+        'GET /api/v1/sentiment?asset=BTC — sentiment analysis ($0.01)',
+        'GET /api/v1/ask?q={question} — ask anything about crypto ($0.01)',
+        'GET /api/v1/forecast?coinId=bitcoin — price forecast ($0.01)',
+        'GET /api/ai/research?topic={topic} — deep research report ($0.02)',
+        'GET /api/v1/digest — daily market digest ($0.01)',
         '',
         '### DeFi & on-chain',
-        'GET /api/defi/yields — yield farming opportunities ($0.001)',
-        'GET /api/v1/whale-alerts — large transactions ($0.003)',
-        'GET /api/onchain/exchange-flows — exchange in/outflows ($0.001)',
+        'GET /api/defi/yields — yield farming opportunities (free)',
+        'GET /api/v1/whale-alerts — large transactions (free)',
+        'GET /api/onchain/exchange-flows — exchange in/outflows (free)',
         '',
         '### Derivatives & trading',
-        'GET /api/derivatives — futures/options overview ($0.001)',
-        'GET /api/v1/signals — trading signals ($0.005)',
-        'GET /api/v1/liquidations — liquidation data ($0.003)',
-        'GET /api/funding-rates — funding rates across exchanges ($0.001)',
+        'GET /api/derivatives — futures/options overview (free)',
+        'GET /api/v1/signals — trading signals ($0.01)',
+        'GET /api/v1/liquidations — liquidation data (free)',
+        'GET /api/funding-rates — funding rates across exchanges (free)',
         '',
         '### Multi-chain',
         'GET /api/solana/* — Solana tokens, DeFi, NFTs, wallet data',
@@ -460,16 +445,16 @@ export function generateOpenAPISpec(origin: string = DEFAULT_ORIGIN) {
         'GET /api/l2/* — Layer 2 activity, projects, risk scores',
         '',
         '### Social intelligence',
-        'GET /api/social/sentiment — social media sentiment ($0.001)',
-        'GET /api/social/trending-narratives — trending market narratives ($0.001)',
-        'GET /api/social/x/sentiment — X/Twitter crypto sentiment ($0.001)',
+        'GET /api/social/sentiment — social media sentiment ($0.01)',
+        'GET /api/social/trending-narratives — trending market narratives (free)',
+        'GET /api/social/x/sentiment — X/Twitter crypto sentiment (free)',
         '',
         '### Premium (higher value)',
         'GET /api/premium/ai/signals — AI trading signals ($0.05)',
-        'GET /api/premium/ai/analyze — deep market analysis ($0.05)',
+        'POST /api/premium/ai/analyze — deep market analysis ($0.05)',
         'GET /api/premium/whales/transactions — whale tracking ($0.05)',
         'GET /api/premium/smart-money — institutional flows ($0.05)',
-        'GET /api/premium/market/history — deep historical market data ($0.005)',
+        'GET /api/premium/market/history — deep historical market data ($0.01)',
         '',
         '## Response format',
         'All endpoints return JSON. Most include { success: boolean, data: ... }.',
@@ -484,7 +469,7 @@ export function generateOpenAPISpec(origin: string = DEFAULT_ORIGIN) {
         'GET /api/market/coins — coin list and metadata',
         'GET /api/fear-greed — Fear & Greed Index',
         'GET /api/trending — trending topics',
-        'GET /api/archive/* — historical news archive',
+        'GET /api/archive — news archive, last 30 days free',
         'GET /api/article, /api/articles — individual and listed articles',
         'GET /api/rss, /api/atom — feeds',
         'POST /api/mcp — hosted MCP server (Streamable HTTP)',
@@ -514,8 +499,8 @@ export function generateOpenAPISpec(origin: string = DEFAULT_ORIGIN) {
         X402Payment: {
           type: 'apiKey',
           in: 'header',
-          name: 'X-PAYMENT',
-          description: 'x402 micropayment header (USDC on Arbitrum)',
+          name: 'PAYMENT-SIGNATURE',
+          description: `x402 v2 payment header (USDC on ${getNetworkDisplayName()}). X-PAYMENT is accepted too.`,
         },
       },
     },

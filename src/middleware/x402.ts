@@ -11,280 +11,42 @@
 /**
  * x402 Payment Gate
  *
- * Wraps the @x402/next SDK for USDC micropayments on Arbitrum.
- * Lazy-initialised to avoid build-time errors.
+ * Asks for a USDC payment on the endpoints that have a price
+ * (lib/x402/charges) and leaves every other request alone.
  *
- * Uses a CAIP-2 bridging facilitator wrapper because Sperax returns
- * x402Version:1 with named networks ("arbitrum") while the SDK expects
- * x402Version:2 with CAIP-2 format ("eip155:42161"). The wrapper
- * translates the format gap so the SDK can build valid payment requirements.
+ * A payment is verified, then the endpoint runs, and only a real answer is
+ * charged for: an error, or an answer the endpoint itself marks as a fallback
+ * because the AI was unavailable, costs nothing. The answer is withheld until
+ * the money has moved. A proxy cannot act after the route it lets through, so
+ * a paid request is run here, as a signed call to this same server.
  *
  * @module middleware/x402
  */
 
-import { NextRequest, NextResponse } from 'next/server';
-import type { MiddlewareHandler } from './types';
-import { EXEMPT_PATTERNS, FREE_TIER_PATTERNS, matchesPattern } from './config';
-import { paymentProxyFromConfig } from '@x402/next';
-import type { RouteConfig } from '@x402/next';
-import { HTTPFacilitatorClient } from '@x402/core/server';
-import { convertToTokenAmount, numberToDecimalString } from '@x402/core/utils';
-import { ExactEvmScheme } from '@x402/evm/exact/server';
+import { type NextRequest, NextResponse } from 'next/server';
+import type { MiddlewareContext, MiddlewareHandler } from './types';
+import { internalFetch } from '@/lib/internal-fetch';
+import { getCharge } from '@/lib/x402/charges';
 import {
-  API_PRICING,
-  PREMIUM_PRICING,
-  toX402Price,
-  usdToUsdc,
-} from '@/lib/x402/pricing';
-import {
-  FACILITATOR_URL,
-  RECEIVE_ADDRESS,
   CURRENT_NETWORK,
+  getReceiveAddress,
   isX402Configured,
+  X402_SETTLED_HEADER,
 } from '@/lib/x402/config';
+import { paymentRequiredResponse } from '@/lib/x402/payment-required';
 import {
-  ARBITRUM_USDC,
-  resolveOrigin,
-  buildBazaarExtensions,
-  buildInputSchemaForAccepts,
-  buildMppChallenge,
-  getEndpointMeta,
-  getRoutePrice,
-  GENERIC_OUTPUT_SCHEMA,
-  paymentRequiredResponse,
-} from '@/lib/x402/payment-required';
+  settlePayment,
+  verifyPayment,
+  type PaymentVerification,
+} from '@/lib/x402/verify-payment';
 
-const NETWORK = CURRENT_NETWORK as never;
+/** Request headers the endpoint gets to see. Credentials and payments stay here. */
+const FORWARDED_REQUEST_HEADERS = ['accept', 'accept-language', 'content-type'];
+/** Response headers that describe the answer itself. */
+const FORWARDED_RESPONSE_HEADERS = ['content-type', 'content-disposition', 'content-language'];
 
-// ---------------------------------------------------------------------------
-// Named → CAIP-2 network bridging
-// ---------------------------------------------------------------------------
-
-/** Map named networks (from Sperax facilitator) to CAIP-2 identifiers (SDK format) */
-const NAMED_TO_CAIP2: Record<string, string> = {
-  base: 'eip155:8453',
-  'base-sepolia': 'eip155:84532',
-  arbitrum: 'eip155:42161',
-  ethereum: 'eip155:1',
-};
-
-/**
- * Wraps a real facilitator client and normalises its `getSupported()` response
- * from v1/named-network format to v2/CAIP-2 format that the SDK expects.
- */
-class Caip2FacilitatorBridge {
-  private inner: HTTPFacilitatorClient;
-  constructor(inner: HTTPFacilitatorClient) {
-    this.inner = inner;
-  }
-
-  async getSupported() {
-    const supported = await this.inner.getSupported();
-    return {
-      ...supported,
-      kinds: supported.kinds.map((kind: Record<string, unknown>) => ({
-        ...kind,
-        x402Version: 2,
-        network: NAMED_TO_CAIP2[kind.network as string] ?? kind.network,
-      })),
-    };
-  }
-  async verify(...args: Parameters<HTTPFacilitatorClient['verify']>) {
-    return this.inner.verify(...args);
-  }
-  async settle(...args: Parameters<HTTPFacilitatorClient['settle']>) {
-    return this.inner.settle(...args);
-  }
-  async createAuthHeaders(path: string) {
-    return this.inner.createAuthHeaders(path);
-  }
-}
-
-// ---------------------------------------------------------------------------
-// ExactEvmScheme with Arbitrum USDC support
-// ---------------------------------------------------------------------------
-
-/**
- * Create an ExactEvmScheme with a custom money parser for Arbitrum USDC.
- *
- * The SDK hands parsers the price as a plain decimal string ("0.001"); older
- * releases passed a number. Both are converted with the SDK's own exact
- * decimal-to-atomic helper rather than float multiplication.
- */
-function createArbitrumScheme(): ExactEvmScheme {
-  const scheme = new ExactEvmScheme();
-  scheme.registerMoneyParser(async (amount: string | number, network: string) => {
-    if (network === 'eip155:42161') {
-      const decimal = typeof amount === 'number' ? numberToDecimalString(amount) : amount;
-      const tokenAmount = convertToTokenAmount(decimal, ARBITRUM_USDC.decimals);
-      return {
-        amount: tokenAmount,
-        asset: ARBITRUM_USDC.address,
-        extra: { name: ARBITRUM_USDC.name, version: ARBITRUM_USDC.version },
-      };
-    }
-    return null; // fallback to default for other networks
-  });
-  return scheme;
-}
-
-// ---------------------------------------------------------------------------
-// Route config builder
-// ---------------------------------------------------------------------------
-
-/** Build per-route pricing config from API_PRICING + PREMIUM_PRICING */
-function buildApiRoutes(): Record<string, RouteConfig> {
-  const routes: Record<string, RouteConfig> = {};
-
-  // Add explicit routes with correct per-endpoint pricing
-  for (const [path, price] of Object.entries(API_PRICING)) {
-    routes[path] = {
-      accepts: [{ scheme: 'exact', payTo: RECEIVE_ADDRESS, price, network: NETWORK }],
-    };
-  }
-  for (const [path, config] of Object.entries(PREMIUM_PRICING)) {
-    routes[path] = {
-      accepts: [
-        {
-          scheme: 'exact',
-          payTo: RECEIVE_ADDRESS,
-          price: toX402Price(config.price),
-          network: NETWORK,
-        },
-      ],
-    };
-  }
-
-  // Catch-all fallback for routes not in explicit pricing
-  routes['/api/:path*'] = {
-    accepts: [{ scheme: 'exact', payTo: RECEIVE_ADDRESS, price: '$0.001', network: NETWORK }],
-    description: 'Crypto Vision API — pay per request in USDC on Arbitrum',
-  };
-
-  return routes;
-}
-
-// ---------------------------------------------------------------------------
-// Proxy initialisation
-// ---------------------------------------------------------------------------
-
-let _x402: ReturnType<typeof paymentProxyFromConfig> | null = null;
-
-/**
- * Returns the x402 payment proxy middleware function.
- * Lazy-initialised so the "exact" EVM scheme only needs to be available at request time.
- */
-export function getX402Proxy(): (req: NextRequest) => any {
-  if (!_x402) {
-    try {
-      const realFacilitator = new HTTPFacilitatorClient({ url: FACILITATOR_URL });
-      const bridgedFacilitator = new Caip2FacilitatorBridge(realFacilitator);
-      const arbitrumScheme = createArbitrumScheme();
-
-      _x402 = paymentProxyFromConfig(
-        buildApiRoutes(),
-        bridgedFacilitator as unknown as HTTPFacilitatorClient,
-        [{ network: 'eip155:*' as never, server: arbitrumScheme }],
-      );
-    } catch (err) {
-      console.warn(
-        '[x402] Proxy init deferred — scheme not yet available:',
-        (err as Error).message,
-      );
-      // Return a proper 402 handler that builds payment requirements from local pricing.
-      // This ensures x402scan (and clients) always see valid 402 responses with accepts,
-      // even when the facilitator or EVM scheme is temporarily unavailable.
-      return (req: NextRequest) => buildFallback402(req);
-    }
-  }
-  return _x402;
-}
-
-
-// ---------------------------------------------------------------------------
-// 402 bodies
-// ---------------------------------------------------------------------------
-
-/** 402 built from local pricing, for when the SDK cannot answer. */
-function buildFallback402(req: NextRequest): NextResponse {
-  return paymentRequiredResponse(req, req.nextUrl.pathname);
-}
-
-/** The challenge the SDK put in its PAYMENT-REQUIRED header, or {} without one. */
-function readChallengeHeader(res: NextResponse): Record<string, unknown> {
-  const header = res.headers.get('PAYMENT-REQUIRED');
-  if (!header) return {};
-  try {
-    return JSON.parse(Buffer.from(header, 'base64').toString('utf8'));
-  } catch {
-    return {};
-  }
-}
-
-/**
- * Complete a 402 from the SDK proxy.
- *
- * The v2 SDK puts the payment requirements only in the PAYMENT-REQUIRED header
- * and leaves the body empty, so a caller reading JSON is never told what to pay
- * or whom. Copy them into the body, with the MPP challenge header and the
- * extensions.bazaar schema that x402scan requires. The header itself stays
- * untouched: a v2 client must echo those requirements back exactly.
- */
-async function augment402Response(res: NextResponse, req: NextRequest): Promise<NextResponse> {
-  const pathname = req.nextUrl.pathname;
-  const amountAtomic = usdToUsdc(getRoutePrice(pathname));
-  const origin = resolveOrigin(req);
-  const meta = getEndpointMeta(pathname, req.method);
-
-  let body: Record<string, unknown>;
-  try {
-    body = { ...readChallengeHeader(res), ...(await res.json()) };
-  } catch {
-    // Can't parse body — return the fallback instead
-    return buildFallback402(req);
-  }
-
-  body.error ??= 'Payment Required';
-  body.extensions ??= buildBazaarExtensions(pathname, req.method);
-  // Never the SDK's own value: it repeats the request's Host header unchecked.
-  body.resource = {
-    url: `${origin}${pathname}`,
-    description: meta.description,
-    mimeType: 'application/json',
-  };
-  if (Array.isArray(body.accepts)) {
-    body.accepts = (body.accepts as Array<Record<string, unknown>>).map((accept) => ({
-      maxAmountRequired: accept.amount,
-      outputSchema: {
-        input: buildInputSchemaForAccepts(pathname, req.method, origin),
-        output: meta.outputSchema ?? GENERIC_OUTPUT_SCHEMA,
-      },
-      ...accept,
-    }));
-  }
-
-  const headers = new Headers(res.headers);
-  headers.delete('content-length');
-  headers.set('X-Payment-Required', 'true');
-  headers.set('WWW-Authenticate', buildMppChallenge(pathname, amountAtomic, origin));
-  return NextResponse.json(body, { status: 402, headers });
-}
-
-/**
- * The request as the SDK should see it. The SDK reads only PAYMENT-SIGNATURE,
- * while our docs and older clients use X-PAYMENT for the same payload.
- */
-function withPaymentSignature(req: NextRequest): NextRequest {
-  const payment = req.headers.get('x-payment');
-  if (!payment || req.headers.has('payment-signature')) return req;
-  const headers = new Headers(req.headers);
-  headers.set('payment-signature', payment);
-  return new NextRequest(req.url, { method: req.method, headers });
-}
-
-// =============================================================================
-// COMPOSABLE HANDLER
-// =============================================================================
+/** Payments being processed by this instance, so one cannot start many answers at once. */
+const inFlight = new Set<string>();
 
 let warnedNoReceiveAddress = false;
 
@@ -294,18 +56,159 @@ let warnedNoReceiveAddress = false;
  */
 export { isX402Configured };
 
+/** The payment, under its v2 name or the older one our docs and v1 clients use. */
+function paymentHeader(request: NextRequest): string | null {
+  return request.headers.get('payment-signature') ?? request.headers.get('x-payment');
+}
+
 /**
- * Middleware handler: applies x402 USDC micropayment gate to non-exempt,
- * non-free-tier API routes without a paid key or API key.
- *
- * Runs BEFORE rate limiting so that unauthenticated clients always receive
- * a 402 payment challenge instead of being rate-limited first.
- *
- * Ensures all 402 responses include a proper WWW-Authenticate header with
- * a Payment challenge for x402scan compatibility.
+ * This site's own pages and server, and partners who sign their requests, do
+ * not pay. A partner known only by its Origin does: any client can send one.
+ */
+function isExempt(ctx: MiddlewareContext): boolean {
+  return (
+    ctx.isSperaxOS ||
+    ctx.trustedBucket === 'internal' ||
+    Boolean(ctx.trustedBucket?.startsWith('first-party:'))
+  );
+}
+
+/** True when the endpoint says it could not do the work that was paid for. */
+function isFallbackAnswer(body: unknown): boolean {
+  if (!body || typeof body !== 'object') return false;
+  const { meta, ...root } = body as Record<string, unknown>;
+  if (root.success === false || root.unavailable === true) return true;
+  return [root, (meta ?? {}) as Record<string, unknown>].some(
+    (part) =>
+      part.degraded === true ||
+      part._fallback !== undefined ||
+      part.mode === 'extractive_fallback' ||
+      part.method === 'keyword',
+  );
+}
+
+/** Runs the endpoint behind the gate, as this server, already marked as paid. */
+async function runEndpoint(request: NextRequest): Promise<Response> {
+  const headers = new Headers({ [X402_SETTLED_HEADER]: '1' });
+  for (const name of FORWARDED_REQUEST_HEADERS) {
+    const value = request.headers.get(name);
+    if (value) headers.set(name, value);
+  }
+  const hasBody = request.method !== 'GET' && request.method !== 'HEAD';
+  return internalFetch(`${request.nextUrl.pathname}${request.nextUrl.search}`, {
+    method: request.method,
+    headers,
+    body: hasBody ? await request.arrayBuffer() : undefined,
+    redirect: 'manual',
+    cache: 'no-store',
+  });
+}
+
+/** The SettlementResponse receipt, encoded for the PAYMENT-RESPONSE header. */
+function encodeReceipt({ transaction = '', payer }: { transaction?: string; payer?: string }) {
+  const receipt = { success: true, transaction, network: CURRENT_NETWORK, ...(payer && { payer }) };
+  return Buffer.from(JSON.stringify(receipt)).toString('base64');
+}
+
+function answer(upstream: Response, body: BodyInit | null, extra: Record<string, string>) {
+  const headers = new Headers({
+    'Access-Control-Allow-Origin': '*',
+    'Access-Control-Expose-Headers': 'PAYMENT-RESPONSE, X-Payment-Charged',
+    'Cache-Control': 'private, no-store',
+    ...extra,
+  });
+  for (const name of FORWARDED_RESPONSE_HEADERS) {
+    const value = upstream.headers.get(name);
+    if (value) headers.set(name, value);
+  }
+  return new NextResponse(body, { status: upstream.status, headers });
+}
+
+function refuse(
+  request: NextRequest,
+  price: string,
+  failure: Extract<PaymentVerification, { valid: false }>,
+): NextResponse {
+  if (failure.code === 'UNAVAILABLE' || failure.code === 'NOT_CONFIGURED') {
+    return NextResponse.json(
+      { error: 'Payment unavailable', code: 'PAYMENT_UNAVAILABLE', message: failure.reason },
+      {
+        status: 503,
+        headers: {
+          'Access-Control-Allow-Origin': '*',
+          'Cache-Control': 'no-store',
+          'Retry-After': '30',
+        },
+      },
+    );
+  }
+  return paymentRequiredResponse(request, request.nextUrl.pathname, price, failure.reason);
+}
+
+/** Verify, run, then charge. */
+async function servePaid(
+  request: NextRequest,
+  payment: string,
+  price: string,
+): Promise<NextResponse> {
+  const sale = {
+    priceUsd: Number(price.replace('$', '')),
+    description: `${request.method} ${request.nextUrl.pathname}`,
+    payTo: getReceiveAddress() ?? undefined,
+  };
+  const verification = await verifyPayment(payment, sale);
+  if (!verification.valid) return refuse(request, price, verification);
+
+  const upstream = await runEndpoint(request);
+  const isJson = upstream.headers.get('content-type')?.includes('json') ?? false;
+  const free = { 'X-Payment-Charged': 'false' };
+
+  // Anything but success is passed on as it is, and costs nothing.
+  if (upstream.status !== 200) return answer(upstream, upstream.body, free);
+  // JSON is read first, to see whether it is worth charging for. Exports and
+  // streams are handed over as they arrive.
+  const body = isJson ? await upstream.text() : upstream.body;
+  if (typeof body === 'string') {
+    let parsed: unknown;
+    try {
+      parsed = JSON.parse(body);
+    } catch {
+      parsed = { success: false };
+    }
+    if (isFallbackAnswer(parsed)) return answer(upstream, body, free);
+  }
+
+  const settlement = await settlePayment(payment, sale);
+  if (!settlement.valid) {
+    if (typeof body !== 'string') void body?.cancel().catch(() => undefined);
+    return refuse(request, price, settlement);
+  }
+  const receipt = encodeReceipt({
+    transaction: settlement.transaction,
+    payer: settlement.payer ?? verification.payer,
+  });
+  return answer(upstream, body, {
+    'PAYMENT-RESPONSE': receipt,
+    'X-PAYMENT-RESPONSE': receipt,
+    'X-Payment-Charged': 'true',
+  });
+}
+
+/**
+ * Middleware handler: applies the payment gate to API requests that have a
+ * price. Runs BEFORE rate limiting so that a caller without credentials gets
+ * the price, not a 429.
  */
 export const x402Gate: MiddlewareHandler = async (ctx) => {
   if (!ctx.isApiRoute) return ctx;
+  const { request, pathname } = ctx;
+
+  // The gate's own call to the endpoint. The mark counts only with the signed
+  // internal header, and api-response drops any copy a client sends.
+  if (ctx.trustedBucket === 'internal' && request.headers.has(X402_SETTLED_HEADER)) {
+    ctx.paymentSettled = true;
+    return ctx;
+  }
 
   if (!isX402Configured()) {
     if (!warnedNoReceiveAddress) {
@@ -317,53 +220,48 @@ export const x402Gate: MiddlewareHandler = async (ctx) => {
     return ctx;
   }
 
-  // Skip x402 for authenticated API key users — they pay via subscription
+  const price = getCharge(request.method, pathname, request.nextUrl.searchParams);
+  if (!price) return ctx;
+
+  // nginx keeps nothing that has a price: its copies are told apart by headers
+  // any client can send. The app has its own cache behind this gate.
+  ctx.headers['X-Accel-Expires'] = '0';
+
+  // API key holders pay by subscription.
   if (ctx.apiKeyTier) return ctx;
 
-  const { pathname } = ctx;
+  const payment = paymentHeader(request);
+  if (!payment && isExempt(ctx)) return ctx;
 
-  if (
-    !ctx.isSperaxOS &&
-    !ctx.isTrustedOrigin &&
-    !matchesPattern(pathname, EXEMPT_PATTERNS) &&
-    !matchesPattern(pathname, FREE_TIER_PATTERNS)
-  ) {
-    const request = withPaymentSignature(ctx.request);
-    const hasPayment = request.headers.has('payment-signature');
-
-    let paymentResponse: NextResponse;
+  let response: NextResponse;
+  if (!payment) {
+    response = paymentRequiredResponse(request, pathname, price);
+  } else if (inFlight.has(payment)) {
+    response = NextResponse.json(
+      {
+        error: 'Payment already in use',
+        code: 'PAYMENT_IN_USE',
+        message: 'Another request with this payment is still running. Sign a new one per request.',
+      },
+      { status: 409, headers: { 'Access-Control-Allow-Origin': '*', 'Cache-Control': 'no-store' } },
+    );
+  } else {
+    inFlight.add(payment);
     try {
-      paymentResponse = await getX402Proxy()(request);
-    } catch (err) {
-      // Proxy threw at request time (facilitator unreachable, SDK error, etc.)
-      // Fall back to locally-built 402 so the client always sees payment requirements.
-      console.warn('[x402] Proxy error, using fallback 402:', (err as Error).message);
-      paymentResponse = buildFallback402(request);
+      response = await servePaid(request, payment, price);
+    } catch (error) {
+      console.error('[x402] A paid request failed before it was charged:', error);
+      response = refuse(request, price, {
+        valid: false,
+        code: 'UNAVAILABLE',
+        reason: 'The endpoint could not be reached. No charge was made; please retry.',
+      });
+    } finally {
+      inFlight.delete(payment);
     }
-
-    // The SDK settles before it says "next", and proves it with a receipt.
-    // Going by the receipt rather than by which header the client used is what
-    // keeps a settled payment from being answered with another 402, and a
-    // "next" for a route the SDK does not know from being taken for a payment.
-    const receipt = paymentResponse.headers.get('PAYMENT-RESPONSE');
-    if (paymentResponse.headers.get('x-middleware-next') === '1' && receipt) {
-      ctx.paymentSettled = true;
-      ctx.headers['PAYMENT-RESPONSE'] = receipt;
-      return ctx;
-    }
-
-    if (paymentResponse.status === 402) {
-      paymentResponse = await augment402Response(paymentResponse, request);
-    } else if (!hasPayment || paymentResponse.status < 400) {
-      // Nobody has paid. An SDK that cannot reach the facilitator answers 5xx,
-      // but what to pay is known locally.
-      paymentResponse = buildFallback402(request);
-    }
-
-    Object.entries(ctx.headers).forEach(([k, v]) => paymentResponse.headers.set(k, v));
-    paymentResponse.headers.set('X-Response-Time', `${Date.now() - ctx.startTime}ms`);
-    return paymentResponse;
   }
 
-  return ctx;
+  for (const [name, value] of Object.entries(ctx.headers)) response.headers.set(name, value);
+  response.headers.set('X-Response-Time', `${Date.now() - ctx.startTime}ms`);
+  return response;
 };

@@ -21,7 +21,6 @@
  *   sort     — Sort by: revenue, tvl, ps_ratio, fees (default: revenue)
  *   limit    — Number of results (1-100, default: 25)
  *
- * @price $0.003 per request
  */
 
 import { type NextRequest, NextResponse } from 'next/server';

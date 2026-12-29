@@ -21,7 +21,6 @@
  *   asset    — Asset (btc, eth — default: btc)
  *   metrics  — Comma-separated metrics (all, addresses, flows, mining, ratios — default: all)
  *
- * @price $0.003 per request
  */
 
 import { type NextRequest, NextResponse } from 'next/server';

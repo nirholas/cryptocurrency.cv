@@ -28,12 +28,8 @@ import type { HTTPRequestContext, RouteConfig as X402RouteConfig } from '@x402/c
 import { x402Server } from './server';
 import { createRoutes, getRoutePrice } from './routes';
 import { validateApiKey, checkRateLimit as checkKvRateLimit, type ApiKeyData } from '@/lib/api-keys';
-import { API_TIERS, API_PRICING, PREMIUM_PRICING, usdToUsdc, type PremiumEndpoint } from './pricing';
-import {
-  buildMppChallenge,
-  buildPaymentRequiredBody,
-  getRoutePrice as getPaymentRequiredPrice,
-} from './payment-required';
+import { API_TIERS, API_PRICING, PREMIUM_PRICING, type PremiumEndpoint } from './pricing';
+import { paymentRequiredResponse } from './payment-required';
 import {
   PAYMENT_ADDRESS,
   CURRENT_NETWORK,
@@ -556,15 +552,7 @@ export function withX402<
  */
 function buildLocal402(request: NextRequest): NextResponse {
   const pathname = request.nextUrl.pathname;
-  const amountAtomic = usdToUsdc(getPaymentRequiredPrice(pathname));
-
-  return NextResponse.json(buildPaymentRequiredBody(pathname, request.method), {
-    status: 402,
-    headers: {
-      'WWW-Authenticate': buildMppChallenge(pathname, amountAtomic),
-      'X-Payment-Required': 'true',
-    },
-  });
+  return paymentRequiredResponse(request, pathname, getRoutePrice('GET', pathname) ?? '$0.01');
 }
 
 // =============================================================================

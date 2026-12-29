@@ -76,7 +76,11 @@ import {
   PREMIUM_PRICING,
   ZERO_ADDRESS,
 } from '@/lib/x402';
-import { buildMppChallenge, buildPaymentRequiredBody } from '@/lib/x402/payment-required';
+import {
+  buildMppChallenge,
+  buildPaymentRequiredBody,
+  buildPaymentRequirement,
+} from '@/lib/x402/payment-required';
 
 const request = (path: string, headers: Record<string, string> = {}) =>
   new NextRequest(`https://cryptocurrency.cv${path}`, { headers });
@@ -84,12 +88,13 @@ const request = (path: string, headers: Record<string, string> = {}) =>
 // `closed` is the wallet setting under which the route answers 503: /api/v1 is
 // free until a wallet is set, so only an unusable one closes it.
 const PAID_ROUTES = [
-  { path: '/api/v1/news', GET: getNews, amount: '1000', closed: ZERO },
-  { path: '/api/v1/sentiment?asset=BTC', GET: getSentiment, amount: '5000', closed: '0xtypo' },
+  { path: '/api/v1/sentiment?asset=BTC', GET: getSentiment, amount: '10000', closed: '0xtypo' },
   { path: '/api/premium/ai/signals', GET: getSignals, amount: '50000', closed: undefined },
 ];
 
-const payload = Buffer.from(JSON.stringify({ x402Version: 2, payload: {} })).toString('base64');
+const payload = Buffer.from(
+  JSON.stringify({ x402Version: 2, accepted: buildPaymentRequirement('$0.01', WALLET), payload: {} }),
+).toString('base64');
 const KEY = { 'X-API-Key': 'cda_pro_test' };
 
 const fetchSpy = vi.spyOn(globalThis, 'fetch');
@@ -193,7 +198,7 @@ describe.each([
     };
 
     expect(res.status).toBe(200);
-    expect(resources.length).toBeGreaterThan(300);
+    expect(resources.length).toBeGreaterThan(70);
     for (const resource of resources) {
       expect(resource.accepts.length).toBeGreaterThan(0);
       for (const accept of resource.accepts) expect(accept.payTo).toBe(WALLET);
@@ -242,7 +247,7 @@ describe('premium pricing', () => {
 
 describe('challenge builders with no wallet', () => {
   it('leave the payee out instead of naming the zero address', () => {
-    expect(JSON.stringify(buildPaymentRequiredBody('/api/v1/news', 'GET'))).not.toMatch(
+    expect(JSON.stringify(buildPaymentRequiredBody('/api/v1/sentiment', 'GET', '$0.01'))).not.toMatch(
       /payTo|0x0{40}/,
     );
     const challenge = buildMppChallenge('/api/v1/news', '1000');
@@ -388,7 +393,6 @@ describe('payments', () => {
     mocks.getLatestNews.mockResolvedValue({ articles: [] });
     mocks.generateSignals.mockImplementation(async () => NextResponse.json({ signals: [] }));
 
-    expect((await getNews(request('/api/v1/news', settled))).status).toBe(200);
     expect((await getSignals(request('/api/premium/ai/signals', settled))).status).toBe(200);
     expect(mocks.sdkWithX402).not.toHaveBeenCalled();
     expect(fetchSpy).not.toHaveBeenCalled();
@@ -399,7 +403,7 @@ describe('payments', () => {
     mocks.getLatestNews.mockResolvedValue({ articles: [] });
 
     fetchSpy.mockResolvedValueOnce(Response.json({ isValid: false, invalidReason: 'forged' }));
-    const refused = await getNews(request('/api/v1/news', headers));
+    const refused = await getSentiment(request('/api/v1/sentiment', headers));
     expect(refused.status).toBe(402);
     expect((await refused.json()).message).toBe('forged');
     expect(mocks.getLatestNews).not.toHaveBeenCalled();
@@ -407,7 +411,10 @@ describe('payments', () => {
     fetchSpy
       .mockResolvedValueOnce(Response.json({ isValid: true }))
       .mockResolvedValueOnce(Response.json({ success: true, transaction: '0xabc' }));
-    expect((await getNews(request('/api/v1/news', headers))).status).toBe(200);
+    mocks.promptAIJson.mockResolvedValue({ articles: [], market: {} });
+    const served = await getSentiment(request('/api/v1/sentiment', headers));
+    expect(served.status).not.toBe(402);
+    expect(mocks.getLatestNews).toHaveBeenCalled();
   });
 });
 

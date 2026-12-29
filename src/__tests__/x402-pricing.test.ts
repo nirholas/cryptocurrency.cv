@@ -97,15 +97,15 @@ describe('toX402Price', () => {
 
 describe('API_PRICING', () => {
   it('should have v1 news endpoint', () => {
-    expect(API_PRICING['/api/v1/news']).toBe('$0.001');
+    expect(API_PRICING).not.toHaveProperty(['/api/v1/news']);
   });
 
   it('should have v1 coins endpoint', () => {
-    expect(API_PRICING['/api/v1/coins']).toBe('$0.001');
+    expect(API_PRICING).not.toHaveProperty(['/api/v1/coins']);
   });
 
   it('should have AI endpoints with higher prices', () => {
-    expect(API_PRICING['/api/v1/sentiment']).toBe('$0.005');
+    expect(API_PRICING['/api/v1/sentiment']).toBe('$0.01');
   });
 
   it('all prices should start with $', () => {
@@ -117,11 +117,11 @@ describe('API_PRICING', () => {
 
 describe('getEndpointPrice', () => {
   it('should return price for known endpoint', () => {
-    expect(getEndpointPrice('/api/v1/news')).toBe('$0.001');
+    expect(getEndpointPrice('/api/v1/sentiment')).toBe('$0.01');
   });
 
   it('should return default $0.001 for unknown endpoint', () => {
-    expect(getEndpointPrice('/api/v1/unknown')).toBe('$0.001');
+    expect(getEndpointPrice('/api/v1/news')).toBeNull();
   });
 });
 
@@ -182,10 +182,10 @@ describe('isPremiumEndpoint', () => {
 
 describe('isV1PricedEndpoint', () => {
   it('should return true for v1 priced endpoints', () => {
-    expect(isV1PricedEndpoint('/api/v1/news')).toBe(true);
+    expect(isV1PricedEndpoint('/api/v1/sentiment')).toBe(true);
   });
 
   it('should return false for unknown endpoints', () => {
-    expect(isV1PricedEndpoint('/api/v1/nonexistent-route')).toBe(false);
+    expect(isV1PricedEndpoint('/api/v1/news')).toBe(false);
   });
 });

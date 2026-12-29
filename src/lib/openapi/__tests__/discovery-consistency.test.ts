@@ -182,8 +182,8 @@ describe('claims checked against the code', () => {
     );
     const top = `$${Math.max(...amounts).toFixed(2)}`;
     expect(agents.stats.paidPriceRange.max).toBe(top);
-    expect(DOCUMENTS['public/llms.txt']).toContain(`$0.001-${top} per request`);
-    expect(spec.info['x-guidance']).toContain(`Premium: $0.005-${top}.`);
+    expect(DOCUMENTS['public/llms.txt']).toContain(`$0.01-${top} per request`);
+    expect(spec.info['x-guidance']).toContain(`/api/premium/* ($0.01-${top})`);
 
     const quoted = [
       ...spec.info['x-guidance'].matchAll(/^GET (\/api\/[^\s?]+).*\((\$[\d.]+|free)\)$/gm),

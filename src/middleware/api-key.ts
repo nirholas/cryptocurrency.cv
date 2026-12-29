@@ -91,7 +91,7 @@ export const apiKey: MiddlewareHandler = async (ctx) => {
         error: 'Free tier discontinued',
         code: 'FREE_TIER_DISCONTINUED',
         message:
-          'Free API keys are no longer supported. Use x402 micropayment ($0.001/req) or upgrade to Pro ($29/mo).',
+          'Free API keys are no longer supported. Use x402 micropayment (from $0.01/req) or upgrade to Pro ($29/mo).',
         upgrade: '/api/keys/upgrade',
         sample: '/api/sample',
         requestId: ctx.requestId,

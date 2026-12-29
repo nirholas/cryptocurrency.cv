@@ -15,7 +15,6 @@
  * Deep AI-powered research on crypto topics, protocols, and market themes.
  * Requires x402 payment or valid API key.
  *
- * @price $0.01 per request
  */
 
 import { type NextRequest, NextResponse } from "next/server";

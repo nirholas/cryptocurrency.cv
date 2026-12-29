@@ -18,7 +18,6 @@
  * - Full metadata including social and developer data
  * - No rate limiting
  *
- * Price: $0.001 per request
  *
  * @module api/premium/market/coins
  */

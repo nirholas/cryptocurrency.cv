@@ -47,22 +47,22 @@ With a wallet configured, each resource looks like this:
   "x402Version": 2,
   "resources": [
     {
-      "resource": "https://cryptocurrency.cv/api/v1/news",
+      "resource": "https://cryptocurrency.cv/api/v1/sentiment",
       "type": "http",
       "x402Version": 2,
       "accepts": [
         {
           "scheme": "exact",
-          "network": "eip155:42161",
-          "maxAmountRequired": "1000",   // $0.001 of 6-decimal USDC
-          "asset": "0xaf88d065e77c8cC2239327C5EDb3A432268e5831",
+          "network": "eip155:8453",
+          "maxAmountRequired": "10000",  // $0.01 of 6-decimal USDC
+          "asset": "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
           "payTo": "0x...",
-          "maxTimeoutSeconds": 60,
+          "maxTimeoutSeconds": 300,
           "extra": { "name": "USD Coin", "version": "2" },
           "outputSchema": { "input": { /* ... */ }, "output": { /* ... */ } }
         }
       ],
-      "metadata": { "price": "$0.001", "path": "/api/v1/news", "method": "GET" }
+      "metadata": { "price": "$0.01", "path": "/api/v1/sentiment", "method": "GET" }
     }
   ]
 }

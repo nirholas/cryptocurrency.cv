@@ -15,11 +15,10 @@
  * Returns latest cryptocurrency news with optional filtering, translation, and AI enrichment.
  * Requires x402 payment or valid API key.
  *
- * @price $0.001 per request
  */
 
 import { type NextRequest, NextResponse } from 'next/server';
-import { hybridAuthMiddleware, pricedCacheControl, x402ModeHeaders } from '@/lib/x402';
+import { hybridAuthMiddleware, x402ModeHeaders } from '@/lib/x402';
 import { ApiError } from '@/lib/api-error';
 import { createRequestLogger } from '@/lib/logger';
 import { getLatestNews } from '@/lib/crypto-news';
@@ -128,7 +127,7 @@ export async function GET(request: NextRequest): Promise<NextResponse> {
       },
       {
         headers: {
-          'Cache-Control': pricedCacheControl(ENDPOINT, 60),
+          'Cache-Control': 'public, s-maxage=60, stale-while-revalidate=120',
           'Access-Control-Allow-Origin': '*',
           'X-Data-Source': 'CryptoNews',
           ...x402ModeHeaders(),

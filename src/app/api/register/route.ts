@@ -153,7 +153,7 @@ export async function GET() {
     endpoint: '/api/register',
     status: 'Free key registration is discontinued',
     description:
-      'Free API keys are no longer issued. Use x402 micropayment ($0.001/req in USDC) ' +
+      'Free API keys are no longer issued. Use x402 micropayment (from $0.01/req in USDC) ' +
       'for pay-per-request access, or subscribe to Pro ($29/mo) or Enterprise ($99/mo) for a key.',
 
     freePreview: {
@@ -172,7 +172,7 @@ export async function GET() {
       })),
 
     x402: {
-      price: '$0.001 per request',
+      price: 'from $0.01 per request',
       currency: `USDC on ${getNetworkDisplayName()} (${CURRENT_NETWORK})`,
       description: 'No key needed — include x402 payment header on any API request',
       docs: 'https://x402.org',
@@ -181,7 +181,7 @@ export async function GET() {
     notes: [
       'Free API keys are no longer issued',
       'Use /api/sample for a free preview',
-      'x402 micropayment: $0.001/req, no signup, pay per request',
+      'x402 micropayment: from $0.01/req, no signup, pay per request',
       'Pro: $29/mo — 50,000 req/day, all endpoints, AI access',
       'Enterprise: $99/mo — 500,000 req/day, priority routing, SLA',
       'Existing key holders can still list/revoke keys via POST with action=list or action=revoke',
@@ -228,11 +228,11 @@ export async function POST(request: NextRequest) {
         {
           error: 'Free key registration discontinued',
           message:
-            'Free API keys are no longer issued. Use x402 micropayment ($0.001/req in USDC) ' +
+            'Free API keys are no longer issued. Use x402 micropayment (from $0.01/req in USDC) ' +
             'or subscribe to a Pro key ($29/mo) at /api/keys/upgrade.',
           alternatives: {
             sample: '/api/sample — free preview (2 headlines, 2 prices)',
-            x402: 'Include x402 payment header on any API request — $0.001/req',
+            x402: 'Include x402 payment header on any API request — from $0.01/req',
             pro: '/api/keys/upgrade — $29/mo for 50,000 req/day',
             enterprise: '/api/keys/upgrade — $99/mo for 500,000 req/day',
           },

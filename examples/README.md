@@ -36,7 +36,7 @@ Run each command inside its folder.
 | [sentiment-analysis.py](sentiment-analysis.py) | News sentiment per coin, from the API or measured on your computer |
 | [realtime-stream.js](realtime-stream.js) | New articles over Server-Sent Events |
 | [websocket-client.js](websocket-client.js) | Client for `ws-server.js`, which you run yourself. The hosted API has no WebSocket |
-| [x402-client.ts](x402-client.ts), [x402-client.py](x402-client.py), [x402-client.go](x402-client.go) | Pays for a request with x402. Payments are [switched off](../docs/X402.md) at the moment |
+| [x402-client.ts](x402-client.ts), [x402-client.py](x402-client.py), [x402-client.go](x402-client.go) | Pays for a request with x402. See [x402 payments](../docs/X402.md) |
 
 ## AI agents and chat bots
 

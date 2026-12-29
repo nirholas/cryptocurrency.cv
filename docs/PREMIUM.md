@@ -8,7 +8,7 @@ Defined in `src/lib/x402/pricing.ts` (`API_TIERS`) and `src/middleware/config.ts
 
 | | No key | x402 payment | Pro | Enterprise |
 |---|---|---|---|---|
-| **Price** | Free | From $0.001 per request | $29/month | $99/month |
+| **Price** | Free | From $0.01 per request | $29/month | $99/month |
 | **Requests** | 120/hour per IP on free-tier routes, 20/hour (10 for browsers) elsewhere | Billed per request | 50,000/day, 500/minute | 500,000/day, 2,000/minute |
 | **`/api/news`** | 3 articles per request | Full | Full | Full |
 | **`/api/prices`** | 3 coins per request | 20 coins | 20 coins | 20 coins |
@@ -17,9 +17,8 @@ Defined in `src/lib/x402/pricing.ts` (`API_TIERS`) and `src/middleware/config.ts
 The free-tier routes are listed in [x402 payments](X402.md#free-tier-no-payment-required).
 
 - API keys: <https://cryptocurrency.cv/keys>. Free keys are no longer issued.
-- x402 payments are switched off until a receiving wallet is configured. Until then
-  `/api/v1/*` needs no payment, and `/api/premium/*` answers `503 PAYMENTS_NOT_CONFIGURED`
-  without a key.
+- x402 payments are in USDC on Base. On a deployment without a receiving wallet they are off, and
+  `/api/premium/*` answers `503 PAYMENTS_NOT_CONFIGURED` without a key.
 
 ## Using a key
 
@@ -77,10 +76,10 @@ request counts toward the daily limit.
 | `GET /api/premium/screener/advanced` | $0.02 | see [Screeners](#screeners) |
 | `POST /api/premium/analytics/screener` | $0.01 | see [Screeners](#screeners) |
 | `POST /api/premium/portfolio/analytics` | $0.01 | `holdings`, `currency`, `period` |
-| `GET /api/premium/market/coins` | $0.001 | `limit` (up to 500), `details` |
-| `GET /api/premium/market/history` | $0.005 | `coinId`, `range`, `currency`, `ohlc` |
-| `GET /api/premium/defi/protocols` | $0.002 | `limit`, `category`, `chain`, `chains`, `minTvl` |
-| `POST /api/premium/alerts/custom` | $0.001 | `rules` |
+| `GET /api/premium/market/coins` | $0.01 | `limit` (up to 500), `details` |
+| `GET /api/premium/market/history` | $0.01 | `coinId`, `range`, `currency`, `ohlc` |
+| `GET /api/premium/defi/protocols` | $0.01 | `limit`, `category`, `chain`, `chains`, `minTvl` |
+| `POST /api/premium/alerts/custom` | $0.01 | `rules` |
 | `GET /api/premium/streams/prices` | $0.05 | `coins` (up to 20), `interval` (milliseconds) |
 
 Coins are CoinGecko ids such as `bitcoin`. Lists are comma-separated.

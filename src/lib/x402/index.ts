@@ -59,7 +59,7 @@ import {
   X402_SETTLED_HEADER,
 } from './config';
 import { paymentRequiredResponse, paymentsNotConfiguredResponse } from './payment-required';
-import { PREMIUM_PRICING, type PremiumEndpoint } from './pricing';
+import { PREMIUM_PRICING, toX402Price, type PremiumEndpoint } from './pricing';
 import { getRoutePrice as getGatePrice } from './routes';
 import { collectPayment, decodePaymentHeader } from './verify-payment';
 
@@ -136,6 +136,7 @@ export {
   API_PRICING,
   API_TIERS,
   PREMIUM_PRICING,
+  SITE_PRICING,
   PREMIUM_CATEGORIES,
   ENDPOINT_METADATA,
 
@@ -164,6 +165,8 @@ export {
   type PremiumEndpointConfig,
   type TierConfig,
 } from './pricing';
+
+export { getCharge } from './charges';
 
 // =============================================================================
 // ROUTES (from ./routes.ts)
@@ -305,11 +308,9 @@ function getPaymentHeader(request: NextRequest): string | null {
 /**
  * Check a payment header. Returns null when it is good.
  *
- * The edge gate (middleware/x402) normally settles the payment before a route
- * runs, and says so in a header clients cannot set. Settling it again would
- * reject a caller who has already paid. The gate skips callers it trusts by
- * Origin, though, so without its word the payment is collected here: a header
- * that merely exists is not a payment.
+ * The gate (middleware/x402) handles payments before a route sees them, and
+ * says so in a header clients cannot set. Without its word the payment is
+ * collected here: a header that merely exists is not a payment.
  */
 async function checkPayment(
   request: NextRequest,
@@ -317,7 +318,6 @@ async function checkPayment(
   price: string,
   header: string,
 ): Promise<NextResponse | null> {
-  if (request.headers.has(X402_SETTLED_HEADER)) return null;
   if (!decodePaymentHeader(header)) {
     return paymentRequiredResponse(
       request,
@@ -330,7 +330,6 @@ async function checkPayment(
     priceUsd: Number(price.replace('$', '')),
     description: `API access: ${endpoint}`,
     payTo: getReceiveAddress() ?? undefined,
-    resource: request.nextUrl.pathname,
   });
   return payment.valid ? null : paymentRequiredResponse(request, endpoint, price, payment.reason);
 }
@@ -359,6 +358,7 @@ export async function hybridAuthMiddleware(
       : paymentsNotConfiguredResponse(endpoint);
   }
 
+  if (request.headers.has(X402_SETTLED_HEADER)) return null;
   const header = getPaymentHeader(request);
   return header
     ? checkPayment(request, endpoint, price, header)
@@ -402,7 +402,10 @@ export function withX402<
     if (unsettledPayment && isPaymentsConfigured()) {
       // With build-time flags set (CI=true counts) ./auth returns the bare
       // handler, which would accept any payment header unchecked.
-      if (IS_BUILD_TIME) return paymentRequiredResponse(request, endpoint);
+      if (IS_BUILD_TIME) {
+        const price = toX402Price(PREMIUM_PRICING[endpoint].price);
+        return paymentRequiredResponse(request, endpoint, price);
+      }
       paid ??= withSdkPayment(endpoint, handler);
       return paid(request, ...args);
     }

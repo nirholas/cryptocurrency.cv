@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Payments
+- **Paid endpoints are what the site works out itself** - AI answers, sentiment, signals, bulk exports, archive searches with dates older than 30 days and `/api/premium/*` cost $0.01 to $0.10 once `X402_PAY_TO` is set. Headlines, prices, market data, feeds and the rest of `/api/v1` are free. Before, setting a wallet would have charged $0.001 for every endpoint outside a short free list, breaking news and search included.
+- **Payments are on Base** - the default network was Arbitrum. The default facilitator is now PayAI, which supports Base; the previous one does not.
+- **Only answers are charged for** - the payment used to be taken before the endpoint ran, so an error or a fallback answer cost the same as a real one. It is now checked first and taken last.
+- **Agents can pay through MCP** - the hosted server follows the x402 MCP transport: the price comes back as structured content, and the same call with `_meta["x402/payment"]` returns the answer and a receipt.
+- **Partner sites pay too** - an `Origin` header naming a partner was enough to skip payment, and any client can send one. Signed partner requests are still free.
+- **"Create key" is hidden while keys cannot be stored** - the dashboard button always ended in an error.
+
 ### Sign-in
 - **People stay signed in** - sessions ended after 15 minutes because nothing renewed them. They now last 7 days and renew while the dashboard is open.
 - **Limits on sign-in emails** - 3 per address in 15 minutes and 10 a day, and 20 a day from one IP address, counted in the database so they hold across replicas.

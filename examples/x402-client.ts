@@ -9,13 +9,11 @@
  */
 
 /**
- * Pay for a request with x402: USDC on Arbitrum One (eip155:42161).
+ * Pay for a request with x402: USDC on Base (eip155:8453).
  *
- * Payments are currently switched off on cryptocurrency.cv. /api/v1/* answers without
- * payment and /api/premium/* answers 503 PAYMENTS_NOT_CONFIGURED without an API key, so
- * today this script pays nothing. When the API asks for payment (HTTP 402), the wrapped
- * fetch signs a USDC authorization and sends the request again. The wallet needs USDC but
- * no ETH: the facilitator pays the gas.
+ * When the API asks for payment (HTTP 402), the wrapped fetch signs a USDC authorization
+ * and sends the request again. This request costs $0.01. The wallet needs USDC but no ETH:
+ * the facilitator pays the gas.
  *
  * Install: npm install @x402/fetch @x402/evm viem
  * Run:     WALLET_PRIVATE_KEY=0x... npx tsx x402-client.ts
@@ -34,14 +32,14 @@ if (!key) throw new Error('Set WALLET_PRIVATE_KEY');
 
 const fetchWithPayment = wrapFetchWithPaymentFromConfig(fetch, {
   schemes: [
-    { network: 'eip155:42161', client: new ExactEvmScheme(privateKeyToAccount(key as `0x${string}`)) },
+    { network: 'eip155:8453', client: new ExactEvmScheme(privateKeyToAccount(key as `0x${string}`)) },
   ],
   // Refuse to sign for more than 10 cents per request.
   spendControls: { maxAmountPerPayment: '$0.10' },
 });
 
 async function main(): Promise<void> {
-  const response = await fetchWithPayment(`${API_BASE}/api/v1/news?limit=5`);
+  const response = await fetchWithPayment(`${API_BASE}/api/sentiment?asset=BTC`);
   if (!response.ok) throw new Error(`${response.status}: ${await response.text()}`);
 
   const receipt = response.headers.get('PAYMENT-RESPONSE');

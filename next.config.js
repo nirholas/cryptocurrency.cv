@@ -212,7 +212,7 @@ const nextConfig = {
           {
             key: 'Access-Control-Allow-Headers',
             value:
-              'Content-Type, Authorization, x-api-key, x-speraxos-signature, x-speraxos-timestamp, x-speraxos-nonce, x-speraxos-key-id, x-speraxos-body-hash',
+              'Content-Type, Authorization, x-api-key, payment-signature, x-payment, x-speraxos-signature, x-speraxos-timestamp, x-speraxos-nonce, x-speraxos-key-id, x-speraxos-body-hash',
           },
           {
             key: 'Access-Control-Max-Age',

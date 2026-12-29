@@ -25,7 +25,8 @@
  * @module lib/x402/verify-payment
  */
 
-import { FACILITATOR_URL, CURRENT_NETWORK, RECEIVE_ADDRESS, getAcceptedAssets } from './config';
+import { FACILITATOR_URL, RECEIVE_ADDRESS } from './config';
+import { buildPaymentRequirement, type PaymentRequirement } from './payment-required';
 import { createLogger } from '@/lib/logger';
 
 const logger = createLogger('x402:verify');
@@ -40,12 +41,10 @@ const ZERO_ADDRESS = '0x0000000000000000000000000000000000000000';
 export interface PaymentRequirements {
   /** Price in whole USD, e.g. 29 for $29. */
   priceUsd: number;
-  /** What the payment buys, echoed to the facilitator for its records. */
+  /** What the payment buys, for the logs. */
   description: string;
   /** Recipient address the payment must have been made to. */
   payTo?: string;
-  /** Path of the resource being bought, e.g. /api/keys/upgrade. */
-  resource?: string;
 }
 
 export type PaymentVerification =
@@ -90,6 +89,53 @@ export function decodePaymentHeader(raw: string | null): Record<string, unknown>
   return null;
 }
 
+/** The fields of a requirement the payer signed or chose, in the order they are checked. */
+const SIGNED_FIELDS = ['scheme', 'network', 'asset', 'amount', 'payTo'] as const;
+
+/** Why the payload cannot pay for this requirement, or null when it might. */
+function mismatch(payload: Record<string, unknown>, requirement: PaymentRequirement): string | null {
+  if (payload.x402Version !== 2) return 'Only x402 version 2 payments are accepted';
+  const accepted = payload.accepted as Partial<PaymentRequirement> | undefined;
+  for (const field of SIGNED_FIELDS) {
+    if (String(accepted?.[field]).toLowerCase() !== requirement[field].toLowerCase()) {
+      return `The payment is for a different ${field} than this endpoint asks for`;
+    }
+  }
+  return null;
+}
+
+/** One call to the facilitator. Its error statuses carry a reason worth passing on. */
+async function callFacilitator(
+  step: 'verify' | 'settle',
+  payload: Record<string, unknown>,
+  requirement: PaymentRequirement,
+  timeoutMs: number,
+): Promise<{ status: number; ok: boolean; result: Record<string, unknown> }> {
+  const response = await fetch(`${FACILITATOR_URL.replace(/\/$/, '')}/${step}`, {
+    method: 'POST',
+    cache: 'no-store',
+    signal: AbortSignal.timeout(timeoutMs),
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      x402Version: 2,
+      paymentPayload: payload,
+      paymentRequirements: requirement,
+    }),
+  });
+  const result = (await response.json().catch(() => null)) as Record<string, unknown> | null;
+  return { status: response.status, ok: response.ok, result: result ?? {} };
+}
+
+/**
+ * A refusal that is about this server's standing with the facilitator (quota
+ * used up, blocked, rate limited) or the facilitator failing, not the payment.
+ */
+const isFacilitatorTrouble = (status: number): boolean =>
+  status >= 500 || status === 401 || status === 403 || status === 429;
+
+const text = (value: unknown): string | undefined =>
+  typeof value === 'string' && value ? value : undefined;
+
 /**
  * Verifies a payment payload with the facilitator.
  *
@@ -111,46 +157,34 @@ export async function verifyPayment(
     };
   }
 
-  const accepts = buildRequirements(requirements);
+  const requirement = toRequirement(requirements);
+  const wrong = mismatch(payload, requirement);
+  if (wrong) return { valid: false, code: 'UNVERIFIED', reason: wrong };
 
   try {
-    const response = await fetch(`${FACILITATOR_URL.replace(/\/$/, '')}/verify`, {
-      method: 'POST',
-      signal: AbortSignal.timeout(VERIFY_TIMEOUT_MS),
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        x402Version: 1,
-        paymentPayload: payload,
-        paymentRequirements: accepts,
-      }),
-    });
+    const { status, ok, result } = await callFacilitator(
+      'verify',
+      payload,
+      requirement,
+      VERIFY_TIMEOUT_MS,
+    );
+    if (ok && result.isValid === true) {
+      return { valid: true, payer: text(result.payer), transaction: text(result.transaction) };
+    }
 
-    if (!response.ok) {
-      logger.warn('Facilitator rejected the verification request', {
-        status: response.status,
-      });
+    const reason = text(result.invalidReason) ?? text(result.error);
+    if (isFacilitatorTrouble(status)) {
+      logger.error('The facilitator would not verify a payment', { status, reason });
       return {
         valid: false,
-        code: 'UNVERIFIED',
-        reason: `Facilitator returned ${response.status}`,
+        code: 'UNAVAILABLE',
+        reason: 'Payment could not be verified right now. No charge was made; please retry.',
       };
     }
-
-    const result = (await response.json()) as {
-      isValid?: boolean;
-      invalidReason?: string;
-      payer?: string;
-      transaction?: string;
-    };
-
-    if (result.isValid === true) {
-      return { valid: true, payer: result.payer, transaction: result.transaction };
-    }
-
     return {
       valid: false,
       code: 'UNVERIFIED',
-      reason: result.invalidReason ?? 'Facilitator reported the payment as invalid',
+      reason: reason ?? 'Facilitator reported the payment as invalid',
     };
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
@@ -163,21 +197,61 @@ export async function verifyPayment(
   }
 }
 
-/** The x402 `exact` payment requirements the facilitator checks a payload against. */
-function buildRequirements(requirements: PaymentRequirements) {
-  const asset = getAcceptedAssets()[0]?.address;
-  return {
-    scheme: 'exact',
-    network: CURRENT_NETWORK,
-    // x402 quotes USDC in its 6-decimal base unit.
-    maxAmountRequired: Math.round(requirements.priceUsd * 1_000_000).toString(),
-    payTo: requirements.payTo ?? RECEIVE_ADDRESS,
-    ...(asset && { asset }),
-    description: requirements.description,
-    resource: `https://cryptocurrency.cv${requirements.resource ?? '/api/keys/upgrade'}`,
-    mimeType: 'application/json',
-    maxTimeoutSeconds: 60,
-  };
+const toRequirement = ({ priceUsd, payTo }: PaymentRequirements): PaymentRequirement =>
+  buildPaymentRequirement(priceUsd, payTo ?? RECEIVE_ADDRESS);
+
+/**
+ * Moves the money for a payment `verifyPayment` has accepted. Settling spends
+ * the authorization's nonce, so of two requests carrying the same payment only
+ * one can settle.
+ */
+export async function settlePayment(
+  paymentHeader: string | null,
+  requirements: PaymentRequirements,
+): Promise<PaymentVerification> {
+  const payload = decodePaymentHeader(paymentHeader);
+  if (!payload) return { valid: false, code: 'MALFORMED', reason: 'No x402 payload to settle' };
+
+  try {
+    const { status, ok, result } = await callFacilitator(
+      'settle',
+      payload,
+      toRequirement(requirements),
+      SETTLE_TIMEOUT_MS,
+    );
+    const transaction = text(result.transaction) ?? text(result.txHash);
+    if (ok && result.success === true && transaction) {
+      return { valid: true, payer: text(result.payer), transaction };
+    }
+
+    const reason =
+      text(result.errorReason) ?? text(result.error) ?? `Facilitator returned ${status}`;
+    // Not the buyer's fault, so 503 (retry) rather than 402 (pay again). It is
+    // an error for the operator: until it clears, nothing can be sold.
+    if (isFacilitatorTrouble(status)) {
+      logger.error('The facilitator could not settle a verified payment', {
+        status,
+        reason,
+        sale: requirements.description,
+      });
+      return {
+        valid: false,
+        code: 'UNAVAILABLE',
+        reason: `Payment settlement did not complete (${reason}). Nothing was granted. Retry, or if your wallet shows the transfer, contact support with its transaction hash.`,
+      };
+    }
+    logger.warn('Facilitator did not settle a verified payment', { status, reason });
+    return { valid: false, code: 'UNVERIFIED', reason };
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
+    logger.error('Could not reach the facilitator to settle a payment', { error: message });
+    return {
+      valid: false,
+      code: 'UNAVAILABLE',
+      reason:
+        'Payment settlement could not be confirmed. Nothing was granted. Retry, or if your wallet shows the transfer, contact support with its transaction hash.',
+    };
+  }
 }
 
 /**
@@ -205,56 +279,8 @@ export async function collectPayment(
   const verification = await verifyPayment(paymentHeader, { ...requirements, payTo });
   if (!verification.valid) return verification;
 
-  const payload = decodePaymentHeader(paymentHeader);
-  const accepts = buildRequirements({ ...requirements, payTo });
-
-  try {
-    const response = await fetch(`${FACILITATOR_URL.replace(/\/$/, '')}/settle`, {
-      method: 'POST',
-      signal: AbortSignal.timeout(SETTLE_TIMEOUT_MS),
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        x402Version: 1,
-        paymentPayload: payload,
-        paymentRequirements: accepts,
-      }),
-    });
-    const result = (await response.json().catch(() => ({}))) as {
-      success?: boolean;
-      transaction?: string | null;
-      txHash?: string | null;
-      payer?: string;
-      errorReason?: string;
-      error?: string;
-    };
-    const transaction = result.transaction ?? result.txHash ?? undefined;
-
-    if (response.ok && result.success === true && transaction) {
-      return { valid: true, payer: result.payer ?? verification.payer, transaction };
-    }
-
-    const reason = result.errorReason ?? result.error ?? `Facilitator returned ${response.status}`;
-    logger.warn('Facilitator did not settle a verified payment', {
-      status: response.status,
-      reason,
-    });
-    // A 5xx is the chain or facilitator failing, not the buyer, so it maps to
-    // 503 (retry) rather than 402 (pay again).
-    return response.status >= 500
-      ? {
-          valid: false,
-          code: 'UNAVAILABLE',
-          reason: `Payment settlement did not complete (${reason}). Nothing was granted. Retry, or if your wallet shows the transfer, contact support with its transaction hash.`,
-        }
-      : { valid: false, code: 'UNVERIFIED', reason };
-  } catch (error) {
-    const message = error instanceof Error ? error.message : String(error);
-    logger.error('Could not reach the facilitator to settle a payment', { error: message });
-    return {
-      valid: false,
-      code: 'UNAVAILABLE',
-      reason:
-        'Payment settlement could not be confirmed. Nothing was granted. Retry, or if your wallet shows the transfer, contact support with its transaction hash.',
-    };
-  }
+  const settlement = await settlePayment(paymentHeader, { ...requirements, payTo });
+  return settlement.valid
+    ? { ...settlement, payer: settlement.payer ?? verification.payer }
+    : settlement;
 }

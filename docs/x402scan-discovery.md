@@ -88,11 +88,11 @@ curl -i https://cryptocurrency.cv/api/v1/news
   "error": "Payment Required",
   "accepts": [{
     "scheme": "exact",
-    "network": "eip155:42161",
-    "amount": "1000",              // atomic units: $0.001 of 6-decimal USDC
-    "asset": "0xaf88d065e77c8cC2239327C5EDb3A432268e5831",
+    "network": "eip155:8453",
+    "amount": "10000",             // atomic units: $0.01 of 6-decimal USDC
+    "asset": "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
     "payTo": "0x…",
-    "maxTimeoutSeconds": 60,
+    "maxTimeoutSeconds": 300,
     "extra": { "name": "USD Coin", "version": "2" },
     "outputSchema": { "input": { /* … */ }, "output": { /* … */ } }
   }],

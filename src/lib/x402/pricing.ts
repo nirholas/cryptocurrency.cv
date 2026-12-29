@@ -93,83 +93,113 @@ export function toX402Price(price: string | number): string {
 // =============================================================================
 
 /**
- * API v1 endpoint pricing in USD
- * Format: "$X.XXX" for x402 SDK compatibility
+ * What is charged for, and what is not.
  *
- * NOTE: Only routes that exist in src/app/api/v1/ should be listed here (pricing-routes.test.ts checks).
- * Free endpoints (assets, global, usage, x402) are NOT in this list.
+ * Free: headlines, prices and other data this site passes on (news, coins,
+ * market data, on-chain figures, RSS, the last 30 days of the archive).
+ * Paid: what this site works out itself (AI answers, sentiment, signals),
+ * bulk exports, and archive searches further back than 30 days.
+ *
+ * No price is below $0.01: the facilitator's own fee is a fraction of a cent
+ * per settlement, which would eat most of a $0.001 payment.
+ *
+ * Whether a given request must pay is decided in ./charges, which reads these
+ * tables. An endpoint missing from all of them is free.
+ */
+
+/**
+ * Paid /api/v1 endpoints, in USD ("$X.XX"). Every other /api/v1 route is free.
+ * pricing-routes.test.ts checks that each one exists.
  */
 export const API_PRICING = {
-  // ---------------------------------------------------------------------------
-  // Core Market Data
-  // ---------------------------------------------------------------------------
-  "/api/v1/coins": "$0.001",
-  "/api/v1/coin": "$0.002",
-  "/api/v1/market-data": "$0.002",
-  "/api/v1/trending": "$0.001",
-  "/api/v1/gas": "$0.001",
-  "/api/v1/exchanges": "$0.002",
-  "/api/v1/search": "$0.001",
-  "/api/v1/ohlcv": "$0.002",
-  "/api/v1/orderbook": "$0.003",
-  "/api/v1/fear-greed": "$0.002",
-  "/api/v1/stablecoins": "$0.002",
-
-  // ---------------------------------------------------------------------------
-  // News & Content
-  // ---------------------------------------------------------------------------
-  "/api/v1/news": "$0.001",
-  "/api/v1/bitcoin": "$0.001",
-  "/api/v1/categories": "$0.001",
-  "/api/v1/sources": "$0.001",
-  "/api/v1/tags": "$0.001",
-
-  // ---------------------------------------------------------------------------
-  // AI-Powered
-  // ---------------------------------------------------------------------------
-  "/api/v1/sentiment": "$0.005",
-  "/api/v1/narratives": "$0.005",
-  "/api/v1/digest": "$0.005",
-  "/api/v1/summarize": "$0.003",
-  "/api/v1/ask": "$0.005",
-  "/api/v1/forecast": "$0.005",
-  "/api/v1/classify": "$0.002",
-  "/api/v1/ai/research": "$0.01",
-  "/api/v1/ai/explain": "$0.003",
-
-  // ---------------------------------------------------------------------------
-  // Trading & Signals
-  // ---------------------------------------------------------------------------
-  "/api/v1/derivatives": "$0.003",
-  "/api/v1/signals": "$0.005",
-  "/api/v1/liquidations": "$0.003",
-
-  // ---------------------------------------------------------------------------
-  // DeFi Data
-  // ---------------------------------------------------------------------------
-  "/api/v1/defi": "$0.002",
-  "/api/v1/dex": "$0.002",
-
-  // ---------------------------------------------------------------------------
-  // On-Chain & Chain-Specific
-  // ---------------------------------------------------------------------------
-  "/api/v1/onchain": "$0.003",
-  "/api/v1/whale-alerts": "$0.003",
-  "/api/v1/fundamentals": "$0.003",
-
-  // ---------------------------------------------------------------------------
-  // Portfolio & User
-  // ---------------------------------------------------------------------------
-  "/api/v1/predictions": "$0.003",
-  "/api/v1/alerts": "$0.001",
-
-  // ---------------------------------------------------------------------------
-  // Premium Data (CSV/JSON exports)
-  // ---------------------------------------------------------------------------
-  "/api/v1/export": "$0.01",
-  "/api/v1/historical": "$0.005",
-
+  "/api/v1/sentiment": "$0.01",
+  "/api/v1/narratives": "$0.01",
+  "/api/v1/digest": "$0.01",
+  "/api/v1/summarize": "$0.01",
+  "/api/v1/ask": "$0.01",
+  "/api/v1/forecast": "$0.01",
+  "/api/v1/classify": "$0.01",
+  "/api/v1/signals": "$0.01",
+  "/api/v1/ai/explain": "$0.01",
+  "/api/v1/ai/research": "$0.02",
+  "/api/v1/export": "$0.05",
 } as const;
+
+export interface SiteEndpointPrice {
+  price: string;
+  /** Methods that cost money. The others answer with free documentation. */
+  methods: readonly string[];
+}
+
+const paid = (price: string, ...methods: string[]): SiteEndpointPrice => ({ price, methods });
+
+/**
+ * Paid endpoints outside /api/v1 and /api/premium. Matched exactly, by path
+ * and method: many of these answer GET with usage notes and only work on POST.
+ */
+export const SITE_PRICING: Record<string, SiteEndpointPrice> = {
+  // Sentiment, signals and written answers
+  "/api/sentiment": paid("$0.01", "GET"),
+  "/api/social/sentiment": paid("$0.01", "GET"),
+  "/api/social/sentiment/market": paid("$0.01", "GET"),
+  "/api/signals": paid("$0.01", "GET"),
+  "/api/signals/narrative": paid("$0.01", "GET"),
+  "/api/narratives": paid("$0.01", "GET"),
+  "/api/digest": paid("$0.01", "GET"),
+  "/api/forecast": paid("$0.01", "GET", "POST"),
+  "/api/ask": paid("$0.01", "GET", "POST"),
+  "/api/summarize": paid("$0.01", "GET"),
+  "/api/factcheck": paid("$0.01", "GET"),
+  "/api/clickbait": paid("$0.01", "GET"),
+  "/api/entities": paid("$0.01", "GET"),
+  "/api/relationships": paid("$0.01", "GET"),
+  "/api/chart-analysis": paid("$0.01", "GET", "POST"),
+  "/api/classify": paid("$0.01", "POST"),
+  "/api/claims": paid("$0.01", "POST"),
+  "/api/translate": paid("$0.01", "POST"),
+  "/api/detect/ai-content": paid("$0.01", "POST"),
+
+  // AI endpoints
+  "/api/ai": paid("$0.01", "POST"),
+  "/api/ai/brief": paid("$0.01", "GET"),
+  "/api/ai/flash-briefing": paid("$0.01", "GET"),
+  "/api/ai/digest": paid("$0.01", "GET"),
+  "/api/ai/narratives": paid("$0.01", "GET"),
+  "/api/ai/correlation": paid("$0.01", "GET"),
+  "/api/ai/cross-lingual": paid("$0.01", "GET"),
+  "/api/ai/explain": paid("$0.01", "GET"),
+  "/api/ai/source-quality": paid("$0.01", "GET", "POST"),
+  "/api/ai/entities": paid("$0.01", "GET", "POST"),
+  "/api/ai/entities/extract": paid("$0.01", "GET", "POST"),
+  "/api/ai/portfolio-news": paid("$0.01", "GET", "POST"),
+  "/api/ai/summarize": paid("$0.01", "GET", "POST"),
+  "/api/ai/summarize/stream": paid("$0.01", "POST"),
+  "/api/ai/synthesize": paid("$0.01", "GET", "POST"),
+  "/api/ai/oracle": paid("$0.01", "GET", "POST"),
+  "/api/ai/counter": paid("$0.01", "POST"),
+  "/api/ai/debate": paid("$0.01", "POST"),
+  "/api/ai/relationships": paid("$0.01", "POST"),
+  "/api/ai/social": paid("$0.01", "POST"),
+  "/api/ai/research": paid("$0.02", "GET"),
+  "/api/ai/blog-generator": paid("$0.05", "POST"),
+
+  // Questions answered from the news archive
+  "/api/rag/ask": paid("$0.01", "POST"),
+  "/api/rag/stream": paid("$0.01", "POST"),
+  "/api/rag/search": paid("$0.01", "POST"),
+  "/api/rag/timeline": paid("$0.01", "POST"),
+  "/api/rag/batch": paid("$0.05", "POST"),
+  "/api/rag/eval": paid("$0.05", "POST"),
+
+  // Bulk exports
+  "/api/export": paid("$0.05", "GET", "POST"),
+  "/api/exports": paid("$0.05", "POST"),
+};
+
+/** Price of an archive search that reaches back past ARCHIVE_FREE_DAYS. */
+export const DEEP_ARCHIVE_PRICE = "$0.01";
+/** How far back an archive search is free. */
+export const ARCHIVE_FREE_DAYS = 30;
 
 // =============================================================================
 // PREMIUM ENDPOINT PRICING (Premium API - Higher value features)
@@ -314,7 +344,7 @@ export const PREMIUM_PRICING: Record<string, PremiumEndpointConfig> = {
   // MARKET DATA (Premium)
   // =========================================================================
   "/api/premium/market/coins": {
-    price: 0.001,
+    price: 0.01,
     description: "Extended coin data with full metadata (500+ coins)",
     category: "market",
     rateLimit: 100,
@@ -326,7 +356,7 @@ export const PREMIUM_PRICING: Record<string, PremiumEndpointConfig> = {
     ],
   },
   "/api/premium/market/history": {
-    price: 0.005,
+    price: 0.01,
     description: "Extended historical data (5 years, hourly intervals)",
     category: "market",
     rateLimit: 60,
@@ -342,7 +372,7 @@ export const PREMIUM_PRICING: Record<string, PremiumEndpointConfig> = {
   // DEFI DATA
   // =========================================================================
   "/api/premium/defi/protocols": {
-    price: 0.002,
+    price: 0.01,
     description: "All 500+ DeFi protocols with full TVL data",
     category: "defi",
     rateLimit: 60,
@@ -402,7 +432,7 @@ export const PREMIUM_PRICING: Record<string, PremiumEndpointConfig> = {
   // ALERTS
   // =========================================================================
   "/api/premium/alerts/custom": {
-    price: 0.001,
+    price: 0.01,
     description: "Custom price alerts with advanced conditions",
     category: "alerts",
     rateLimit: 100,
@@ -503,11 +533,9 @@ export const PREMIUM_CATEGORIES = {
 
 export type PricedEndpoint = keyof typeof API_PRICING;
 
-/**
- * Get price for an endpoint
- */
-export function getEndpointPrice(endpoint: string): string {
-  return API_PRICING[endpoint as PricedEndpoint] || "$0.001";
+/** Price of an /api/v1 endpoint, or null for a free one. */
+export function getEndpointPrice(endpoint: string): string | null {
+  return API_PRICING[endpoint as PricedEndpoint] ?? null;
 }
 
 // =============================================================================

@@ -84,9 +84,9 @@ export const CURRENT_NETWORK: NetworkId = (() => {
   if (process.env.X402_NETWORK) {
     return process.env.X402_NETWORK as NetworkId;
   }
-  // Production uses Arbitrum (USDs support)
+  // Base is where x402 wallets and agents hold their USDC
   if (IS_PRODUCTION && !IS_TESTNET) {
-    return NETWORKS.ARBITRUM;
+    return NETWORKS.BASE_MAINNET;
   }
   // Default to testnet
   return NETWORKS.BASE_SEPOLIA;
@@ -118,7 +118,7 @@ export const FACILITATORS = {
   /** CDP (Coinbase Developer Platform) - Production ready */
   CDP: 'https://api.cdp.coinbase.com/platform/v2/x402',
 
-  /** Sperax - Gasless USDC + USDs on Base, Arbitrum, Ethereum */
+  /** Sperax - USDC on Arbitrum only (checked 2026-12) */
   SPERAX: 'https://x402.sperax.io',
 
   /** PayAI - Multi-chain support (Solana, Base, Polygon, Avalanche) */
@@ -132,7 +132,7 @@ export type FacilitatorId = keyof typeof FACILITATORS;
 
 /**
  * Active facilitator URL
- * - Production: CDP facilitator (requires CDP API keys)
+ * - Production: PayAI, which settles USDC on Base without an account
  * - Development: x402.org public facilitator (free, no setup)
  */
 export const FACILITATOR_URL: string = (() => {
@@ -140,9 +140,8 @@ export const FACILITATOR_URL: string = (() => {
   if (process.env.X402_FACILITATOR_URL) {
     return process.env.X402_FACILITATOR_URL;
   }
-  // Production uses Sperax facilitator
   if (IS_PRODUCTION && !IS_TESTNET) {
-    return FACILITATORS.SPERAX;
+    return FACILITATORS.PAYAI;
   }
   // Default to x402.org for testing
   return FACILITATORS.X402_ORG;
@@ -322,6 +321,16 @@ export const SOLANA_USDC_ADDRESSES: Record<SolanaNetworkId, string> = {
  */
 export const USDC_ADDRESS: `0x${string}` =
   USDC_ADDRESSES[CURRENT_NETWORK as EvmNetworkId] || USDC_ADDRESSES['eip155:84532'];
+
+/**
+ * EIP-712 domain of the USDC contract, which a payer signs over. Read from the
+ * contracts' own name() and version(); a wrong name makes every signature
+ * invalid. Only the Base Sepolia deployment calls itself plain "USDC".
+ */
+export const USDC_DOMAIN: { name: string; version: string } = {
+  name: CURRENT_NETWORK === NETWORKS.BASE_SEPOLIA ? 'USDC' : 'USD Coin',
+  version: '2',
+};
 
 /**
  * Accepted payment assets configuration

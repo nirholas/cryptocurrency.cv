@@ -11,11 +11,11 @@
   "license": "SEE LICENSE IN LICENSE",
   "authentication": {
     "type": "none",
-    "description": "Public endpoints (/api/news, /api/market/*, /api/defi, /api/rss, etc.) are free with no API key required; /api/v1/* and /api/premium/* endpoints use API keys or x402 USDC micropayments.",
+    "description": "News, prices, market data and RSS (/api/news, /api/market/*, /api/defi, /api/rss, etc.) are free with no API key required; AI answers, sentiment, signals, bulk exports, archive searches older than 30 days and /api/premium/* cost from $0.01 per request, paid with x402 (USDC on Base) or an API key.",
     "paid_endpoints": {
-      "paths": ["/api/v1/*", "/api/premium/*"],
+      "paths": ["/api/ai/*", "/api/sentiment", "/api/signals", "/api/ask", "/api/summarize", "/api/digest", "/api/narratives", "/api/export", "/api/premium/*"],
       "api_key_header": "X-API-Key",
-      "x402": "USDC on Arbitrum (eip155:42161), see https://cryptocurrency.cv/.well-known/x402"
+      "x402": "USDC on Base (eip155:8453), from $0.01 per request, see https://cryptocurrency.cv/.well-known/x402"
     }
   },
   "rate_limits": {

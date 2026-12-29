@@ -12,6 +12,7 @@ import { setRequestLocale } from "next-intl/server";
 import type { Metadata } from "next";
 import { pageMetadata } from "@/lib/blog-seo";
 import ApiKeysManager from "@/components/dashboard/ApiKeysManager";
+import { isKvConfigured } from "@/lib/api-keys";
 
 type Props = {
   params: Promise<{ locale: string }>;
@@ -32,5 +33,5 @@ export default async function KeysPage({ params }: Props) {
   const { locale } = await params;
   setRequestLocale(locale);
 
-  return <ApiKeysManager />;
+  return <ApiKeysManager canCreate={isKvConfigured()} />;
 }

@@ -26,36 +26,14 @@ import {
   getOwnershipProofs,
   getReceiveAddress,
   isValidPayToAddress,
-  CURRENT_NETWORK,
-  USDC_ADDRESSES,
 } from '@/lib/x402/config';
-import { API_PRICING, PREMIUM_PRICING, usdToUsdc, ENDPOINT_METADATA } from '@/lib/x402/pricing';
-import { EXEMPT_PATTERNS, FREE_TIER_PATTERNS, matchesPattern } from '@/middleware/config';
-import { BASE_URL, GENERIC_OUTPUT_SCHEMA } from '@/lib/x402/payment-required';
-
-const NETWORK = CURRENT_NETWORK as string;
-
-/** USDC contract address for the active network */
-const USDC_ASSET =
-  USDC_ADDRESSES[NETWORK as keyof typeof USDC_ADDRESSES] ?? USDC_ADDRESSES['eip155:42161'];
-
-/** Returns true if a route is behind the x402 gate */
-function isX402Protected(path: string): boolean {
-  if (matchesPattern(path, EXEMPT_PATTERNS)) return false;
-  if (matchesPattern(path, FREE_TIER_PATTERNS)) return false;
-  return true;
-}
-
-/** Get the USD price string for a route */
-function getRoutePrice(path: string): string {
-  const v1Price = (API_PRICING as Record<string, string>)[path];
-  if (v1Price) return v1Price;
-
-  const premiumConfig = (PREMIUM_PRICING as Record<string, { price: number }>)[path];
-  if (premiumConfig) return `$${premiumConfig.price}`;
-
-  return '$0.001';
-}
+import { getCharge } from '@/lib/x402/charges';
+import { PREMIUM_PRICING, ENDPOINT_METADATA } from '@/lib/x402/pricing';
+import {
+  BASE_URL,
+  buildPaymentRequirement,
+  GENERIC_OUTPUT_SCHEMA,
+} from '@/lib/x402/payment-required';
 
 /** Get description for a route */
 function getRouteDescription(path: string): string {
@@ -166,6 +144,8 @@ export interface X402Resource {
 export interface X402Accept {
   scheme: string;
   network: string;
+  amount: string;
+  /** The x402 v1 name for `amount`. */
   maxAmountRequired: string;
   asset: string;
   payTo: string;
@@ -212,15 +192,14 @@ export function buildX402Discovery(): X402Discovery {
   const resources: X402Resource[] = [];
 
   for (const { path } of ROUTE_MANIFEST) {
-    if (!isX402Protected(path)) continue;
-
     const meta = (ENDPOINT_METADATA_FULL as Record<string, { methods?: string[] }>)[path];
     const methods = meta?.methods ?? ['GET'];
     const description = getRouteDescription(path);
-    const price = getRoutePrice(path);
-    const maxAmountRequired = usdToUsdc(price);
 
     for (const method of methods) {
+      const price = getCharge(method, path);
+      if (!price) continue;
+      const requirement = buildPaymentRequirement(price, payTo);
       const fullUrl = `${BASE_URL}${path}`;
       const inputSchema = buildInputSchema(path, method);
       const outputSchema = buildOutputSchema(path, method);
@@ -231,16 +210,11 @@ export function buildX402Discovery(): X402Discovery {
         x402Version: 2,
         accepts: [
           {
-            scheme: 'exact',
-            network: NETWORK,
-            maxAmountRequired,
-            asset: USDC_ASSET,
-            payTo,
+            ...requirement,
+            maxAmountRequired: requirement.amount,
             resource: fullUrl,
             description,
             mimeType: 'application/json',
-            maxTimeoutSeconds: 60,
-            extra: { name: 'USD Coin', version: '2' },
             outputSchema: {
               input: inputSchema,
               output: outputSchema,

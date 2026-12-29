@@ -6,13 +6,11 @@
 // Unauthorized copying, modification, or distribution is strictly prohibited.
 // For licensing inquiries: nirholas@users.noreply.github.com
 
-// Pay for a request with x402: USDC on Arbitrum One (eip155:42161).
+// Pay for a request with x402: USDC on Base (eip155:8453).
 //
-// Payments are currently switched off on cryptocurrency.cv. /api/v1/* answers without
-// payment and /api/premium/* answers 503 PAYMENTS_NOT_CONFIGURED without an API key, so
-// today this program pays nothing. When the API asks for payment (HTTP 402), the wrapped
-// client signs a USDC authorization and sends the request again. The wallet needs USDC but
-// no ETH: the facilitator pays the gas.
+// When the API asks for payment (HTTP 402), the wrapped client signs a USDC authorization
+// and sends the request again. This request costs $0.01. The wallet needs USDC but no ETH:
+// the facilitator pays the gas.
 //
 //	go mod init example && go get github.com/x402-foundation/x402/go
 //	WALLET_PRIVATE_KEY=0x... go run x402-client.go
@@ -61,13 +59,13 @@ func main() {
 	}
 
 	payer := x402.Newx402Client(x402.WithPolicy(underLimit)).
-		Register("eip155:42161", evm.NewExactEvmScheme(signer, nil))
+		Register("eip155:8453", evm.NewExactEvmScheme(signer, nil))
 	client := x402http.WrapHTTPClientWithPayment(
 		&http.Client{Timeout: 60 * time.Second},
 		x402http.Newx402HTTPClient(payer),
 	)
 
-	resp, err := client.Get(base + "/api/v1/news?limit=5")
+	resp, err := client.Get(base + "/api/sentiment?asset=BTC")
 	if err != nil {
 		log.Fatal(err)
 	}

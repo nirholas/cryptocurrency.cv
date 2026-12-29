@@ -14,7 +14,6 @@
  * Returns DeFi protocol rankings with TVL data
  * Requires x402 payment or valid API key
  *
- * @price $0.002 per request
  */
 
 import { type NextRequest, NextResponse } from 'next/server';

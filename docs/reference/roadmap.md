@@ -8,7 +8,6 @@
 
 ## Known limits
 
-- Payments with x402 are built but switched off. See [X402.md](../X402.md).
 - Only the TypeScript SDK and the MCP server are published to a package registry. The other SDKs come from the repository.
 - There is no hosted WebSocket server. Use the event streams in [Real-time](../REALTIME.md).
 - Only the Fear & Greed strategy can be backtested. The others have no history of their signal.

@@ -3,9 +3,9 @@
 > The main routes of the API, grouped by area. The complete list, with response examples, is [docs/API.md](../API.md) and the machine-readable [`/api/openapi.json`](https://cryptocurrency.cv/api/openapi.json).
 
 - **Base URL:** `https://cryptocurrency.cv`
-- **Limits without a key, per IP:** 120 requests an hour on news, prices, sources, market, coins, archive, articles, signals, exchanges, RSS and Atom, `/api/global`, `/api/defi`, `/api/fear-greed`, `/api/trending` and `/api/unlocks`; 20 an hour (10 for browsers) on the other routes. `/api/news` returns at most 3 articles and `/api/prices` at most 3 coins.
+- **Limits without a key, per IP:** 120 requests an hour on news, prices, sources, market, coins, archive, articles, exchanges, RSS and Atom, `/api/global`, `/api/defi`, `/api/fear-greed`, `/api/trending` and `/api/unlocks`; 20 an hour (10 for browsers) on the other routes. `/api/news` returns at most 3 articles and `/api/prices` at most 3 coins.
 - **Keys:** send `X-API-Key`. Keys are sold at [cryptocurrency.cv/keys](https://cryptocurrency.cv/keys).
-- **Payments are switched off at the moment:** `/api/v1/*` works without a key, and `/api/premium/*` answers `503 PAYMENTS_NOT_CONFIGURED` without one. See [X402.md](../X402.md).
+- **Paid:** AI answers, sentiment, signals, bulk exports, archive searches older than 30 days and `/api/premium/*` cost from $0.01 per request, with x402 or a key. See [X402.md](../X402.md).
 
 An empty parameter column means the route takes no query parameters or none worth listing.
 

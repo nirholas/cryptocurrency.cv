@@ -44,6 +44,7 @@ import {
   MCP_SERVER_NAME,
   MCP_SERVER_VERSION,
   MCP_TOOLS,
+  PAYMENT_META,
   executeTool,
   getTool,
   toolDescriptor,
@@ -214,7 +215,7 @@ function createServer(clientIp: string, apiKey: Record<string, string>): Server 
     {
       capabilities: { tools: {}, resources: {}, prompts: {} },
       instructions:
-        'Crypto news and market data from cryptocurrency.cv. Free tools cover headlines, prices, fear & greed, trending topics, unlocks and exchanges. Coin ids are CoinGecko ids (bitcoin, ethereum); use search_coins to resolve a ticker. Tools marked x402 are paid per request; without payment they return a "Payment required" message with the price.',
+        'Crypto news and market data from cryptocurrency.cv. Free tools cover headlines, prices, fear & greed, trending topics, unlocks and exchanges. Coin ids are CoinGecko ids (bitcoin, ethereum); use search_coins to resolve a ticker. Tools marked x402 cost $0.01 per answer: an unpaid call returns the x402 payment requirements, and the same call with the signed payment in _meta["x402/payment"] returns the answer. A failed answer is not charged.',
     },
   );
 
@@ -230,9 +231,10 @@ function createServer(clientIp: string, apiKey: Record<string, string>): Server 
     const result = await executeTool(tool, request.params.arguments ?? {}, {
       apiBase: apiBase(),
       userAgent: USER_AGENT,
+      payment: request.params._meta?.[PAYMENT_META],
       headers: { ...apiKey, [RELAYED_IP_HEADER]: await signRelayedIp(clientIp) },
     });
-    return { content: result.content, isError: result.isError };
+    return { ...result };
   });
 
   server.setRequestHandler(ListResourcesRequestSchema, async () => ({

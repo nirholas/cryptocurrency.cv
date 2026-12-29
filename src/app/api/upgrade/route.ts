@@ -203,7 +203,6 @@ export async function POST(request: NextRequest) {
     priceUsd: parseFloat(upgradeConfig.price),
     description: upgradeConfig.description,
     payTo: PAYMENT_ADDRESS,
-    resource: '/api/upgrade',
   });
   await paymentHooks.emit('afterSettle', {
     ...paymentEvent,

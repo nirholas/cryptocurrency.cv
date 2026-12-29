@@ -1,7 +1,7 @@
 # free-crypto-news - Full LLM Reference
 
 > Free, real-time cryptocurrency news and market intelligence API: 450+ API operations across 390+ REST paths, aggregating 300+ crypto news & market intelligence sources.
-> Public endpoints (/api/news, /api/market/*, /api/defi, /api/rss, etc.) are free with no API key required; /api/v1/* and /api/premium/* endpoints use API keys or x402 USDC micropayments.
+> News, prices, market data and RSS (/api/news, /api/market/*, /api/defi, /api/rss, etc.) are free with no API key required; AI answers, sentiment, signals, bulk exports, archive searches older than 30 days and /api/premium/* cost from $0.01 per request, paid with x402 (USDC on Base) or an API key.
 > REST JSON, RSS/Atom, WebSocket, AI analysis, historical archive, MCP server, ChatGPT plugin.
 > Source-available, all rights reserved; the hosted API is free to use. See LICENSE. https://cryptocurrency.cv
 
@@ -16,11 +16,11 @@ https://cryptocurrency.cv/openapi.json
 ## Overview
 
 **Base URL:** `https://cryptocurrency.cv`
-**Authentication:** Public endpoints (/api/news, /api/market/*, /api/defi, /api/rss, etc.) are free with no API key required; /api/v1/* and /api/premium/* endpoints use API keys or x402 USDC micropayments. Send a key in the `X-API-Key` header. Free API keys are no longer issued.
+**Authentication:** News, prices, market data and RSS (/api/news, /api/market/*, /api/defi, /api/rss, etc.) are free with no API key required; AI answers, sentiment, signals, bulk exports, archive searches older than 30 days and /api/premium/* cost from $0.01 per request, paid with x402 (USDC on Base) or an API key. Send a key in the `X-API-Key` header. Free API keys are no longer issued.
 **Rate limits, anonymous free tier (per IP):** 120 requests/hour on `/api/news*`, `/api/prices*`, `/api/sources*`, `/api/market*`, `/api/global`, `/api/defi`, `/api/coins*`, `/api/archive*`, `/api/article*`, `/api/articles*`, `/api/signals*`, `/api/exchanges*`, `/api/rss*`, `/api/atom*`, `/api/fear-greed`, `/api/trending`, `/api/unlocks`; 20 requests/hour (10 for browsers) on every other route, including search and the AI routes. `/api/health`, `/api/version`, `/api/openapi.json`, `/api/mcp` and `/api/sse` are exempt. Anonymous `/api/news` returns at most 3 articles and `/api/prices` at most 3 coins, flagged by `free_tier`, `limited`, `maxResults` and `upgrade` in the response (source: `src/middleware/config.ts`).
 **Rate limits, API-key tier:** Pro 50,000 requests/day, Enterprise 500,000 requests/day.
 **Rate limits, x402 pay-per-request tier:** billed per request, with no key and no request limit.
-**Payments are currently switched off:** `/api/v1/*` is free with no key, limited to 20 requests/hour per IP, and `/api/premium/*` answers 503 `PAYMENTS_NOT_CONFIGURED` without a key. No payment is requested or taken. Once payments are switched on, routes outside the free tier need an API key or x402; `x-payment-info` in the OpenAPI document gives the price.
+**Payment:** x402 v2, USDC on Base (eip155:8453), $0.01-$0.10 per request. An unpaid request to a paid route gets a 402 that says what to pay; send the signed payment in `PAYMENT-SIGNATURE`, or over MCP in `_meta["x402/payment"]`. A request that fails is not charged. `x-payment-info` in the OpenAPI document gives every price.
 **Sources:** The source count is the catalogue; some feeds are paused, and `/api/sources` shows which are enabled.
 **CORS:** Open (`Access-Control-Allow-Origin: *`)
 **Format:** JSON (default), RSS, Atom, plain text where noted
@@ -886,7 +886,7 @@ Get the latest crypto news from 300+ sources including CoinDesk, The Block, Decr
 - `lang` string: ISO-639-1 language code for translated headlines (default en)
 
 ### search_crypto_news
-Full-text search of crypto news across all sources. Use when the user wants news about a specific topic, coin, or event. Paid endpoint when payments are switched on: anonymous callers then receive an x402 payment-required response with the price and payment instructions.
+Full-text search of crypto news across all sources. Use when the user wants news about a specific topic, coin, or event. Free.
 - `keywords` string: Search keywords, comma-separated (e.g. "ethereum,ETF" or "SEC,regulation")
 - `limit` number, default 10: Maximum items to return (1-100)
 - `type` string (news|coins|all): What to search (default all)
@@ -897,7 +897,7 @@ DeFi-specific news: yield farming, DEXs, lending, protocols. Free.
 - `limit` number, default 10: Maximum items to return (1-30)
 
 ### get_bitcoin_news
-Bitcoin-specific news: BTC, Lightning Network, miners, ordinals. Paid endpoint when payments are switched on: anonymous callers then receive an x402 payment-required response with the price and payment instructions.
+Bitcoin-specific news: BTC, Lightning Network, miners, ordinals. Free.
 - `limit` number, default 10: Maximum items to return (1-30)
 
 ### get_ethereum_news
@@ -909,7 +909,7 @@ News about alternative Layer-1 chains and altcoins (non-BTC/ETH ecosystems). Fre
 - `limit` number, default 10: Maximum items to return (1-30)
 
 ### get_breaking_news
-Breaking crypto news from the last few hours. Use for the most recent or urgent headlines. Paid endpoint when payments are switched on: anonymous callers then receive an x402 payment-required response with the price and payment instructions.
+Breaking crypto news from the last few hours. Use for the most recent or urgent headlines. Free.
 - `limit` number, default 5: Maximum items to return (1-20)
 - `lang` string: ISO-639-1 language code for translated headlines (default en)
 
@@ -934,11 +934,11 @@ Crypto Fear & Greed Index (0 = Extreme Fear, 100 = Extreme Greed) with history. 
 - `days` number, default 7: Days of history (1-30)
 
 ### get_gas_prices
-Current Ethereum gas prices (slow, standard, fast) in Gwei and network congestion. Paid endpoint when payments are switched on: anonymous callers then receive an x402 payment-required response with the price and payment instructions.
+Current Ethereum gas prices (slow, standard, fast) in Gwei and network congestion. Free.
 No arguments.
 
 ### get_regulatory_news
-Regulatory and legal crypto news: SEC, CFTC, global regulation, lawsuits, compliance. Paid endpoint when payments are switched on: anonymous callers then receive an x402 payment-required response with the price and payment instructions.
+Regulatory and legal crypto news: SEC, CFTC, global regulation, lawsuits, compliance. Free.
 - `limit` number, default 10: Maximum items to return (1-30)
 - `view` string (events|jurisdictions|agencies|deadlines|summary): Which regulatory view to return
 - `jurisdiction` string: Jurisdiction code, e.g. us, eu, uk, hk, sg, jp
@@ -948,24 +948,24 @@ Regulatory and legal crypto news: SEC, CFTC, global regulation, lawsuits, compli
 - `days` number: Lookback window in days (1-30 for events)
 
 ### get_whale_alerts
-Large BTC and ETH transfers from the newest blocks, labelled with the exchange when one is involved. Paid endpoint when payments are switched on: anonymous callers then receive an x402 payment-required response with the price and payment instructions.
+Large BTC and ETH transfers from the newest blocks, labelled with the exchange when one is involved. Free.
 - `limit` number, default 10: Maximum items to return (1-50)
 - `min_usd` number, default 1000000: Minimum transaction value in USD
 - `coin` string (btc|eth): Only this coin
 
 ### get_funding_rates
-Perpetual futures funding rates across exchanges. Positive = longs pay shorts. Paid endpoint when payments are switched on: anonymous callers then receive an x402 payment-required response with the price and payment instructions.
+Perpetual futures funding rates across exchanges. Positive = longs pay shorts. Free.
 - `symbol` string, default BTCUSDT: Trading pair (e.g. BTCUSDT, ETHUSDT)
 - `exchange` string (binance|bybit|okx|bitget|hyperliquid|dydx): Only this exchange
 - `min_spread` number: Only pairs whose cross-exchange spread exceeds this percent
 - `limit` number, default 50: Maximum items to return (1-200)
 
 ### get_liquidations
-Recent forced liquidations across crypto exchanges. Paid endpoint when payments are switched on: anonymous callers then receive an x402 payment-required response with the price and payment instructions.
+Recent forced liquidations across crypto exchanges. Free.
 No arguments.
 
 ### get_defi_yields
-Top DeFi yield opportunities with APY, TVL and risk level. Paid endpoint when payments are switched on: anonymous callers then receive an x402 payment-required response with the price and payment instructions.
+Top DeFi yield opportunities with APY, TVL and risk level. Free.
 - `limit` number, default 10: Maximum items to return (1-100)
 - `chain` string: Filter by chain: ethereum, bsc, polygon, arbitrum, solana, avalanche
 - `project` string: Filter by protocol, e.g. aave-v3, lido
@@ -975,11 +975,11 @@ Top DeFi yield opportunities with APY, TVL and risk level. Paid endpoint when pa
 - `min_tvl` number, default 1000000: Minimum TVL in USD
 
 ### get_ai_market_brief
-AI-generated market brief: price action, sentiment, key news and notable events. Paid endpoint when payments are switched on: anonymous callers then receive an x402 payment-required response with the price and payment instructions.
+AI-generated market brief: price action, sentiment, key news and notable events. Paid: $0.01 per answer in USDC on Base through x402. An unpaid call costs nothing and returns the payment requirements.
 - `date` string: Brief for a date, YYYY-MM-DD (default today)
 
 ### get_exchange_flows
-Exchange inflow, outflow and net flow of a coin over the last complete day. Paid endpoint when payments are switched on: anonymous callers then receive an x402 payment-required response with the price and payment instructions.
+Exchange inflow, outflow and net flow of a coin over the last complete day. Free.
 - `coin` string, default btc: Coin to track: btc or eth
 
 ### get_token_unlocks
@@ -990,7 +990,7 @@ Upcoming token unlock schedules with amounts, USD value and expected impact. Fre
 - `calendar` boolean: Group the unlocks by date
 
 ### get_social_sentiment
-Social sentiment for a coin from StockTwits and Reddit posts, news wording and the Fear & Greed Index. The inputs field counts what each source contributed. Paid endpoint when payments are switched on: anonymous callers then receive an x402 payment-required response with the price and payment instructions.
+Social sentiment for a coin from StockTwits and Reddit posts, news wording and the Fear & Greed Index. The inputs field counts what each source contributed. Paid: $0.01 per answer in USDC on Base through x402. An unpaid call costs nothing and returns the payment requirements.
 - `coin` string, default btc: Coin symbol (btc, eth, sol, ...)
 
 ### get_api_health
@@ -1003,17 +1003,17 @@ Trending crypto topics with bullish/bearish/neutral sentiment. Free.
 - `hours` number, default 24: Time window in hours (1-72)
 
 ### get_crypto_stats
-News analytics: articles per source, hourly distribution, category breakdown. Paid endpoint when payments are switched on: anonymous callers then receive an x402 payment-required response with the price and payment instructions.
+News analytics: articles per source, hourly distribution, category breakdown. Free.
 No arguments.
 
 ### analyze_news
-News with topic classification and sentiment analysis, filterable by topic or sentiment. Paid endpoint when payments are switched on: anonymous callers then receive an x402 payment-required response with the price and payment instructions.
+News with topic classification and sentiment analysis, filterable by topic or sentiment. Free.
 - `limit` number, default 10: Maximum items to return (1-50)
 - `topic` string: Filter by topic: Bitcoin, Ethereum, DeFi, NFTs, Regulation, Exchange, ...
 - `sentiment` string (bullish|bearish|neutral): Filter by sentiment
 
 ### get_archive
-Query the historical crypto news archive by date range, source, ticker or keyword. Coverage starts in September 2017; the response names the exact range. Many entries are Chinese-language newswire items. Free.
+Query the historical crypto news archive by date range, source, ticker or keyword. Coverage starts in September 2017; the response names the exact range. Many entries are Chinese-language newswire items. Free for the last 30 days; a search with older dates costs $0.01 in USDC on Base through x402.
 - `start_date` string: Start date, YYYY-MM-DD
 - `end_date` string: End date, YYYY-MM-DD
 - `source` string: Filter by source name
@@ -1028,65 +1028,65 @@ Statistics about the historical news archive (coverage, counts, date range). Fre
 No arguments.
 
 ### find_original_sources
-Trace where a story came from: the outlet that published it first, or the agency, company, research firm or social post the article credits. Paid endpoint when payments are switched on: anonymous callers then receive an x402 payment-required response with the price and payment instructions.
+Trace where a story came from: the outlet that published it first, or the agency, company, research firm or social post the article credits. Free.
 - `limit` number, default 10: Maximum items to return (1-50)
 - `search` string: Search query to filter articles
 - `source_type` string (official|press-release|social|blog|government|media|research): Filter by origin type
 
 ### get_portfolio_news
-News for a set of coins with optional price data. Use when the user names specific holdings. Paid endpoint when payments are switched on: anonymous callers then receive an x402 payment-required response with the price and payment instructions.
+News for a set of coins with optional price data. Use when the user names specific holdings. Free.
 - `coins` string: Comma-separated coin symbols or names (e.g. "btc,eth,sol")
 - `limit` number, default 10: Maximum items to return (1-50)
 - `prices` boolean, default true: Include price data (USD, 24h change, market cap)
 
 ### get_arbitrage
-Cross-exchange arbitrage opportunities for a trading pair. Paid endpoint when payments are switched on: anonymous callers then receive an x402 payment-required response with the price and payment instructions.
+Cross-exchange arbitrage opportunities for a trading pair. Free.
 - `symbol` string, default BTC: Asset symbol (e.g. BTC, ETH)
 - `min_spread` number: Minimum spread percent
 - `limit` number, default 10: Maximum items to return (1-100)
 
 ### get_orderbook
-Order book depth (bid/ask levels and liquidity) for a trading pair on one or more exchanges. Paid endpoint when payments are switched on: anonymous callers then receive an x402 payment-required response with the price and payment instructions.
+Order book depth (bid/ask levels and liquidity) for a trading pair on one or more exchanges. Free.
 - `symbol` string, default BTCUSDT: Trading pair (e.g. BTCUSDT)
 - `exchanges` string: Comma-separated exchanges, e.g. "coinbase,kraken" (default all)
 - `depth` number, default 20: Number of price levels (1-100)
 
 ### get_nft_news
-NFT news articles: collections, marketplaces, drops, digital art. Paid endpoint when payments are switched on: anonymous callers then receive an x402 payment-required response with the price and payment instructions.
+NFT news articles: collections, marketplaces, drops, digital art. Free.
 - `limit` number, default 10: Maximum items to return (1-30)
 
 ### get_stablecoin_data
-Stablecoin market data: market caps, volumes and peg status (USDT, USDC, DAI, ...). Paid endpoint when payments are switched on: anonymous callers then receive an x402 payment-required response with the price and payment instructions.
+Stablecoin market data: market caps, volumes and peg status (USDT, USDC, DAI, ...). Free.
 - `limit` number, default 20: Maximum items to return (1-100)
 - `chains` boolean: Return the per-chain breakdown instead
 
 ### get_options_data
-Bitcoin or Ethereum options market: dashboard, trade flow, volatility surface, max pain or gamma exposure. Paid endpoint when payments are switched on: anonymous callers then receive an x402 payment-required response with the price and payment instructions.
+Bitcoin or Ethereum options market: dashboard, trade flow, volatility surface, max pain or gamma exposure. Free.
 - `coin` string, default btc: Coin symbol: btc or eth
 - `view` string (dashboard|flow|surface|maxpain|gamma), default dashboard: Which options view to return
 - `expiry` string: Expiry date for max pain, YYYY-MM-DD
 - `limit` number, default 25: Maximum trades to list (1-100)
 
 ### get_events_calendar
-Upcoming crypto events: conferences, hard forks, token unlocks, launches. Paid endpoint when payments are switched on: anonymous callers then receive an x402 payment-required response with the price and payment instructions.
+Upcoming crypto events: conferences, hard forks, token unlocks, launches. Free.
 - `days` number, default 30: Days to look ahead (1-90)
 - `category` string: Event category, e.g. conference, upgrade, macro, halving, unlock (default all)
 - `importance` string: Importance filter: critical, high, medium or low
 - `limit` number, default 20: Maximum items to return (1-100)
 
 ### get_ai_sentiment
-AI sentiment analysis for one asset or the whole market: score, confidence and key drivers from recent news. Paid endpoint when payments are switched on: anonymous callers then receive an x402 payment-required response with the price and payment instructions.
+AI sentiment analysis for one asset or the whole market: score, confidence and key drivers from recent news. Paid: $0.01 per answer in USDC on Base through x402. An unpaid call costs nothing and returns the payment requirements.
 - `asset` string: Asset symbol (BTC, ETH, SOL, ...); omit for the whole market
 - `limit` number, default 20: Maximum items to return (1-50)
 
 ### get_ai_summary
-AI-generated summary of the latest news, optionally for one source, in a chosen style. Paid endpoint when payments are switched on: anonymous callers then receive an x402 payment-required response with the price and payment instructions.
+AI-generated summary of the latest news, optionally for one source, in a chosen style. Paid: $0.01 per answer in USDC on Base through x402. An unpaid call costs nothing and returns the payment requirements.
 - `limit` number, default 10: Number of articles to summarize (1-20)
 - `source` string: Restrict to one source id
 - `style` string, default brief: Summary style: brief, detailed or bullet
 
 ### get_alerts
-What needs attention now: the largest 24-hour price moves and breaking news, each with a severity. Paid endpoint when payments are switched on: anonymous callers then receive an x402 payment-required response with the price and payment instructions.
+What needs attention now: the largest 24-hour price moves and breaking news, each with a severity. Free.
 No arguments.
 
 ### get_rss_feed
@@ -1095,21 +1095,21 @@ RSS feed (XML) for a news category, for subscribing in a feed reader. Free.
 - `limit` number, default 20: Maximum items to return (1-50)
 
 ### get_predictions
-AI price predictions and analyst forecasts for a coin over a timeframe. Paid endpoint when payments are switched on: anonymous callers then receive an x402 payment-required response with the price and payment instructions.
+AI price predictions and analyst forecasts for a coin over a timeframe. Free.
 - `coin` string, default btc: Coin symbol (btc, eth, sol, ...)
 - `timeframe` string (24h|7d|30d|90d), default 7d: Prediction horizon
 
 ### get_l2_data
-Layer 2 data (TVL, transactions, fees) for Arbitrum, Optimism, Base, zkSync and more. Paid endpoint when payments are switched on: anonymous callers then receive an x402 payment-required response with the price and payment instructions.
+Layer 2 data (TVL, transactions, fees) for Arbitrum, Optimism, Base, zkSync and more. Free.
 No arguments.
 
 ### get_airdrops
-Upcoming, active and ended crypto airdrops with eligibility and estimated value. Paid endpoint when payments are switched on: anonymous callers then receive an x402 payment-required response with the price and payment instructions.
+Upcoming, active and ended crypto airdrops with eligibility and estimated value. Free.
 - `status` string (upcoming|active|ended), default upcoming: Filter by status
 - `limit` number, default 10: Maximum items to return (1-30)
 
 ### get_macro_data
-Macro backdrop for crypto: Federal Reserve rate, Treasury yields and other headline indicators, with a risk-appetite reading. Paid endpoint when payments are switched on: anonymous callers then receive an x402 payment-required response with the price and payment instructions.
+Macro backdrop for crypto: Federal Reserve rate, Treasury yields and other headline indicators, with a risk-appetite reading. Free.
 No arguments.
 
 ### get_exchanges
@@ -1118,13 +1118,13 @@ Exchange directory: volume, trust score, fees, KYC and regulation status. Free.
 - `limit` number, default 20: Maximum items to return (1-100)
 
 ### get_glossary
-Crypto glossary: look up a term or browse a category. Paid endpoint when payments are switched on: anonymous callers then receive an x402 payment-required response with the price and payment instructions.
+Crypto glossary: look up a term or browse a category. Free.
 - `limit` number, default 20: Maximum items to return (1-100)
 - `term` string: Term to define (e.g. "DeFi", "staking", "halving")
 - `category` string (basics|blockchain|culture|defi|governance|mining|nfts|security|trading): Filter by category
 
 ### ask_crypto_question
-Ask a natural-language question about crypto news and markets; returns an AI answer with sources. Paid endpoint when payments are switched on: anonymous callers then receive an x402 payment-required response with the price and payment instructions.
+Ask a natural-language question about crypto news and markets; returns an AI answer with sources. Paid: $0.01 per answer in USDC on Base through x402. An unpaid call costs nothing and returns the payment requirements.
 - `question` string: The question (e.g. "What happened to Bitcoin this week?")
 - `context` string: Optional extra context to refine the answer
 
@@ -1139,12 +1139,12 @@ Market data for one coin: price, market cap, volume, supply, all-time high and 2
 - `coin` string: CoinGecko coin id, e.g. "bitcoin"
 
 ### get_daily_digest
-Compiled digest of the most important stories over the last 6, 12 or 24 hours, in full, brief or newsletter form. Paid endpoint when payments are switched on: anonymous callers then receive an x402 payment-required response with the price and payment instructions.
+Compiled digest of the most important stories over the last 6, 12 or 24 hours, in full, brief or newsletter form. Paid: $0.01 per answer in USDC on Base through x402. An unpaid call costs nothing and returns the payment requirements.
 - `period` string (6h|12h|24h), default 24h: Period to cover
 - `format` string (full|brief|newsletter|ai-digest), default brief: Digest form
 
 ### get_defi_overview
-DeFi total value locked: overall TVL, top protocols, chain distribution and 24h change. Paid endpoint when payments are switched on: anonymous callers then receive an x402 payment-required response with the price and payment instructions.
+DeFi total value locked: overall TVL, top protocols, chain distribution and 24h change. Free.
 No arguments.
 
 ### get_derivatives
@@ -1152,7 +1152,7 @@ Perpetual and futures tickers: open interest, volume, funding and basis across m
 No arguments.
 
 ### get_dex_volumes
-Decentralised exchange trading volumes by protocol, optionally for one chain. Paid endpoint when payments are switched on: anonymous callers then receive an x402 payment-required response with the price and payment instructions.
+Decentralised exchange trading volumes by protocol, optionally for one chain. Free.
 - `chain` string: Filter by chain, e.g. ethereum, solana, base
 - `top` number, default 20: Number of DEXes to return (1-100)
 
@@ -1161,17 +1161,17 @@ Market-cap dominance split across BTC, ETH and other leading coins, with total m
 No arguments.
 
 ### get_narratives
-Narratives currently driving coverage (e.g. RWA, restaking, ETF flows) with momentum, sentiment and related tickers. Paid endpoint when payments are switched on: anonymous callers then receive an x402 payment-required response with the price and payment instructions.
+Narratives currently driving coverage (e.g. RWA, restaking, ETF flows) with momentum, sentiment and related tickers. Paid: $0.01 per answer in USDC on Base through x402. An unpaid call costs nothing and returns the payment requirements.
 - `limit` number, default 50: Headlines to analyse, not narratives returned (1-80)
 - `emerging` boolean: Only narratives that are just starting to pick up
 
 ### get_ohlc
-Open/high/low/close candles for one coin over 1 to 365 days. Paid endpoint when payments are switched on: anonymous callers then receive an x402 payment-required response with the price and payment instructions.
+Open/high/low/close candles for one coin over 1 to 365 days. Free.
 - `coin` string: CoinGecko coin id, e.g. "bitcoin"
 - `days` number (1|7|14|30|90|180|365), default 30: Window in days
 
 ### get_price_chart
-Price, market cap and volume time series for one coin, from the last hour to all time. Paid endpoint when payments are switched on: anonymous callers then receive an x402 payment-required response with the price and payment instructions.
+Price, market cap and volume time series for one coin, from the last hour to all time. Free.
 - `coin` string: CoinGecko coin id, e.g. "ethereum"
 - `range` string (1h|24h|7d|30d|90d|1y|all), default 24h: Time range
 
@@ -1192,14 +1192,14 @@ Ranks news outlets by how often they published a story first in the current wind
 - `ranked_only` boolean: Only outlets with enough evidence for an origination rate
 
 ### get_stories
-News grouped into events: one entry per story, with the outlet that published first and every outlet that followed. Use for "what happened" rather than "what was published", or to see who broke something. A story whose timing cannot be verified reports originator: null. Paid endpoint when payments are switched on: anonymous callers then receive an x402 payment-required response with the price and payment instructions.
+News grouped into events: one entry per story, with the outlet that published first and every outlet that followed. Use for "what happened" rather than "what was published", or to see who broke something. A story whose timing cannot be verified reports originator: null. Free.
 - `limit` number, default 150: Maximum stories to return (1-300)
 - `category` string: Restrict to one news category
 - `min_outlets` number, default 2: Fewest outlets per story (1-20); 1 includes exclusives
 - `confidence` string (high|medium|low|unattributed): Only stories whose attribution is at least this strong
 
 ### get_story
-One clustered story in full: the originating outlet, every outlet that followed, the lag for each and the terms that grouped them. Ids come from get_stories and expire as the story leaves the analysis window. Paid endpoint when payments are switched on: anonymous callers then receive an x402 payment-required response with the price and payment instructions.
+One clustered story in full: the originating outlet, every outlet that followed, the lag for each and the terms that grouped them. Ids come from get_stories and expire as the story leaves the analysis window. Free.
 - `id` string: Story id from get_stories
 
 ### get_top_gainers
@@ -1213,7 +1213,7 @@ Worst-performing coins over 1h, 24h or 7d. Free.
 - `timeframe` string (1h|24h|7d), default 24h: Performance window
 
 ### get_trading_signals
-News-derived trading signals with direction, confidence and the evidence behind each. Free.
+News-derived trading signals with direction, confidence and the evidence behind each. Paid: $0.01 per answer in USDC on Base through x402. An unpaid call costs nothing and returns the payment requirements.
 - `ticker` string: Filter by coin symbol, e.g. BTC
 - `min_confidence` number: Leave out signals below this confidence percentage (0-100). Signals read from headlines without AI rarely pass 50
 - `limit` number, default 30: Headlines to analyse, not signals returned (1-50)

@@ -14,7 +14,6 @@
  * Search for cryptocurrencies by name or symbol
  * Requires x402 payment or valid API key
  *
- * @price $0.001 per request
  */
 
 import { type NextRequest, NextResponse } from 'next/server';

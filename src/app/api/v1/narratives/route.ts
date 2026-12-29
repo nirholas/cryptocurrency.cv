@@ -15,7 +15,6 @@
  * Uses AI to identify dominant narratives and themes in crypto news.
  * Requires x402 payment or valid API key.
  *
- * @price $0.005 per request
  */
 
 import { type NextRequest, NextResponse } from 'next/server';

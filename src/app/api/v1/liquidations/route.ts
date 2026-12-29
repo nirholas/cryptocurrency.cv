@@ -20,7 +20,6 @@
  * buffer starts when this server process connects, and OKX serves the latest 100 fills per
  * instrument family.
  *
- * @price $0.003 per request
  */
 
 import { type NextRequest, NextResponse } from 'next/server';

@@ -18,8 +18,7 @@ import os
 import requests
 
 BASE_URL = os.environ.get("CRYPTO_NEWS_URL", "https://cryptocurrency.cv")
-# Required. Without a key these endpoints answer 503 PAYMENTS_NOT_CONFIGURED while
-# payments are switched off. Keys are sold at https://cryptocurrency.cv/keys
+# Required. Without a key these endpoints ask for an x402 payment (see x402-client.py).
 API_KEY = os.environ.get("CRYPTO_NEWS_API_KEY")
 
 

@@ -11,15 +11,16 @@ when a marker names a route that is not documented.
 
 ### Access model
 
-The `Price` line printed under each endpoint below is generated from endpoint metadata and describes the **x402 tariff for paid routes**. It does not mean every route is paid. Three tiers exist, and which one applies is decided in `src/middleware/config.ts`:
+The `Price` line under each endpoint is its x402 price. An endpoint without one is free. Prices are set in `src/lib/x402/pricing.ts`, anonymous limits in `src/middleware/config.ts`:
 
 | Tier | Who it covers | Cost |
 |------|---------------|------|
-| **Exempt** | `/api/health`, `/api/version`, `/api/openapi.json`, `/api/mcp`, `/api/docs`, `/api/llms.txt`, `/api/llms-full.txt`, `/api/.well-known/*`, `/api/well-known/*`, `/api/sample`, `/api/sse`, `/api/ws`, `/api/register`, `/api/keys/*` | Free, no rate limit, no payment |
-| **Free tier** | `/api/news*`, `/api/prices*`, `/api/sources*`, `/api/market*`, `/api/global`, `/api/defi`, `/api/coins*`, `/api/archive*`, `/api/article*`, `/api/articles*`, `/api/signals*`, `/api/exchanges*`, `/api/rss*`, `/api/atom*`, `/api/fear-greed`, `/api/trending`, `/api/unlocks` | Free, no key, 120 requests/hour per IP |
-| **Paid** | Everything else | API key (`X-API-Key`) or x402 micropayment (`X-PAYMENT`) |
+| **Exempt** | `/api/health`, `/api/version`, `/api/openapi.json`, `/api/mcp`, `/api/docs`, `/api/llms.txt`, `/api/llms-full.txt`, `/api/.well-known/*`, `/api/well-known/*`, `/api/sample`, `/api/sse`, `/api/ws`, `/api/register`, `/api/keys/*` | Free, no rate limit |
+| **Free tier** | `/api/news*`, `/api/prices*`, `/api/sources*`, `/api/market*`, `/api/global`, `/api/defi`, `/api/coins*`, `/api/archive*`, `/api/article*`, `/api/articles*`, `/api/exchanges*`, `/api/rss*`, `/api/atom*`, `/api/fear-greed`, `/api/trending`, `/api/unlocks` | Free, no key, 120 requests/hour per IP |
+| **Paid** | AI answers, sentiment, signals, bulk exports, `/api/premium/*`, and archive searches with dates older than 30 days | x402 payment (`PAYMENT-SIGNATURE`) or API key (`X-API-Key`) |
+| **Other** | Everything else | Free, no key, 20 requests/hour per IP (10 for browsers) |
 
-Payments are switched on by setting a receiving wallet (`X402_PAY_TO`). Until then nothing is charged: paid routes, `/api/v1/*` included, are free at the anonymous limits below, and `/api/premium/*` answers `503 PAYMENTS_NOT_CONFIGURED` without an API key.
+Payments are switched on by setting a receiving wallet (`X402_PAY_TO`). Without one nothing is charged: paid routes are free at the anonymous limits below, and `/api/premium/*` answers `503 PAYMENTS_NOT_CONFIGURED` without an API key.
 
 **No user-agent games required.** cURL, wget, HTTPie, SDK clients, search-engine crawlers and AI agents (GPTBot, ClaudeBot, PerplexityBot, and the rest of the allowlist in `src/middleware/bot-detection.ts`) are all first-class callers. Only vulnerability scanners and named content scrapers are blocked. A plain `curl https://cryptocurrency.cv/api/news` is the intended way to use this API; there is no need to send a browser `User-Agent`.
 

@@ -10,9 +10,19 @@
  */
 
 import { describe, it, expect, vi, afterEach } from 'vitest';
+import { RECEIVE_ADDRESS } from '../config';
+import { buildPaymentRequirement } from '../payment-required';
 import { collectPayment, decodePaymentHeader, verifyPayment } from '../verify-payment';
 
 const requirements = { priceUsd: 29, description: 'Pro tier upgrade for 1 month(s)' };
+
+/** A v2 payment for `priceUsd`, as an x402 client builds it from the challenge. */
+const pay = (priceUsd = 29, payTo = RECEIVE_ADDRESS as string) =>
+  encode({
+    x402Version: 2,
+    accepted: buildPaymentRequirement(priceUsd, payTo),
+    payload: { signature: '0xabc' },
+  });
 
 function encode(payload: unknown): string {
   return Buffer.from(JSON.stringify(payload)).toString('base64');
@@ -74,7 +84,7 @@ describe('verifyPayment', () => {
       ),
     );
 
-    const result = await verifyPayment(encode({ scheme: 'exact' }), requirements);
+    const result = await verifyPayment(pay(), requirements);
 
     expect(result).toEqual({ valid: true, payer: '0xpayer', transaction: '0xtx' });
   });
@@ -91,7 +101,7 @@ describe('verifyPayment', () => {
       ),
     );
 
-    const result = await verifyPayment(encode({ scheme: 'exact' }), requirements);
+    const result = await verifyPayment(pay(), requirements);
 
     expect(result.valid).toBe(false);
     expect(result).toMatchObject({ code: 'UNVERIFIED', reason: 'insufficient_funds' });
@@ -105,7 +115,7 @@ describe('verifyPayment', () => {
       }),
     );
 
-    const result = await verifyPayment(encode({ scheme: 'exact' }), requirements);
+    const result = await verifyPayment(pay(), requirements);
 
     expect(result.valid).toBe(false);
     expect(result).toMatchObject({ code: 'UNAVAILABLE' });
@@ -117,10 +127,24 @@ describe('verifyPayment', () => {
       vi.fn(async () => new Response('nope', { status: 500 })),
     );
 
-    const result = await verifyPayment(encode({ scheme: 'exact' }), requirements);
+    const result = await verifyPayment(pay(), requirements);
 
     expect(result.valid).toBe(false);
-    expect(result).toMatchObject({ code: 'UNVERIFIED' });
+    expect(result).toMatchObject({ code: 'UNAVAILABLE' });
+  });
+
+  it.each([
+    ['another amount', { amount: '1' }],
+    ['another recipient', { payTo: '0x2222222222222222222222222222222222222222' }],
+    ['another network', { network: 'eip155:1' }],
+    ['another token', { asset: '0x2222222222222222222222222222222222222222' }],
+  ])('refuses a payment for %s without asking the facilitator', async (_what, change) => {
+    const fetchSpy = vi.fn();
+    vi.stubGlobal('fetch', fetchSpy);
+    const accepted = { ...buildPaymentRequirement(29, RECEIVE_ADDRESS), ...change };
+    const result = await verifyPayment(encode({ x402Version: 2, accepted }), requirements);
+    expect(result).toMatchObject({ valid: false, code: 'UNVERIFIED' });
+    expect(fetchSpy).not.toHaveBeenCalled();
   });
 
   it('quotes the price to the facilitator in USDC base units', async () => {
@@ -136,17 +160,18 @@ describe('verifyPayment', () => {
       }),
     );
 
-    await verifyPayment(encode({ scheme: 'exact' }), { ...requirements, priceUsd: 29 });
+    await verifyPayment(pay(), { ...requirements, priceUsd: 29 });
 
     const body = JSON.parse(sentBody);
-    expect(body.paymentRequirements.maxAmountRequired).toBe('29000000');
+    expect(body.x402Version).toBe(2);
+    expect(body.paymentRequirements.amount).toBe('29000000');
     expect(body.paymentRequirements.scheme).toBe('exact');
   });
 });
 
 describe('collectPayment', () => {
   const WALLET = '0x4027FdaC1a5216e264A00a5928b8366aE59cE888';
-  const sale = { ...requirements, payTo: WALLET, resource: '/api/upgrade' };
+  const sale = { ...requirements, payTo: WALLET };
 
   const json = (body: unknown, status = 200) =>
     new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } });
@@ -171,7 +196,7 @@ describe('collectPayment', () => {
       () => json({ success: true, transaction: '0xtx' }),
     );
 
-    const result = await collectPayment(encode({ scheme: 'exact' }), {
+    const result = await collectPayment(pay(29, WALLET), {
       ...sale,
       payTo: '0x0000000000000000000000000000000000000000',
     });
@@ -186,7 +211,7 @@ describe('collectPayment', () => {
       () => json({ success: true, transaction: '0xsettled', payer: '0xpayer' }),
     );
 
-    const result = await collectPayment(encode({ scheme: 'exact' }), sale);
+    const result = await collectPayment(pay(29, WALLET), sale);
 
     expect(result).toEqual({ valid: true, payer: '0xpayer', transaction: '0xsettled' });
     expect(calls).toEqual(['verify', 'settle']);
@@ -198,7 +223,7 @@ describe('collectPayment', () => {
       () => json({ success: true, transaction: '0xtx' }),
     );
 
-    const result = await collectPayment(encode({ scheme: 'exact' }), sale);
+    const result = await collectPayment(pay(29, WALLET), sale);
 
     expect(result).toMatchObject({ valid: false, code: 'UNVERIFIED', reason: 'invalid_signature' });
     expect(calls).toEqual(['verify']);
@@ -210,7 +235,7 @@ describe('collectPayment', () => {
       () => json({ success: false, errorReason: 'nonce_already_used' }, 402),
     );
 
-    const result = await collectPayment(encode({ scheme: 'exact' }), sale);
+    const result = await collectPayment(pay(29, WALLET), sale);
 
     expect(result).toMatchObject({
       valid: false,
@@ -225,7 +250,7 @@ describe('collectPayment', () => {
       () => json({ success: true }),
     );
 
-    const result = await collectPayment(encode({ scheme: 'exact' }), sale);
+    const result = await collectPayment(pay(29, WALLET), sale);
 
     expect(result.valid).toBe(false);
   });
@@ -236,8 +261,17 @@ describe('collectPayment', () => {
       () => json({ success: false, error: 'rpc timeout' }, 502),
     );
 
-    const result = await collectPayment(encode({ scheme: 'exact' }), sale);
+    const result = await collectPayment(pay(29, WALLET), sale);
 
+    expect(result).toMatchObject({ valid: false, code: 'UNAVAILABLE' });
+  });
+
+  it('does not blame the buyer when the facilitator quota is used up', async () => {
+    facilitator(
+      () => json({ isValid: true }),
+      () => json({ success: false, errorReason: 'free_tier_exhausted' }, 403),
+    );
+    const result = await collectPayment(pay(29, WALLET), sale);
     expect(result).toMatchObject({ valid: false, code: 'UNAVAILABLE' });
   });
 
@@ -249,7 +283,7 @@ describe('collectPayment', () => {
       },
     );
 
-    const result = await collectPayment(encode({ scheme: 'exact' }), sale);
+    const result = await collectPayment(pay(29, WALLET), sale);
 
     expect(result).toMatchObject({ valid: false, code: 'UNAVAILABLE' });
   });
@@ -267,13 +301,12 @@ describe('collectPayment', () => {
       }),
     );
 
-    await collectPayment(encode({ scheme: 'exact' }), sale);
+    await collectPayment(pay(29, WALLET), sale);
 
     expect(bodies.settle.paymentRequirements).toEqual(bodies.verify.paymentRequirements);
     expect(bodies.settle.paymentRequirements).toMatchObject({
       payTo: WALLET,
-      maxAmountRequired: '29000000',
-      resource: 'https://cryptocurrency.cv/api/upgrade',
+      amount: '29000000',
     });
   });
 });

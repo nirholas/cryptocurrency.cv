@@ -21,7 +21,6 @@
  *   exchange — Filter by exchange (binance, bybit, okx, all — default: all)
  *   type     — Data type (funding, oi, liquidations, all — default: all)
  *
- * @price $0.003 per request
  */
 
 import { type NextRequest, NextResponse } from 'next/server';

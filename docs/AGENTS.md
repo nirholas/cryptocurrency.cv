@@ -84,7 +84,7 @@ This adds the local MCP server and the skills that use this API: news briefing, 
 
 ## x402 discovery
 
-`GET /.well-known/x402` lists the paid endpoints. It answers 503 with an empty list while payments are switched off, and `/api/v1/*` is then free. See [x402 payments](X402.md).
+`GET /.well-known/x402` lists the paid endpoints. Everything not listed there is free, except archive searches with dates older than 30 days. See [x402 payments](X402.md).
 
 ```python
 import httpx

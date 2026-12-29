@@ -18,7 +18,7 @@ cryptocurrency.cv is a Next.js application built with the App Router, TypeScript
 | Observability | OpenTelemetry (OTLP HTTP), Pino (JSON logs) |
 | Internationalization | `next-intl` |
 | AI | Groq, Cerebras, OpenRouter, Gemini, NVIDIA and others, tried in turn; OpenAI and Anthropic when their keys are set |
-| Payments | x402 (USDC on Arbitrum One) |
+| Payments | x402 (USDC on Base) |
 | Testing | Vitest (unit), Playwright (end to end) |
 | Package manager | pnpm |
 | Docs site | MkDocs (Material theme) |

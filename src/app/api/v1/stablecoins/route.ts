@@ -21,7 +21,6 @@
  *   stablecoin — Filter by name (USDT, USDC, DAI, etc.)
  *   chain      — Filter by chain (ethereum, tron, bsc, etc.)
  *
- * @price $0.002 per request
  */
 
 import { type NextRequest, NextResponse } from 'next/server';

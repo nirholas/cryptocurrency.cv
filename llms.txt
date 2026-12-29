@@ -1,20 +1,20 @@
 # Free Crypto News (cryptocurrency.cv)
 
-> Free, real-time cryptocurrency news and market intelligence API: 450+ API operations across 390+ REST paths, aggregating 300+ crypto news & market intelligence sources. Public endpoints (/api/news, /api/market/*, /api/defi, /api/rss, etc.) are free with no API key required; /api/v1/* and /api/premium/* endpoints use API keys or x402 USDC micropayments. REST JSON, RSS/Atom feeds, WebSocket/SSE streaming, AI analysis, historical archive, MCP server, ChatGPT plugin.
+> Free, real-time cryptocurrency news and market intelligence API: 450+ API operations across 390+ REST paths, aggregating 300+ crypto news & market intelligence sources. News, prices, market data and RSS (/api/news, /api/market/*, /api/defi, /api/rss, etc.) are free with no API key required; AI answers, sentiment, signals, bulk exports, archive searches older than 30 days and /api/premium/* cost from $0.01 per request, paid with x402 (USDC on Base) or an API key. REST JSON, RSS/Atom feeds, WebSocket/SSE streaming, AI analysis, historical archive, MCP server, ChatGPT plugin.
 > Source-available, all rights reserved; the hosted API is free to use. See LICENSE. https://cryptocurrency.cv
 
 Free Crypto News is a source-available project by [nirholas](https://github.com/nirholas) deployed at https://cryptocurrency.cv (the site is branded Crypto Vision, the project and repository are Free Crypto News). It aggregates crypto news from CoinDesk, The Block, Decrypt, CoinTelegraph, Bitcoin Magazine, Blockworks, The Defiant and others: 300+ crypto news & market intelligence sources in total. Endpoints return JSON and are CORS-enabled.
 
 ## Access and rate limits
 
-- Public endpoints (/api/news, /api/market/*, /api/defi, /api/rss, etc.) are free with no API key required; /api/v1/* and /api/premium/* endpoints use API keys or x402 USDC micropayments.
-- Free tier, no key, 120 requests/hour per IP: `/api/news*`, `/api/prices*`, `/api/sources*`, `/api/market*`, `/api/global`, `/api/defi`, `/api/coins*`, `/api/archive*`, `/api/article*`, `/api/articles*`, `/api/signals*`, `/api/exchanges*`, `/api/rss*`, `/api/atom*`, `/api/fear-greed`, `/api/trending`, `/api/unlocks`.
+- News, prices, market data and RSS (/api/news, /api/market/*, /api/defi, /api/rss, etc.) are free with no API key required; AI answers, sentiment, signals, bulk exports, archive searches older than 30 days and /api/premium/* cost from $0.01 per request, paid with x402 (USDC on Base) or an API key.
+- Free tier, no key, 120 requests/hour per IP: `/api/news*`, `/api/prices*`, `/api/sources*`, `/api/market*`, `/api/global`, `/api/defi`, `/api/coins*`, `/api/archive*`, `/api/article*`, `/api/articles*`, `/api/exchanges*`, `/api/rss*`, `/api/atom*`, `/api/fear-greed`, `/api/trending`, `/api/unlocks`.
 - Anonymous `/api/news` returns at most 3 articles and `/api/prices` at most 3 coins. The response carries `free_tier`, `limited`, `maxResults` and `upgrade` fields.
-- Every other anonymous route, including search and the AI routes, is limited to 20 requests/hour per IP (10 for browsers). The AI routes also need an AI provider configured on the host and can return an error when it is out of quota.
+- Every other free route, including search and `/api/v1/*`, is limited to 20 requests/hour per IP (10 for browsers).
 - Exempt from limits: `/api/health`, `/api/version`, `/api/openapi.json`, `/api/mcp`, `/api/sse`.
 - API-key tier (`X-API-Key` header): Pro 50,000 requests/day, Enterprise 500,000 requests/day. Free API keys are no longer issued.
 - x402 pay-per-request tier (USDC): billed per request, with no key and no request limit.
-- Payments are currently switched off: `/api/v1/*` is free with no key, limited to 20 requests/hour per IP, and `/api/premium/*` answers 503 `PAYMENTS_NOT_CONFIGURED` without a key. No payment is requested or taken. Once payments are switched on, routes outside the free tier need an API key or x402; `x-payment-info` in the OpenAPI document gives the price.
+- An unpaid request to a paid route gets a 402 whose `PAYMENT-REQUIRED` header and JSON body say what to pay. `x-payment-info` in the OpenAPI document gives every price.
 - The source count is the catalogue; some feeds are paused, and `/api/sources` shows which are enabled.
 - Source of truth: `src/middleware/config.ts`, docs/API.md, docs/X402.md.
 
@@ -27,17 +27,16 @@ Free Crypto News is a source-available project by [nirholas](https://github.com/
 - [Breaking news](https://cryptocurrency.cv/api/breaking): `GET /api/breaking` - articles from last 2 hours
 - [Trending topics](https://cryptocurrency.cv/api/trending): `GET /api/trending` - trending keywords and topics
 - [Sources list](https://cryptocurrency.cv/api/sources): `GET /api/sources` - all sources with status
-- [Sentiment](https://cryptocurrency.cv/api/sentiment): `GET /api/sentiment` - AI-powered sentiment analysis
 - [Prices](https://cryptocurrency.cv/api/prices): `GET /api/prices?coins={ids}` - spot prices with market cap and 24h volume/change
 - [Market data](https://cryptocurrency.cv/api/market/coins): `GET /api/market/coins` - top coins by market cap (sub-routes: gainers, losers, history, ohlc, tickers, exchanges, defi, derivatives, categories, search)
 - [Fear & Greed](https://cryptocurrency.cv/api/fear-greed): `GET /api/fear-greed` - crypto fear & greed index
-- [Archive](https://cryptocurrency.cv/api/archive): `GET /api/archive?start_date=2024-01-01&end_date=2024-01-31` - historical archive from September 2017 (also `ticker`, `q`, `sentiment`, `limit`)
+- [Archive](https://cryptocurrency.cv/api/archive): `GET /api/archive?start_date=2024-01-01&end_date=2024-01-31` - historical archive from September 2017 (also `ticker`, `q`, `sentiment`, `limit`). The last 30 days are free, older dates cost $0.01 per search
 - [Source health](https://cryptocurrency.cv/api/sources/health): `GET /api/sources/health` - per-source success rate, latency and last error (`?status=failing`, `?category=`, `?summary=1`)
 - [Feed index](https://cryptocurrency.cv/api/feeds): `GET /api/feeds` - every RSS/Atom/JSON feed, one per topic
 - [RSS feed](https://cryptocurrency.cv/api/rss): `GET /api/rss?feed=<topic>` - RSS 2.0; `feed` accepts any slug from /api/feeds (default `all`)
 - [Atom feed](https://cryptocurrency.cv/api/atom): `GET /api/atom?feed=<topic>` - Atom; same `feed` slugs as the RSS endpoint
 
-## AI & LLM Features
+## AI & LLM Features (paid, from $0.01 per answer)
 
 - [AI analysis](https://cryptocurrency.cv/api/ai): `POST /api/ai` - summarize, sentiment, facts, fact-check, translate articles
 - [Ask](https://cryptocurrency.cv/api/ask): `GET /api/ask?q={question}` - ask natural language questions about crypto news
@@ -51,21 +50,26 @@ Free Crypto News is a source-available project by [nirholas](https://github.com/
 
 ## Payment (x402) for paid endpoints
 
-`/api/v1/*` and `/api/premium/*` accept x402 USDC micropayments, $0.001-$0.10 per request, with no signup.
+Paid routes take x402 v2 payments in USDC on Base, $0.01-$0.10 per request, with no signup and no gas.
 
 ```javascript
-import { wrapFetchWithPayment } from "@x402/fetch";
-const payFetch = wrapFetchWithPayment(fetch, wallet);
-const res = await payFetch("https://cryptocurrency.cv/api/v1/news");
+import { wrapFetchWithPaymentFromConfig } from "@x402/fetch";
+import { ExactEvmScheme } from "@x402/evm/exact/client";
+import { privateKeyToAccount } from "viem/accounts";
+
+const account = privateKeyToAccount(process.env.WALLET_PRIVATE_KEY);
+const payFetch = wrapFetchWithPaymentFromConfig(fetch, {
+  schemes: [{ network: "eip155:8453", client: new ExactEvmScheme(account) }],
+});
+const res = await payFetch("https://cryptocurrency.cv/api/sentiment?asset=BTC");
 ```
 
-Or install the agentcash MCP server: `npx agentcash install`
+Over MCP: call a paid tool, sign one of the `accepts` entries in the result's `structuredContent`, and repeat the call with the payment in `_meta["x402/payment"]`. The `@x402/mcp` package does this. The receipt comes back in `_meta["x402/payment-response"]`.
 
-Network: Arbitrum (eip155:42161) | Asset: USDC | Default price: $0.001
+Network: Base (eip155:8453) | Asset: USDC | Lowest price: $0.01
 
 ## More anonymous endpoints (no key, 20 requests/hour)
 
-- `GET /api/ai/research?topic={topic}` - deep research
 - `GET /api/defi/yields` - yield opportunities
 - `GET /api/onchain/exchange-flows` - exchange flows
 - `GET /api/derivatives` - futures/options overview
@@ -75,42 +79,37 @@ Network: Arbitrum (eip155:42161) | Asset: USDC | Default price: $0.001
 - `GET /api/aptos/*` - Aptos transactions, resources, events
 - `GET /api/sui/*` - Sui balances, objects, transactions
 - `GET /api/l2/*` - Layer 2 activity, projects, risk scores
-- `GET /api/social/sentiment` - social media sentiment
 - `GET /api/social/trending-narratives` - trending narratives
 - `GET /api/social/x/sentiment` - X/Twitter crypto sentiment
 - `GET /api/influencers` - crypto influencer data
 
-## Key paid endpoints (API key or x402)
+## Paid endpoints ($0.01-$0.10, API key or x402)
 
-### News & Content
-- `GET /api/v1/news` - latest articles from 300+ sources ($0.001)
-- `GET /api/v1/bitcoin` - Bitcoin-specific news ($0.001)
-- `GET /api/v1/categories` - news categories ($0.001)
-- `GET /api/v1/sources` - all sources with status ($0.001)
+A request that fails, or is answered without the AI it asked for, is not charged.
 
-### Market Data
-- `GET /api/v1/coins` - top coins with prices and market cap ($0.001)
-- `GET /api/v1/market-data` - global market overview ($0.002)
-- `GET /api/v1/trending` - trending coins ($0.001)
-- `GET /api/v1/fear-greed` - Fear & Greed Index ($0.002)
-- `GET /api/v1/exchanges` - exchange data ($0.002)
+### AI answers, sentiment and signals
+- `GET /api/sentiment?asset=BTC` - AI sentiment of an asset or the market ($0.01)
+- `GET /api/signals` - trading signals from the news ($0.01)
+- `GET /api/ask?q={question}` - ask anything about crypto ($0.01)
+- `GET /api/summarize` - summary of the latest news ($0.01)
+- `GET /api/digest` - digest of the most important stories ($0.01)
+- `GET /api/narratives` - narratives driving coverage ($0.01)
+- `GET /api/forecast?asset=BTC` - AI price forecast ($0.01)
+- `GET /api/ai/brief` - AI market brief ($0.01)
+- `GET /api/ai/research?topic={topic}` - deep research ($0.02)
+- `GET /api/social/sentiment` - social media sentiment ($0.01)
+- `POST /api/rag/ask` - answers from the news archive, with sources
+- `GET /api/v1/sentiment?asset=BTC` - AI sentiment ($0.01)
+- `GET /api/v1/ask?q={question}` - ask anything about crypto ($0.01)
+- `GET /api/v1/digest` - daily market digest ($0.01)
+- `GET /api/v1/signals` - AI trading signals ($0.01)
 
-### AI Analysis
-- `GET /api/v1/sentiment?asset=BTC` - AI sentiment ($0.005)
-- `GET /api/v1/ask?q={question}` - ask anything about crypto ($0.005)
-- `GET /api/v1/forecast?asset=BTC` - AI price forecast ($0.005)
-- `GET /api/v1/digest` - daily market digest ($0.005)
-- `GET /api/v1/narratives` - emerging narratives ($0.005)
+### Data in bulk
+- `GET /api/export` - export news or market data as a file ($0.05)
+- `GET /api/v1/export` - the same under v1 ($0.05)
+- `GET /api/archive` with a start_date or end_date more than 30 days back: $0.01 per search
 
-### DeFi & On-Chain
-- `GET /api/v1/dex` - DEX volumes ($0.002)
-- `GET /api/v1/whale-alerts` - large transactions ($0.003)
-
-### Derivatives & Trading
-- `GET /api/v1/signals` - AI trading signals ($0.005)
-- `GET /api/v1/liquidations` - liquidation data ($0.003)
-
-### Premium ($0.005-$0.10)
+### Premium
 - `GET /api/premium/ai/signals` - AI trading signals ($0.05)
 - `POST /api/premium/ai/analyze` - deep market analysis ($0.05)
 - `GET /api/premium/whales/transactions` - whale tracking ($0.05)

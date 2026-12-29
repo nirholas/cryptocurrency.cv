@@ -7,6 +7,7 @@
 "use client";
 
 import { useEffect, useState, useCallback } from "react";
+import { Link } from "@/i18n/navigation";
 
 interface ApiKey {
   id: string;
@@ -31,7 +32,8 @@ interface NewKeyResponse {
   message: string;
 }
 
-export default function ApiKeysManager() {
+/** @param canCreate false when this server has nowhere to store new keys */
+export default function ApiKeysManager({ canCreate }: { canCreate: boolean }) {
   const [keys, setKeys] = useState<ApiKey[]>([]);
   const [loading, setLoading] = useState(true);
   const [creating, setCreating] = useState(false);
@@ -152,15 +154,17 @@ export default function ApiKeysManager() {
         <div>
           <h1 className="text-2xl font-bold mb-1">API Keys</h1>
           <p className="text-muted-foreground text-sm">
-            Create and manage your API keys.
+            {canCreate ? "Create and manage your API keys." : "New API keys are not available right now."}
           </p>
         </div>
-        <button
-          onClick={() => setShowCreate(true)}
-          className="px-4 py-2 rounded-lg bg-blue-500 hover:bg-blue-600 text-white text-sm font-semibold transition-colors"
-        >
-          Create Key
-        </button>
+        {canCreate && (
+          <button
+            onClick={() => setShowCreate(true)}
+            className="px-4 py-2 rounded-lg bg-blue-500 hover:bg-blue-600 text-white text-sm font-semibold transition-colors"
+          >
+            Create Key
+          </button>
+        )}
       </div>
 
       {/* New key created banner */}
@@ -251,15 +255,28 @@ export default function ApiKeysManager() {
           <div className="p-12 text-center">
             <div className="text-4xl mb-3">🔑</div>
             <h3 className="font-semibold mb-1">No API keys yet</h3>
-            <p className="text-sm text-muted-foreground mb-4">
-              Create your first API key to start using the API.
-            </p>
-            <button
-              onClick={() => setShowCreate(true)}
-              className="px-4 py-2 rounded-lg bg-blue-500 hover:bg-blue-600 text-white text-sm font-semibold transition-colors"
-            >
-              Create Your First Key
-            </button>
+            {canCreate ? (
+              <>
+                <p className="text-sm text-muted-foreground mb-4">
+                  Create your first API key to start using the API.
+                </p>
+                <button
+                  onClick={() => setShowCreate(true)}
+                  className="px-4 py-2 rounded-lg bg-blue-500 hover:bg-blue-600 text-white text-sm font-semibold transition-colors"
+                >
+                  Create Your First Key
+                </button>
+              </>
+            ) : (
+              <p className="text-sm text-muted-foreground">
+                News, prices and feeds need no key. AI answers, sentiment and signals are paid per
+                request in USDC.{" "}
+                <Link href="/developers" className="underline hover:text-foreground">
+                  See the API guide
+                </Link>
+                .
+              </p>
+            )}
           </div>
         ) : (
           <div className="overflow-x-auto">

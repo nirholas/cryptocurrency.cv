@@ -28,7 +28,13 @@ import {
 } from '@/lib/openapi/discovery-copy';
 import { MCP_TOOLS } from '@/lib/mcp/tools';
 import { ROUTE_COUNT } from '@/lib/openapi/routes.generated';
-import { isFreeUntilCharging, isPaymentsConfigured } from '@/lib/x402/config';
+import { getCharge } from '@/lib/x402/charges';
+import {
+  CURRENT_NETWORK,
+  getNetworkDisplayName,
+  isFreeUntilCharging,
+  isPaymentsConfigured,
+} from '@/lib/x402/config';
 
 export const runtime = 'nodejs';
 // Whether payments are on depends on the running server, not on the build
@@ -61,15 +67,15 @@ export async function GET() {
       description: paymentsEnabled
         ? 'Paid endpoints accept x402 micropayments in USDC. ' +
           'Use @x402/fetch (npm), x402-client (Python/Go), or any x402-compatible SDK. ' +
-          'Prices range from $0.001 to $0.10 per request — see x-payment-info on each OpenAPI operation.'
+          'Prices range from $0.01 to $0.10 per request — see x-payment-info on each OpenAPI operation.'
         : isFreeUntilCharging('/api/v1/news')
           ? 'x402 payments are switched off on this server: /api/v1/* is free with no key under the anonymous rate limits, ' +
             'and /api/premium/* answers 503 without an API key.'
           : 'x402 payments are switched off on this server, so paid endpoints answer 503 without an API key.',
-      network: 'eip155:42161',
-      networkName: 'Arbitrum',
+      network: CURRENT_NETWORK,
+      networkName: getNetworkDisplayName(),
       asset: 'USDC',
-      defaultPrice: '$0.001',
+      defaultPrice: '$0.01',
       sdks: {
         npm: '@x402/fetch',
         python: 'pip install x402-client',
@@ -79,7 +85,7 @@ export async function GET() {
         'npm install @x402/fetch',
         'import { wrapFetchWithPayment } from "@x402/fetch";',
         'const payFetch = wrapFetchWithPayment(fetch, wallet);',
-        'const res = await payFetch("https://cryptocurrency.cv/api/v1/news");',
+        'const res = await payFetch("https://cryptocurrency.cv/api/v1/sentiment");',
       ],
     },
 
@@ -97,7 +103,7 @@ export async function GET() {
     stats: {
       totalEndpoints: ROUTE_COUNT,
       pricingModel: 'free public endpoints, pay-per-request for /api/v1/* and /api/premium/*',
-      paidPriceRange: { min: '$0.001', max: '$0.10' },
+      paidPriceRange: { min: '$0.01', max: '$0.10' },
       responseFormat: 'JSON',
     },
 
@@ -167,7 +173,6 @@ export async function GET() {
         description: 'Fetch latest cryptocurrency news articles from 300+ sources',
         endpoint: '/api/v1/news',
         method: 'GET',
-        price: '$0.001',
         parameters: [
           { name: 'limit', type: 'integer', description: 'Number of articles (1-100, default 20)' },
           { name: 'category', type: 'string', description: 'Filter: general, bitcoin, defi, nft, research, institutional, etf' },
@@ -180,7 +185,6 @@ export async function GET() {
         description: 'Full-text search across all crypto news sources',
         endpoint: '/api/search',
         method: 'GET',
-        price: '$0.001',
         parameters: [
           { name: 'q', type: 'string', required: true, description: 'Search keywords (e.g. "bitcoin ETF,blackrock")' },
           { name: 'limit', type: 'integer', description: 'Max results (default 10)' },
@@ -191,7 +195,6 @@ export async function GET() {
         description: 'Get cryptocurrency prices, market caps, and volumes',
         endpoint: '/api/v1/coins',
         method: 'GET',
-        price: '$0.001',
         parameters: [
           { name: 'per_page', type: 'integer', description: 'Results per page (max 250)' },
           { name: 'page', type: 'integer', description: 'Page number' },
@@ -204,7 +207,6 @@ export async function GET() {
         description: 'Ask any natural language question about cryptocurrency news and markets',
         endpoint: '/api/v1/ask',
         method: 'GET',
-        price: '$0.005',
         parameters: [
           { name: 'q', type: 'string', required: true, description: 'Your question (e.g. "What happened to Bitcoin this week?")' },
         ],
@@ -214,7 +216,6 @@ export async function GET() {
         description: 'AI-powered sentiment analysis for any cryptocurrency',
         endpoint: '/api/v1/sentiment',
         method: 'GET',
-        price: '$0.005',
         parameters: [
           { name: 'asset', type: 'string', description: 'Asset symbol (BTC, ETH, SOL). Omit for overall market.' },
         ],
@@ -224,7 +225,6 @@ export async function GET() {
         description: 'Get trending topics and coins in crypto',
         endpoint: '/api/v1/trending',
         method: 'GET',
-        price: '$0.001',
         parameters: [
           { name: 'limit', type: 'integer', description: 'Number of results' },
         ],
@@ -234,14 +234,12 @@ export async function GET() {
         description: 'Crypto Fear & Greed Index (0=Extreme Fear, 100=Extreme Greed)',
         endpoint: '/api/v1/fear-greed',
         method: 'GET',
-        price: '$0.002',
       },
       {
         name: 'get_whale_alerts',
         description: 'Large cryptocurrency transactions (whale movements)',
         endpoint: '/api/v1/whale-alerts',
         method: 'GET',
-        price: '$0.003',
         parameters: [
           { name: 'minValue', type: 'integer', description: 'Minimum USD value' },
         ],
@@ -251,21 +249,18 @@ export async function GET() {
         description: 'Latest DeFi news. Yields and bridges are at /api/defi/yields and /api/defi/bridges.',
         endpoint: '/api/defi',
         method: 'GET',
-        price: 'free',
       },
       {
         name: 'get_trading_signals',
         description: 'AI-generated buy/sell trading signals',
         endpoint: '/api/v1/signals',
         method: 'GET',
-        price: '$0.005',
       },
       {
         name: 'get_price_forecast',
         description: 'AI price forecast for a cryptocurrency',
         endpoint: '/api/v1/forecast',
         method: 'GET',
-        price: '$0.005',
         parameters: [
           { name: 'asset', type: 'string', required: true, description: 'Asset symbol (BTC, ETH, etc.)' },
         ],
@@ -275,19 +270,17 @@ export async function GET() {
         description: 'AI-generated daily market summary and key events',
         endpoint: '/api/v1/digest',
         method: 'GET',
-        price: '$0.005',
       },
       {
         name: 'deep_research',
         description: 'Generate a comprehensive research report on any crypto topic',
         endpoint: '/api/ai/research',
         method: 'GET',
-        price: '$0.001',
         parameters: [
           { name: 'topic', type: 'string', required: true, description: 'Research topic' },
         ],
       },
-    ],
+    ].map((skill) => ({ ...skill, price: getCharge(skill.method, skill.endpoint) ?? 'free' })),
 
     // Integration options
     integrations: {

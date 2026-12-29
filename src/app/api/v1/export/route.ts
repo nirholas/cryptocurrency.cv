@@ -15,7 +15,6 @@
  * Higher priced due to data volume
  * Requires x402 payment or valid API key
  *
- * @price $0.01 per request
  */
 
 import { type NextRequest, NextResponse } from 'next/server';

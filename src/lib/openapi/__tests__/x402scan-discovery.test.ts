@@ -16,7 +16,7 @@
 import { describe, it, expect } from 'vitest';
 import { generateOpenAPISpec } from '../generator';
 import { buildPaymentRequiredBody, resolveOrigin, BASE_URL } from '@/lib/x402/payment-required';
-import { EXEMPT_PATTERNS, FREE_TIER_PATTERNS, matchesPattern } from '@/middleware/config';
+import { getCharge } from '@/lib/x402/charges';
 
 type Operation = {
   summary?: string;
@@ -40,12 +40,11 @@ const operations = Object.entries(spec.paths).flatMap(([path, item]) =>
   Object.entries(item).map(([method, operation]) => ({ path, method, operation })),
 );
 
-/** Behind the x402 gate at runtime, per the patterns the middleware reads. */
-const isPaid = (path: string) =>
-  !matchesPattern(path, EXEMPT_PATTERNS) && !matchesPattern(path, FREE_TIER_PATTERNS);
+/** Charged for at runtime, per the rule the payment gate applies. */
+const isPaid = (path: string, method = 'GET') => getCharge(method, path) !== null;
 
-const paidOperations = operations.filter(({ path }) => isPaid(path));
-const freeOperations = operations.filter(({ path }) => !isPaid(path));
+const paidOperations = operations.filter(({ path, method }) => isPaid(path, method));
+const freeOperations = operations.filter(({ path, method }) => !isPaid(path, method));
 
 describe('OpenAPI discovery document', () => {
   it('declares every top-level field the parser requires', () => {
@@ -61,8 +60,8 @@ describe('OpenAPI discovery document', () => {
   });
 
   it('has both paid and free operations to check', () => {
-    expect(paidOperations.length).toBeGreaterThan(200);
-    expect(freeOperations.length).toBeGreaterThan(0);
+    expect(paidOperations.length).toBeGreaterThan(70);
+    expect(freeOperations.length).toBeGreaterThan(300);
   });
 
   it('prices every paid operation in the structured x-payment-info format', () => {
@@ -74,7 +73,7 @@ describe('OpenAPI discovery document', () => {
       expect(info!.price, `${method} ${path} price`).toBeTypeOf('object');
       expect(info!.price!.mode).toBe('fixed');
       expect(info!.price!.currency).toBe('USD');
-      expect(Number(info!.price!.amount)).toBeGreaterThan(0);
+      expect(`$${Number(info!.price!.amount)}`, `${method} ${path}`).toBe(getCharge(method, path));
     }
   });
 
@@ -150,7 +149,7 @@ describe('origin resolution', () => {
 
   it('names the resource it was actually called on', () => {
     const host = new URL(BASE_URL).host;
-    const body = buildPaymentRequiredBody('/api/v1/news', 'GET', `https://${host}`) as {
+    const body = buildPaymentRequiredBody('/api/v1/news', 'GET', '$0.01', `https://${host}`) as {
       resource: { url: string };
     };
     expect(body.resource.url).toBe(`https://${host}/api/v1/news`);
@@ -187,7 +186,7 @@ describe('info.x-guidance', () => {
 
   it('never quotes a price for a route the gate serves free', () => {
     const guidance = spec.info['x-guidance'];
-    for (const path of referenced.filter((p) => !isPaid(p))) {
+    for (const path of referenced.filter((p) => !isPaid(p) && !isPaid(p, 'POST'))) {
       const line = guidance.split('\n').find((l) => l.includes(`${path} `)) ?? '';
       expect(line, `${path} is free but quoted a price`).not.toMatch(/\(\$[\d.]+\)/);
     }
@@ -195,7 +194,7 @@ describe('info.x-guidance', () => {
 });
 
 describe('runtime 402 challenge', () => {
-  const body = buildPaymentRequiredBody('/api/v1/news', 'GET') as {
+  const body = buildPaymentRequiredBody('/api/v1/sentiment', 'GET', '$0.01') as {
     x402Version: number;
     accepts: { amount: string; network: string; asset: string; outputSchema: unknown }[];
     extensions: {
@@ -216,9 +215,9 @@ describe('runtime 402 challenge', () => {
   });
 
   it('quotes the amount in token atomic units, not decimal dollars', () => {
-    // $0.001 of 6-decimal USDC is 1000 atomic units. "0.001" here is the
+    // $0.01 of 6-decimal USDC is 10000 atomic units. "0.01" here is the
     // malformed-runtime-amount failure.
-    expect(body.accepts[0].amount).toBe('1000');
+    expect(body.accepts[0].amount).toBe('10000');
     expect(body.accepts[0].amount).toMatch(/^\d+$/);
   });
 
