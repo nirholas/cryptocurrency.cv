@@ -279,7 +279,7 @@ const faqs = [
   {
     question: "Can I self-host instead of paying for a plan?",
     answer:
-      "Absolutely! The entire project is open source under the MIT license. You can deploy your own instance using Docker, Vercel, or Railway.",
+      "Only with written permission. The source code is public to read, but all rights are reserved. Contact us for a license.",
   },
   {
     question: "What payment methods will be accepted for Pro?",
@@ -291,13 +291,13 @@ const faqs = [
 const trustPoints = [
   {
     icon: Heart,
-    label: "Open Source",
-    description: "MIT licensed, fully transparent",
+    label: "Source Available",
+    description: "Public code, all rights reserved",
   },
   {
     icon: Shield,
     label: "No Lock-in",
-    description: "Fork it if we ever change",
+    description: "Standard JSON and RSS, leave any time",
   },
   {
     icon: GitBranch,
@@ -490,8 +490,7 @@ export default async function PricingPage({ params }: Props) {
                 <p className="text-sm text-text-secondary leading-relaxed">
                   Our Free tier will never be taken away, degraded, or
                   restricted. We&apos;re committed to keeping crypto news
-                  accessible to everyone. The project is open source — if
-                  anything changes, fork it and run your own instance.
+                  accessible to everyone.
                 </p>
               </div>
             </div>
@@ -622,8 +621,8 @@ export default async function PricingPage({ params }: Props) {
               },
               {
                 icon: Server,
-                title: "Self-hostable",
-                desc: "Docker, Vercel, Railway — deploy your own in minutes",
+                title: "Public Source Code",
+                desc: "Read how it works on GitHub; all rights reserved",
               },
             ].map((item) => {
               const Icon = item.icon;

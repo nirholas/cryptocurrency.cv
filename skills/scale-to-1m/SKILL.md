@@ -1,7 +1,7 @@
 ---
 name: scale-to-1m
 description: Step-by-step prompts to prepare free-crypto-news for 1M+ concurrent users. Covers database, job queues, WebSocket scaling, CDN caching, observability, load testing, DDoS protection, graceful degradation, API gateway, multi-region deployment, and disaster recovery.
-license: MIT
+license: Proprietary. All rights reserved, see LICENSE
 metadata:
   category: infrastructure
   difficulty: advanced

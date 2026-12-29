@@ -79,7 +79,7 @@ commit_file "DEPLOYMENT.md"          "🚀 DEPLOYMENT.md: step-by-step deploymen
 commit_file "SECURITY.md"            "🔒 SECURITY.md: security policy and responsible disclosure process"
 commit_file "CODE_OF_CONDUCT.md"     "🌱 CODE_OF_CONDUCT.md: community standards and contributor expectations"
 commit_file "CITATION.cff"           "🎓 CITATION.cff: academic citation metadata in CFF format"
-commit_file "LICENSE"                "⚖️  LICENSE: open-source license terms (MIT)"
+commit_file "LICENSE"                "⚖️  LICENSE: license terms (all rights reserved)"
 commit_file "AGENTS.md"              "🤖 AGENTS.md: AI agent guidelines and development workflow docs"
 commit_file "AGENT_PROMPTS.md"       "💬 AGENT_PROMPTS.md: curated prompts for AI agents working on this project"
 commit_file "AGENT-PROMPTS.md"       "💬 AGENT-PROMPTS.md: additional agent prompt reference and examples"

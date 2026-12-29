@@ -151,7 +151,7 @@ npm run dev
 
 ## 📄 لائسنس
 
-MIT © [nirholas](https://github.com/nirholas)
+© 2026 [nirholas](https://github.com/nirholas). All rights reserved. See [LICENSE](../LICENSE).
 
 </div>
 

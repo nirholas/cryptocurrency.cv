@@ -282,4 +282,4 @@ This package uses the free API at `cryptocurrency.cv` - no authentication needed
 
 ## License
 
-MIT
+All rights reserved. See [LICENSE](../../LICENSE).

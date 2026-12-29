@@ -1,7 +1,7 @@
 ---
 name: historical-trend-analysis
 description: Analyze historical cryptocurrency news patterns, market narratives, and past cycle behavior using the free-crypto-news archive to identify recurring patterns, validate current theses, and provide context for current market conditions. Use when the user wants to understand how crypto history might rhyme with today.
-license: MIT
+license: Proprietary. All rights reserved, see LICENSE
 metadata:
   category: analysis
   difficulty: advanced

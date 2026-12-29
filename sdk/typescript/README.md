@@ -199,4 +199,4 @@ npm run build
 
 ## License
 
-MIT
+All rights reserved. See [LICENSE](../../LICENSE).

@@ -160,4 +160,4 @@ This is a 100% free API. No authentication needed; anonymous callers get 120 req
 
 ## License
 
-MIT — see repository root.
+All rights reserved. See [LICENSE](../../LICENSE).

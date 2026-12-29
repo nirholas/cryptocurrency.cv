@@ -1,7 +1,7 @@
 ---
 name: rug-pull-news-check
 description: Use news coverage, community signals, and on-chain reporting to assess whether a crypto project shows signs of being a scam, rug pull, or exit scam. Supplements contract-level analysis with news intelligence. Use when the user asks if a project is legitimate or wants a credibility check before investing.
-license: MIT
+license: Proprietary. All rights reserved, see LICENSE
 metadata:
   category: security
   difficulty: beginner

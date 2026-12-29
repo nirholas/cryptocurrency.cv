@@ -149,5 +149,5 @@ Sumbangan dialu-alukan! Lihat [CONTRIBUTING.md](../CONTRIBUTING.md).
 
 ## 📄 Lesen
 
-MIT © [nirholas](https://github.com/nirholas)
+© 2026 [nirholas](https://github.com/nirholas). All rights reserved. See [LICENSE](../LICENSE).
 

@@ -1,7 +1,7 @@
 ---
 name: scale-to-million
 description: Comprehensive scaling checklist and action plan to prepare free-crypto-news for 1M+ concurrent users. Use when planning infrastructure upgrades, load testing, or pre-launch scaling sprints. Covers caching, databases, queues, CDN, horizontal scaling, and observability.
-license: MIT
+license: Proprietary. All rights reserved, see LICENSE
 metadata:
   category: infrastructure
   difficulty: advanced

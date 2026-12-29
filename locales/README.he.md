@@ -155,7 +155,7 @@ npm start
 
 ## 📄 רישיון
 
-MIT License - ראו [LICENSE](../LICENSE) לפרטים.
+© 2026 [nirholas](https://github.com/nirholas). All rights reserved. See [LICENSE](../LICENSE).
 
 ---
 

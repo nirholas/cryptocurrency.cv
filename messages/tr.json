@@ -128,7 +128,7 @@
     "regulationPolicy": "Regulation & Policy",
     "latestNews": "Son Haberler",
     "about": "About Free Crypto News",
-    "aboutDescription": "Free, open-source crypto news aggregator with real-time updates from 50+ sources.",
+    "aboutDescription": "Free crypto news aggregator with real-time updates from 50+ sources.",
     "explore": "Explore",
     "feedUnavailable": "News feed temporarily unavailable",
     "feedUnavailableHint": "We're having trouble loading the latest news. Please try again shortly.",
@@ -430,9 +430,9 @@
   },
   "metadata": {
     "title": "Free Crypto News — Real-Time Crypto News Aggregator",
-    "description": "Free, open-source crypto news aggregator with real-time updates from 50+ sources. No API key required. Bitcoin, Ethereum, DeFi, Solana & altcoins.",
+    "description": "Free crypto news aggregator with real-time updates from 50+ sources. No API key required. Bitcoin, Ethereum, DeFi, Solana & altcoins.",
     "ogTitle": "Free Crypto News",
-    "ogDescription": "Real-time cryptocurrency news from 50+ trusted sources. Free, open-source, no API key required."
+    "ogDescription": "Real-time cryptocurrency news from 50+ trusted sources. Free, no API key required."
   },
   "editorial": {
     "editorsPicks": "Editor's Picks",

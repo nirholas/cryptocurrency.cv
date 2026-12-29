@@ -110,9 +110,9 @@ Post about the project in communities where developers hang out.
 
 | Target | Link | Priority | Status | Notes |
 |--------|------|----------|--------|-------|
-| **Reddit r/programming** | [reddit.com/r/programming](https://reddit.com/r/programming) | 🔴 P0 | ☐ | Post about the open-source project |
+| **Reddit r/programming** | [reddit.com/r/programming](https://reddit.com/r/programming) | 🔴 P0 | ☐ | Post about the project |
 | **Reddit r/selfhosted** | [reddit.com/r/selfhosted](https://reddit.com/r/selfhosted) | 🔴 P0 | ☐ | Docker self-hosting angle |
-| **Reddit r/opensource** | [reddit.com/r/opensource](https://reddit.com/r/opensource) | 🟠 P1 | ☐ | Open source project showcase |
+| **Reddit r/opensource** | [reddit.com/r/opensource](https://reddit.com/r/opensource) | 🟠 P1 | ☐ | Not eligible: the project is not open source |
 | **Reddit r/webdev** | [reddit.com/r/webdev](https://reddit.com/r/webdev) | 🟠 P1 | ☐ | Next.js full-stack showcase |
 | **Reddit r/node** | [reddit.com/r/node](https://reddit.com/r/node) | 🟡 P2 | ☐ | Node.js API project |
 | **Reddit r/nextjs** | [reddit.com/r/nextjs](https://reddit.com/r/nextjs) | 🟡 P2 | ☐ | Next.js app with 150+ API routes |
@@ -180,7 +180,7 @@ Publish SDKs to make the project discoverable where developers install dependenc
 | **Microsoft Edge Add-ons** | [microsoftedge.microsoft.com/addons](https://microsoftedge.microsoft.com/addons) | 🟡 P2 | ☐ | Chrome extensions are mostly compatible |
 | **Apple App Store** | [appstoreconnect.apple.com](https://appstoreconnect.apple.com) | 🟡 P2 | ☐ | React Native app in `/mobile/` |
 | **Google Play Store** | [play.google.com/console](https://play.google.com/console) | 🟡 P2 | ☐ | React Native app in `/mobile/` |
-| **F-Droid** | [f-droid.org](https://f-droid.org) | 🟢 P3 | ☐ | Open-source Android app store |
+| **F-Droid** | [f-droid.org](https://f-droid.org) | 🟢 P3 | ☐ | Not eligible: accepts only open-source apps |
 | **VS Code Marketplace** | [marketplace.visualstudio.com](https://marketplace.visualstudio.com) | 🟠 P1 | ☐ | Copilot extension in `/copilot-extension/` |
 | **Alfred Gallery** | [alfred.app/workflows](https://alfred.app/workflows) | 🟢 P3 | ☐ | Alfred workflow in `/alfred/` |
 | **Raycast Store** | [raycast.com/store](https://www.raycast.com/store) | 🟠 P1 | ☐ | Raycast extension in `/raycast/` |

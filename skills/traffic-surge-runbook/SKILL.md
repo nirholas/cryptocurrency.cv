@@ -1,7 +1,7 @@
 ---
 name: traffic-surge-runbook
 description: Runbook for sudden traffic surges on cryptocurrency.cv (viral events, market crashes, exchange collapses). Gives ordered steps to find the bottleneck and keep the site answering on its Oracle Cloud server. Use during a surge or before an expected high-traffic event.
-license: MIT
+license: Proprietary. All rights reserved, see LICENSE
 metadata:
   category: operations
   difficulty: advanced

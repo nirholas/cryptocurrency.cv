@@ -53,4 +53,4 @@ dependencies {
 | `getSources()` | All sources |
 
 ## License
-MIT — see [LICENSE](../../LICENSE)
+All rights reserved. See [LICENSE](../../LICENSE).

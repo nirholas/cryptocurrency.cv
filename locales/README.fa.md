@@ -162,7 +162,7 @@ npm start
 
 ## 📄 مجوز
 
-MIT License - برای جزئیات [LICENSE](../LICENSE) را ببینید.
+© 2026 [nirholas](https://github.com/nirholas). All rights reserved. See [LICENSE](../LICENSE).
 
 ---
 

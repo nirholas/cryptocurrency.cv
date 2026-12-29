@@ -22,7 +22,7 @@
  *   node scripts/commit-stats.js --since=2024-01-01
  *
  * Author: Free Crypto News Team
- * License: MIT
+ * License: All rights reserved, see LICENSE
  */
 
 const { execSync } = require('child_process');

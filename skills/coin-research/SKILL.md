@@ -1,7 +1,7 @@
 ---
 name: coin-research
 description: Conduct comprehensive research on any cryptocurrency by pulling coin-specific news, market data, trading signals, token unlocks and sentiment into a structured brief. Use when the user wants to understand a specific coin before making a decision. Powered by the free-crypto-news API.
-license: MIT
+license: Proprietary. All rights reserved, see LICENSE
 metadata:
   category: analysis
   difficulty: intermediate

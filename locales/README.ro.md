@@ -153,7 +153,7 @@ npm start
 
 ## 📄 Licență
 
-MIT License - vezi [LICENSE](../LICENSE) pentru detalii.
+© 2026 [nirholas](https://github.com/nirholas). All rights reserved. See [LICENSE](../LICENSE).
 
 ---
 

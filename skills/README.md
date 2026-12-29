@@ -47,4 +47,4 @@ The plugin ships copies of these folders. After changing one, run `npm run agent
 
 ## License
 
-The skills in this directory are MIT licensed.
+All rights reserved. See [LICENSE](../LICENSE).

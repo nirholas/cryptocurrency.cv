@@ -106,7 +106,7 @@ export default async function TermsPage({ params }: Props) {
               <section className="mb-10">
                 <SectionHeading id="description-of-service" number={2} title="Description of Service" />
                 <p>
-                  FCN is a free, open-source cryptocurrency news aggregator that
+                  FCN is a free cryptocurrency news aggregator that
                   provides:
                 </p>
                 <ul className="list-disc pl-5 space-y-2">
@@ -273,8 +273,8 @@ export default async function TermsPage({ params }: Props) {
                   FCN Source Code
                 </h3>
                 <p>
-                  The FCN platform source code is open source and licensed under
-                  the terms specified in our{" "}
+                  The FCN platform source code is public to read but is not open
+                  source. All rights are reserved, as set out in our{" "}
                   <a
                     href="https://github.com/nirholas/cryptocurrency.cv/blob/main/LICENSE"
                     target="_blank"
@@ -282,8 +282,8 @@ export default async function TermsPage({ params }: Props) {
                   >
                     LICENSE
                   </a>{" "}
-                  file. You are free to use, modify, and distribute the source
-                  code in accordance with that license.
+                  file. You may not use, copy, modify, or distribute the source
+                  code without our written permission.
                 </p>
 
                 <h3 className="font-serif text-lg font-semibold mt-6 mb-2">

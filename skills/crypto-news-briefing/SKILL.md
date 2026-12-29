@@ -1,7 +1,7 @@
 ---
 name: crypto-news-briefing
 description: Fetch and synthesize the latest cryptocurrency news from 300+ sources into a structured intelligence briefing. Use when the user wants a market overview, breaking news digest, or daily crypto update. Powered by the free-crypto-news API, which works without a key.
-license: MIT
+license: Proprietary. All rights reserved, see LICENSE
 metadata:
   category: news
   difficulty: beginner

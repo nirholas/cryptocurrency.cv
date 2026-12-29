@@ -588,7 +588,7 @@ console.log(response.metadata);
 
 ## License
 
-MIT - See [LICENSE](../../../LICENSE)
+All rights reserved. See [LICENSE](../../../LICENSE).
 
 ---
 

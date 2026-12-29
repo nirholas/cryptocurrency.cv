@@ -124,4 +124,4 @@ foreach ($origins['items'] as $item) {
 
 ## License
 
-MIT
+All rights reserved. See [LICENSE](../../LICENSE).

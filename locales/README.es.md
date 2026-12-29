@@ -511,7 +511,7 @@ Por favor lee nuestra [**Guía de Contribución**](../CONTRIBUTING.md) para empe
 
 # Licencia
 
-MIT © 2025 [nich](https://github.com/nirholas)
+© 2026 [nirholas](https://github.com/nirholas). All rights reserved. See [LICENSE](../LICENSE).
 
 ---
 

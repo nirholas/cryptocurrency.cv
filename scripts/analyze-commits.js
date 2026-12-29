@@ -24,7 +24,7 @@
  *   node scripts/analyze-commits.js --update           # Update CHANGELOG.md
  *
  * Author: Free Crypto News Team
- * License: MIT
+ * License: All rights reserved, see LICENSE
  */
 
 const { execSync } = require('child_process');

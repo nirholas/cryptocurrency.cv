@@ -82,7 +82,7 @@ export async function GET() {
       <width>192</width>
       <height>192</height>
     </image>
-    <copyright>MIT License - Crypto Vision ${new Date().getFullYear()}</copyright>
+    <copyright>© ${new Date().getFullYear()} Crypto Vision. All rights reserved.</copyright>
     <managingEditor>noreply@cryptocurrency.cv (Crypto Vision)</managingEditor>
     <webMaster>noreply@cryptocurrency.cv (Crypto Vision)</webMaster>
     <category>Technology</category>

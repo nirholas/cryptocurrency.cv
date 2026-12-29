@@ -193,7 +193,7 @@ end
 
 ## License
 
-MIT
+All rights reserved. See [LICENSE](../../LICENSE).
 
 ### Trending
 
@@ -341,4 +341,4 @@ The client is thread-safe. You can share a single client instance across threads
 
 ## License
 
-MIT License - see [LICENSE](../../LICENSE) for details.
+All rights reserved. See [LICENSE](../../LICENSE).

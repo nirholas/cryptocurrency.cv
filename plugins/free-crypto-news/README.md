@@ -48,3 +48,7 @@ grok plugin install free-crypto-news --trust
 ## Credentials
 
 None needed. Without a key, each IP address gets 120 requests an hour on the news, price, market and archive routes and 20 on the others. The local server reads an optional [key](https://cryptocurrency.cv/keys) from `CRYPTO_NEWS_API_KEY` to raise those limits. The hosted configuration sends no key.
+
+## License
+
+All rights reserved. See [LICENSE](LICENSE). The hosted API is free to use.

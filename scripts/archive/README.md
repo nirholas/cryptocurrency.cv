@@ -597,4 +597,4 @@ Enrichment sources:
 
 ## License
 
-MIT
+All rights reserved. See [LICENSE](../../LICENSE).

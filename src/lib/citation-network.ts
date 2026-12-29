@@ -1109,7 +1109,7 @@ export function initializeOurDataset(): void {
     authors: [
       {
         name: 'Crypto Vision News Contributors',
-        affiliations: ['Open Source Community'],
+        affiliations: ['cryptocurrency.cv'],
       },
     ],
     year: 2025,
@@ -1140,7 +1140,7 @@ export function initializeOurDataset(): void {
         'Data Science',
         'Cryptocurrency',
       ],
-      license: 'MIT',
+      license: 'All rights reserved',
     },
     addedAt: new Date(),
     updatedAt: new Date(),

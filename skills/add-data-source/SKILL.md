@@ -1,7 +1,7 @@
 ---
 name: add-data-source
 description: Step-by-step guide for adding a new data source provider to the free-crypto-news platform. Covers the full lifecycle from API evaluation to adapter implementation, testing, and registration. Use when integrating a new market data, on-chain, social, or news source.
-license: MIT
+license: Proprietary. All rights reserved, see LICENSE
 metadata:
   category: development
   difficulty: intermediate

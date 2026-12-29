@@ -50,4 +50,4 @@ Or in Xcode: File → Add Packages → paste the repo URL.
 | `getSources()` | All sources |
 
 ## License
-MIT — see [LICENSE](../../LICENSE)
+All rights reserved. See [LICENSE](../../LICENSE).

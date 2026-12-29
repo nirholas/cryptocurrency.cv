@@ -21,7 +21,7 @@ The `CryptoNewsOracle` contract fetches crypto news sentiment data from the Free
 📁 Location: [contracts/CryptoNewsOracle.sol](https://github.com/nirholas/cryptocurrency.cv/blob/main/contracts/CryptoNewsOracle.sol)
 
 ```solidity
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: UNLICENSED
 pragma solidity ^0.8.19;
 
 import "@chainlink/contracts/src/v0.8/ChainlinkClient.sol";

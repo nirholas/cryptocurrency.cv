@@ -189,7 +189,7 @@ curl -X POST "https://cryptocurrency.cv/api/oracle/chainlink" \
 ### Solidity Integration
 
 ```solidity
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: UNLICENSED
 pragma solidity ^0.8.19;
 
 import "@chainlink/contracts/src/v0.8/ChainlinkClient.sol";

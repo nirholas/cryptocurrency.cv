@@ -197,4 +197,4 @@ cargo run --example portfolio
 
 ## License
 
-MIT
+All rights reserved. See [LICENSE](../../LICENSE).

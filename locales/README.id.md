@@ -341,7 +341,7 @@ git push origin feature/fitur-keren
 
 ## Lisensi
 
-MIT License - lihat file [LICENSE](../LICENSE).
+© 2026 [nirholas](https://github.com/nirholas). All rights reserved. See [LICENSE](../LICENSE).
 
 ---
 

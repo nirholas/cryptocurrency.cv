@@ -341,7 +341,7 @@ git push origin feature/amazing-feature
 
 ## 授權
 
-MIT License - 請參閱 [LICENSE](../LICENSE) 文件。
+© 2026 [nirholas](https://github.com/nirholas). All rights reserved. See [LICENSE](../LICENSE).
 
 ---
 

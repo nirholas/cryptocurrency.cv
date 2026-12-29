@@ -164,6 +164,18 @@ describe('plugin manifests', () => {
     if (manifest.logo) expect(existsSync(join(PLUGIN, manifest.logo))).toBe(true);
   });
 
+  it('plugins, skills and pages do not claim an open-source license', () => {
+    const files = [
+      ...markdownIn('plugins'),
+      ...markdownIn('skills'),
+      ...CLIENTS.map((client) => `${PLUGIN}/.${client}-plugin/plugin.json`),
+      ...['about', 'contact', 'pricing', 'terms'].map((page) => `src/app/[locale]/${page}/page.tsx`),
+      'messages/en.json',
+    ];
+    expect(files.filter((file) => /\bMIT\b|(?<!not )open[- ]source (?:and|crypto|under|project)|open-source,/i.test(readFileSync(file, 'utf8')))).toEqual([]);
+    expect(readFileSync(`${PLUGIN}/LICENSE`, 'utf8')).toBe(readFileSync('LICENSE', 'utf8'));
+  });
+
   it('the API skill pairs real hosted tool names with real local ones', () => {
     const skill = readFileSync(`${PLUGIN}/skills/crypto-news-api/SKILL.md`, 'utf8');
     const local = readFileSync('mcp/src/tools.ts', 'utf8');

@@ -153,7 +153,7 @@ npm start
 
 ## 📄 Licence
 
-MIT License - viz [LICENSE](../LICENSE) pro detaily.
+© 2026 [nirholas](https://github.com/nirholas). All rights reserved. See [LICENSE](../LICENSE).
 
 ---
 

@@ -1,11 +1,11 @@
-// SPDX-License-Identifier: SEE LICENSE IN LICENSE
+// License: all rights reserved, see LICENSE
 // Copyright 2024-2026 nirholas. All rights reserved.
 // https://github.com/nirholas/cryptocurrency.cv
 //
 // This file is part of free-crypto-news.
 // Unauthorized copying, modification, or distribution is strictly prohibited.
 
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: UNLICENSED
 pragma solidity ^0.8.19;
 
 import "@chainlink/contracts/src/v0.8/ChainlinkClient.sol";

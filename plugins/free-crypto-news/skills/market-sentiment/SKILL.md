@@ -1,7 +1,7 @@
 ---
 name: market-sentiment
 description: Synthesize crypto market sentiment by combining the Fear & Greed index, trending coins, narrative momentum, whale activity and trading signals into a single actionable market read. Use when the user wants to know if the market is bullish, bearish, or transitioning. Powered by the free-crypto-news API.
-license: MIT
+license: Proprietary. All rights reserved, see LICENSE
 metadata:
   category: analysis
   difficulty: intermediate

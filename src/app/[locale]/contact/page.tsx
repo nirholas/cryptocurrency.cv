@@ -100,7 +100,7 @@ const faqs = [
   {
     question: 'Is Crypto Vision really free?',
     answer:
-      'Yes. The public endpoints need no API key and allow 120 requests per hour. Higher volumes need a paid plan or x402 pay-per-request. Our core API will always be free and open source under the MIT license.',
+      'Yes. The public endpoints need no API key and allow 120 requests per hour. Higher volumes need a paid plan or x402 pay-per-request. Our core API will always be free.',
   },
   {
     question: 'Do I need an API key to get started?',
@@ -115,7 +115,7 @@ const faqs = [
   {
     question: 'Can I self-host Crypto Vision?',
     answer:
-      'Yes! The project is fully open source. You can deploy your own instance using Docker, Vercel, or Railway in minutes. Full deployment guides are in our documentation.',
+      'Only with written permission. The source code is public to read, but all rights are reserved. Contact us for a license; the hosted API is free to use without one.',
   },
   {
     question: 'How can I contribute to the project?',

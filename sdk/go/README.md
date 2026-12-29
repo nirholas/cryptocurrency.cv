@@ -200,5 +200,5 @@ All methods require `context.Context` as the first argument.
 
 ## License
 
-MIT
+All rights reserved. See [LICENSE](../../LICENSE).
 

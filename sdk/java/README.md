@@ -55,4 +55,4 @@ mvn compile exec:java -Dexec.mainClass="io.cryptocurrencycv.Main"
 | `getSources()` | All news sources |
 
 ## License
-MIT — see [LICENSE](../../LICENSE)
+All rights reserved. See [LICENSE](../../LICENSE).

@@ -1,7 +1,7 @@
 ---
 name: add-data-sources
 description: Prompts for extending the crypto data sources of free-crypto-news across more than 25 categories, wiring them through the ProviderChain framework with circuit breakers, anomaly detection, and consensus. Covers market data, on-chain analytics, DeFi, derivatives, social, news, Solana ecosystem, L2s, NFTs, prediction markets, RWA, MEV, and more.
-license: MIT
+license: Proprietary. All rights reserved, see LICENSE
 metadata:
   category: data-sources
   difficulty: advanced

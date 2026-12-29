@@ -23,7 +23,7 @@
 #   ./scripts/generate-changelog.sh --version=3.0.0    # Generate for version
 #
 # Author: Free Crypto News Team
-# License: MIT
+# License: All rights reserved, see LICENSE
 
 set -euo pipefail
 

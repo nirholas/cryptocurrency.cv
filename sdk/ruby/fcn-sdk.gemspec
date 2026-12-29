@@ -11,7 +11,7 @@ Gem::Specification.new do |spec|
                        'Features include news aggregation, AI-powered analysis, portfolio tools, ' \
                        'on-chain event correlation, and real-time market data.'
   spec.homepage      = 'https://github.com/nirholas/cryptocurrency.cv'
-  spec.license       = 'MIT'
+  spec.license       = 'Nonstandard'
 
   spec.required_ruby_version = '>= 2.7.0'
 

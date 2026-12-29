@@ -425,7 +425,7 @@ Claude Code: `claude mcp add --transport http crypto-news https://cryptocurrency
 See [How it compares](#how-it-compares). Other providers change their pricing and limits, so check their own pages for current numbers.
 
 **Can I self-host it?**
-Yes. It is one Next.js app (Node 22.20+ or 24.5+) with one-click, Docker and Cloudflare Workers paths in [Self-Hosting](#-self-hosting). All environment variables are optional, and an AI provider key switches on the AI endpoints.
+With written permission: all rights are reserved, see [LICENSE](LICENSE). It is one Next.js app (Node 22.20+ or 24.5+) with one-click, Docker and Cloudflare Workers paths in [Self-Hosting](#-self-hosting). All environment variables are optional, and an AI provider key switches on the AI endpoints.
 
 **What is the license?**
 Source-available, all rights reserved. The hosted API is free to use; running, redistributing or building a competing hosted service from the code needs permission. See [LICENSE](LICENSE).

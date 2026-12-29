@@ -1,7 +1,7 @@
 ---
 name: competitive-moat
 description: Strategic analysis skill for benchmarking free-crypto-news against CoinGecko, DefiLlama, CoinMarketCap, and other crypto data platforms. Compares what each offers and where this project differs. Use when planning the roadmap or positioning.
-license: MIT
+license: Proprietary. All rights reserved, see LICENSE
 metadata:
   category: strategy
   difficulty: intermediate

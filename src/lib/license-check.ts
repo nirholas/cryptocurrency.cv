@@ -13,8 +13,7 @@
  * @author Nicholas <nirholas@users.noreply.github.com>
  * @license See LICENSE file for licensing details
  *
- * Crypto Data Aggregator - Dual Licensed
- * Free for non-commercial use, commercial license required for business use.
+ * Crypto Data Aggregator. All rights reserved; any use needs written permission.
  */
 
 /**
@@ -25,7 +24,7 @@ export const LICENSE_INFO = {
   copyright: '2024-2026',
   contact: 'nirholas@users.noreply.github.com',
   github: 'https://github.com/nirholas',
-  license: 'Dual License - Free for non-commercial use',
+  license: 'All rights reserved',
 };
 
 /**
@@ -39,7 +38,7 @@ export function showLicenseInfo(): void {
     );
     console.info('%c© 2024-2026 Nicholas (nirholas)', 'color: #6b7280; font-size: 11px;');
     console.info(
-      '%cFree for non-commercial use. Commercial license: nirholas@users.noreply.github.com',
+      '%cAll rights reserved. Licensing: nirholas@users.noreply.github.com',
       'color: #6b7280; font-size: 10px;'
     );
   }

@@ -45,10 +45,10 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
   return generateSEOMetadata({
     title: 'About Crypto Vision News',
     description:
-      'Free crypto news API aggregating real-time headlines from 300+ trusted sources. No API key required. Open source and community-driven.',
+      'Free crypto news API aggregating real-time headlines from 300+ trusted sources. No API key required. The source code is public to read.',
     path: '/about',
     locale,
-    tags: ['about', 'crypto news API', 'free API', 'cryptocurrency news aggregator', 'open source'],
+    tags: ['about', 'crypto news API', 'free API', 'cryptocurrency news aggregator'],
   });
 }
 
@@ -204,7 +204,7 @@ export default async function AboutPage({ params }: Props) {
       <main className="container-main py-10">
         {/* Hero */}
         <section className="mb-20 pt-8 text-center">
-          <Badge className="mb-4">Open Source &middot; MIT License</Badge>
+          <Badge className="mb-4">Free API &middot; Source Available</Badge>
           <h1 className="mb-6 font-serif text-4xl leading-tight font-bold text-text-primary md:text-5xl lg:text-6xl">
             Real-time crypto news for everyone.
             <br />
@@ -212,8 +212,8 @@ export default async function AboutPage({ params }: Props) {
           </h1>
           <p className="mx-auto mb-8 max-w-3xl text-lg leading-relaxed text-text-secondary md:text-xl">
             A free crypto news aggregator API. No API key for the public endpoints, no hidden
-            costs. Aggregating headlines from 300+ trusted sources — open source and
-            community-driven.
+            costs. Aggregating headlines from 300+ trusted sources — with source
+            code anyone can read.
           </p>
           <div className="mb-6 flex flex-wrap justify-center gap-4">
             <Button variant="primary" size="lg" asChild>
@@ -393,22 +393,22 @@ export default async function AboutPage({ params }: Props) {
           </div>
         </section>
 
-        {/* Open Source */}
+        {/* Source code */}
         <section className="mb-20">
           <div className="overflow-hidden rounded-xl border border-border bg-surface-secondary">
             <div className="grid md:grid-cols-2">
               <div className="flex flex-col justify-center p-8 md:p-12">
                 <div className="mb-4 flex items-center gap-2">
                   <GitBranch className="h-5 w-5 text-accent" />
-                  <Badge>MIT License</Badge>
+                  <Badge>All rights reserved</Badge>
                 </div>
                 <h2 className="mb-4 font-serif text-2xl font-bold text-text-primary md:text-3xl">
-                  Open Source &amp; Community-Driven
+                  Source You Can Read
                 </h2>
                 <p className="mb-6 leading-relaxed text-text-secondary">
-                  Every line of code is public. Inspect it, self-host it, fork it, or contribute
-                  back. We believe crypto infrastructure should be transparent and owned by the
-                  community.
+                  Every line of code is public, so you can check how the news is collected and ranked.
+                  All rights are reserved: running, copying or changing it needs written permission.
+                  Bug reports and fixes are welcome.
                 </p>
                 <div className="flex flex-wrap gap-3">
                   <Button variant="primary" asChild>
@@ -480,7 +480,7 @@ export default async function AboutPage({ params }: Props) {
             Built by the Community
           </h2>
           <p className="mb-6 leading-relaxed text-text-secondary">
-            Crypto Vision News is maintained by a global community of open source contributors.
+            Crypto Vision News is maintained by nirholas with help from contributors.
             Whether you&apos;re fixing a bug, reporting one, adding a new source, translating the
             interface, or improving documentation, every contribution matters and is credited.
           </p>

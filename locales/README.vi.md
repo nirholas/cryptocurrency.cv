@@ -341,7 +341,7 @@ git push origin feature/amazing-feature
 
 ## Giấy Phép
 
-MIT License - xem file [LICENSE](../LICENSE).
+© 2026 [nirholas](https://github.com/nirholas). All rights reserved. See [LICENSE](../LICENSE).
 
 ---
 

@@ -228,7 +228,7 @@ const CryptoDarkTheme = {
 
 ## License
 
-MIT License - see [LICENSE](../LICENSE) for details.
+All rights reserved. See [LICENSE](../LICENSE).
 
 ## Links
 

@@ -105,7 +105,7 @@ cd free-crypto-news/extension
 - Caches data locally in `chrome.storage.local`
 - Settings synced via `chrome.storage.sync` (across your Chrome profile)
 - No personal data collected
-- Open source — audit the code yourself
+- The source code is public, so you can read it yourself
 
 ## Permissions
 
