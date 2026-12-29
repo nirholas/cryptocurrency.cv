@@ -17,6 +17,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Only answers are charged for** - the payment used to be taken before the endpoint ran, so an error or a fallback answer cost the same as a real one. It is now checked first and taken last.
 - **Agents can pay through MCP** - the hosted server follows the x402 MCP transport: the price comes back as structured content, and the same call with `_meta["x402/payment"]` returns the answer and a receipt.
 - **Partner sites pay too** - an `Origin` header naming a partner was enough to skip payment, and any client can send one. Signed partner requests are still free.
+- **The API document quotes prices only when they are charged** - without a wallet `/openapi.json` listed paid endpoints that never asked for a payment, and x402scan rejected them all.
+- **Paid endpoints always answer with their price** - an address blocked for ignoring rate limits got a 403 instead, which also hit directories that read every endpoint at once.
+- **`/api/ai/debate` and `/api/ai/oracle` work again** - a redirect for two old pages also caught these endpoints and sent every call to `/api/ask`.
 - **"Create key" is hidden while keys cannot be stored** - the dashboard button always ended in an error.
 
 ### Sign-in

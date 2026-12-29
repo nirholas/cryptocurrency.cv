@@ -120,6 +120,35 @@ describe('OpenAPI discovery document', () => {
   });
 });
 
+describe('while payments are switched off', () => {
+  const off = generateOpenAPISpec(undefined, false) as unknown as typeof spec;
+  const offOperations = Object.entries(off.paths).flatMap(([path, item]) =>
+    Object.entries(item).map(([method, operation]) => ({ path, method, operation })),
+  );
+
+  it('lists the same operations, none of them with a price', () => {
+    expect(offOperations.length).toBe(operations.length);
+    for (const { path, method, operation } of offOperations) {
+      expect(operation['x-payment-info'], `${method} ${path} x-payment-info`).toBeUndefined();
+      expect(operation.responses['402'], `${method} ${path} 402`).toBeUndefined();
+    }
+    expect(off.info['x-guidance']).toContain('Payments are switched off');
+    expect(spec.info['x-guidance']).not.toContain('Payments are switched off');
+  });
+
+  it('marks everything public except the premium routes, which need a key', () => {
+    for (const { path, method, operation } of offOperations) {
+      const closed =
+        isPaid(path, method) &&
+        path.startsWith('/api/premium/') &&
+        path !== '/api/premium/streams/prices';
+      expect(operation.security, `${method} ${path} security`).toEqual(
+        closed ? [{ ApiKeyAuth: [] }] : [],
+      );
+    }
+  });
+});
+
 describe('origin resolution', () => {
   // NEXT_PUBLIC_APP_URL is inlined at build time, so an image built once and
   // deployed to a second hostname would name the first one in every challenge

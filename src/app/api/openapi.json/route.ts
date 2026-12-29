@@ -22,16 +22,19 @@
 
 import { NextResponse } from 'next/server';
 import { generateOpenAPISpec } from '@/lib/openapi/generator';
+import { isPaymentsConfigured } from '@/lib/x402/config';
 import { resolveOrigin } from '@/lib/x402/payment-required';
 
-export const runtime = 'edge';
+export const runtime = 'nodejs';
+// Whether payments are on is a runtime setting, so the document is never prerendered.
+export const dynamic = 'force-dynamic';
 
 export async function GET(request: Request) {
-  const spec = generateOpenAPISpec(resolveOrigin(request));
+  const spec = generateOpenAPISpec(resolveOrigin(request), isPaymentsConfigured());
 
   return NextResponse.json(spec, {
     headers: {
-      'Cache-Control': 'public, max-age=3600',
+      'Cache-Control': 'public, max-age=300',
       'Access-Control-Allow-Origin': '*',
       // The document differs per host, so a shared cache must key on it.
       Vary: 'X-Forwarded-Host, Host',

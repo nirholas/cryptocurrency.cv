@@ -23,7 +23,8 @@ vi.mock('@/lib/internal-fetch', () => ({ internalFetch }));
 import { getCharge } from '@/lib/x402/charges';
 import { buildPaymentRequirement } from '@/lib/x402/payment-required';
 import { x402Gate } from '@/middleware/x402';
-import { rateLimitHandler } from '@/middleware/rate-limit';
+import { botDetection } from '@/middleware/bot-detection';
+import { rateLimitHandler, record429 } from '@/middleware/rate-limit';
 import { apiResponse } from '@/middleware/api-response';
 
 const context = (
@@ -302,5 +303,23 @@ describe('the paid mark', () => {
     expect(await forwarded(context('/api/news', settled), 'x-x402-settled')).toBeNull();
     const spoofed = context('/api/news', { headers: { 'x-speraxos': '1' } });
     expect(await forwarded(spoofed, 'x-speraxos')).toBeNull();
+  });
+});
+
+describe('an address blocked for ignoring rate limits', () => {
+  const clientIp = '203.0.113.77';
+  const run = async (path: string) => {
+    const ctx = context(path, {}, { clientIp });
+    const checked = await botDetection(ctx);
+    return checked instanceof NextResponse ? checked : x402Gate(ctx);
+  };
+
+  it('is still quoted a price on paid endpoints, and refused on free ones', async () => {
+    let blocked = false;
+    for (let i = 0; i < 1000 && !blocked; i++) blocked = record429(clientIp);
+    expect(blocked).toBe(true);
+
+    expect(((await run('/api/v1/sentiment')) as NextResponse).status).toBe(402);
+    expect(((await run('/api/gas')) as NextResponse).status).toBe(403);
   });
 });

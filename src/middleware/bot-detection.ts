@@ -29,6 +29,8 @@ import { NextResponse } from 'next/server';
 import type { NextRequest } from 'next/server';
 import type { MiddlewareHandler } from './types';
 import { isRepeat429Blocked } from './rate-limit';
+import { getCharge } from '@/lib/x402/charges';
+import { isPaymentsConfigured } from '@/lib/x402/config';
 
 /**
  * Vulnerability scanners, exploit kits, and named scrapers. Nothing on this
@@ -164,6 +166,16 @@ export const botDetection: MiddlewareHandler = (ctx) => {
   // set by trustedOriginHandler earlier in the pipeline) identify requests that
   // came from our own pages; those are metered by the trusted tier instead.
   if (ctx.isSperaxOS || ctx.isTrustedOrigin) return ctx;
+
+  // A paid endpoint answers with its price, never with this block. Directories
+  // such as x402scan read hundreds of endpoints from one address, and a 403
+  // here drops the endpoint from their listing and turns away a paying agent.
+  if (
+    isPaymentsConfigured() &&
+    getCharge(ctx.request.method, ctx.pathname, ctx.request.nextUrl.searchParams)
+  ) {
+    return ctx;
+  }
 
   const blockedUntil = isRepeat429Blocked(ctx.clientIp);
   if (blockedUntil) {

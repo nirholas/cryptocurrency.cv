@@ -104,4 +104,9 @@ describe('redirects handler', () => {
     expect(result).not.toBeInstanceOf(NextResponse);
     expect(result).toBe(ctx);
   });
+
+  it.each(['/api/ai/debate', '/api/ai/oracle'])('leaves the API endpoint %s alone', (path) => {
+    const ctx = createContext(path);
+    expect(redirects(ctx)).toBe(ctx);
+  });
 });

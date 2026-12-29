@@ -216,6 +216,14 @@ export function isFreeUntilCharging(endpoint: string): boolean {
   );
 }
 
+/** True when an endpoint stays closed to callers without an API key until payments are on. */
+export function isClosedWithoutPayments(endpoint: string): boolean {
+  return (
+    endpoint.startsWith('/api/premium/') &&
+    !FREE_UNTIL_CHARGING.some((pattern) => pattern.test(endpoint))
+  );
+}
+
 /**
  * Cache-Control for the data of a priced endpoint. Paid data must stay out of
  * shared caches, which would hand it to callers who did not pay. Free data

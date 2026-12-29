@@ -19,7 +19,11 @@
  */
 
 import { getCharge } from '@/lib/x402/charges';
-import { CURRENT_NETWORK, getNetworkDisplayName } from '@/lib/x402/config';
+import {
+  CURRENT_NETWORK,
+  getNetworkDisplayName,
+  isClosedWithoutPayments,
+} from '@/lib/x402/config';
 import { PREMIUM_PRICING, ENDPOINT_METADATA } from '@/lib/x402/pricing';
 import { getOwnershipProofs } from '@/lib/x402/config';
 import { ACCESS_COPY, RATE_LIMITS_COPY, SOURCES_COPY } from './discovery-copy';
@@ -211,8 +215,11 @@ const SSE_STREAM_SCHEMA = {
  * @param origin - Public origin serving this document. `servers` and every
  *   absolute URL are built from it, so a container deployed to a second
  *   hostname describes itself rather than the host it was built for.
+ * @param charging - Whether this deployment takes payments. Without a wallet
+ *   nothing answers 402, so the document quotes no price: a directory that
+ *   probes a priced route and gets a 200 or 503 rejects it.
  */
-export function generateOpenAPISpec(origin: string = DEFAULT_ORIGIN) {
+export function generateOpenAPISpec(origin: string = DEFAULT_ORIGIN, charging = true) {
   const paths: Record<string, Record<string, unknown>> = {};
 
   for (const { path, category } of ROUTE_MANIFEST) {
@@ -248,7 +255,10 @@ export function generateOpenAPISpec(origin: string = DEFAULT_ORIGIN) {
       // The same rule the payment gate applies. x402scan treats the live 402
       // as authoritative over the spec, so a route advertised as paid that
       // answers an unpaid probe with 200 fails registration.
-      const price = getCharge(method, path);
+      const listPrice = getCharge(method, path);
+      const price = charging ? listPrice : null;
+      // Without payments the premium routes open only with an API key.
+      const keyOnly = !charging && listPrice !== null && isClosedWithoutPayments(path);
 
       // Every operation carries a response schema. x402scan errors an operation
       // with none ("Operation has no input or output schema"), so a route whose
@@ -276,7 +286,7 @@ export function generateOpenAPISpec(origin: string = DEFAULT_ORIGIN) {
         ...(price ? { 'x-payment-info': paymentInfo(price) } : {}),
         // `security: []` marks a route as explicitly public. Omitting it
         // entirely reads as an undeclared auth mode, not as "free".
-        security: price ? [{ X402Payment: [] }] : [],
+        security: price ? [{ X402Payment: [] }] : keyOnly ? [{ ApiKeyAuth: [] }] : [],
       };
 
       // Path parameters apply to every method: DELETE /api/alerts/{id} needs
@@ -381,6 +391,12 @@ export function generateOpenAPISpec(origin: string = DEFAULT_ORIGIN) {
         '# Crypto Vision News API — Agent Guide',
         '',
         '## Payment',
+        ...(charging
+          ? []
+          : [
+              'Payments are switched off right now: no request is charged, the prices',
+              'below do not apply, and /api/premium/* needs an API key.',
+            ]),
         'Operations carrying x-payment-info require an x402 micropayment in USDC',
         `on ${getNetworkDisplayName()} (${CURRENT_NETWORK}); that block holds the exact price.`,
         'Paid: AI answers, sentiment and signals ($0.01-$0.05), bulk exports ($0.05)',

@@ -52,7 +52,9 @@ export const redirects: MiddlewareHandler = (ctx) => {
   // Pages removed in the March 2026 frontend rebuild that Google still shows in results
   // (Search Console, Dec 2026: /ai/debate alone had 130 impressions at position 3).
   // Only pages with a real successor are redirected; the rest correctly answer 404.
-  const retired = pathname.match(
+  // API paths are left alone: "api" looks like a locale to this pattern, which
+  // sent /api/ai/debate and /api/ai/oracle to /api/ask.
+  const retired = !ctx.isApiRoute && pathname.match(
     /^(\/[a-z]{2,3}(?:-[A-Za-z]{2,4})?)?\/(ai\/debate|ai\/oracle|markets\/gainers)\/?$/,
   );
   if (retired) {

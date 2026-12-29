@@ -1,6 +1,6 @@
 # x402scan Discovery
 
-How cryptocurrency.cv makes its 467 operations (408 paid, 59 free) discoverable
+How cryptocurrency.cv makes its 469 operations (87 paid, 382 free) discoverable
 and invocable by agents, and how to verify that yourself before anything is
 registered.
 
@@ -13,7 +13,7 @@ It resolves an origin in two passes, and the second one overrules the first:
 | 2 | Runtime `402` challenge | Any paid endpoint, called without payment |
 
 Static metadata that disagrees with the live `402` loses. An endpoint priced at
-`$0.001` in the spec but quoting a different amount in its challenge is a
+`$0.01` in the spec but quoting a different amount in its challenge is a
 mismatch, not a rounding difference, and an agent that trusted the spec fails on
 the first call.
 
@@ -32,10 +32,10 @@ Every operation carries:
 
 ```jsonc
 {
-  "summary": "Latest crypto news with filtering and pagination",
-  "operationId": "getV1News",
+  "summary": "Sentiment analysis of recent crypto news",
+  "operationId": "getV1Sentiment",
   "x-payment-info": {
-    "price": { "mode": "fixed", "currency": "USD", "amount": "0.001000" },
+    "price": { "mode": "fixed", "currency": "USD", "amount": "0.010000" },
     "protocols": [{ "x402": {} }]
   },
   "parameters": [ /* the query string, one entry per parameter */ ],
@@ -79,7 +79,7 @@ no arguments, so if body or query validation ran first it would answer `400` and
 the probe would never see a challenge.
 
 ```bash
-curl -i https://cryptocurrency.cv/api/v1/news
+curl -i https://cryptocurrency.cv/api/v1/sentiment
 ```
 
 ```jsonc
@@ -97,8 +97,8 @@ curl -i https://cryptocurrency.cv/api/v1/news
     "outputSchema": { "input": { /* … */ }, "output": { /* … */ } }
   }],
   "resource": {
-    "url": "https://cryptocurrency.cv/api/v1/news",
-    "description": "Latest crypto news with filtering and pagination",
+    "url": "https://cryptocurrency.cv/api/v1/sentiment",
+    "description": "Sentiment analysis of recent crypto news",
     "mimeType": "application/json"
   },
   "extensions": {
@@ -129,7 +129,7 @@ Both are emitted so a v1 reader is not left empty-handed.
 
 ## Where the schemas come from
 
-Nothing here is hand-written, because 467 hand-written schemas would be wrong
+Nothing here is hand-written, because 469 hand-written schemas would be wrong
 within a week.
 
 `scripts/generate-endpoint-metadata.js` reads every `src/app/api/**/route.ts` and,
@@ -168,7 +168,7 @@ the runtime challenge, and reports every mismatch:
 
 ```bash
 npx -y @agentcash/discovery@latest discover https://cryptocurrency.cv
-npx -y @agentcash/discovery@latest check    https://cryptocurrency.cv/api/v1/news
+npx -y @agentcash/discovery@latest check    https://cryptocurrency.cv/api/v1/sentiment
 ```
 
 The contract is also pinned in
@@ -179,8 +179,8 @@ weeks later.
 ### Known warning
 
 `L2_ROUTE_COUNT_HIGH` fires above 40 advertised routes, and this API advertises
-467 (408 paid, 59 free). The hint is to shrink the advertised surface; that would mean delisting
-most of a paid API to save tokens in an agent's zero-hop prompt. Agents that
+469 (87 paid, 382 free). The hint is to shrink the advertised surface; that would mean delisting
+working endpoints to save tokens in an agent's zero-hop prompt. Agents that
 fetch on demand are unaffected, so the full surface stays listed. This is a
 product decision, not an oversight.
 
@@ -195,14 +195,15 @@ is gated on three things, all of which must be true:
 2. **`X402_PAY_TO` is set** to a real wallet on the production service (the older
    `X402_RECEIVE_ADDRESS` and `X402_PAYMENT_ADDRESS` still work). Without it no
    endpoint issues a payment challenge, because a challenge could only name the
-   zero address and burn the payment. `/api/premium/*`, key upgrades and
+   zero address and burn the payment. `/openapi.json` then quotes no prices.
+   `/api/premium/*`, key upgrades and
    `/.well-known/x402` answer `503 PAYMENTS_NOT_CONFIGURED`, `/api/v1/*` and the
    other paid endpoints are served free under the anonymous rate limits, and
    there is nothing to register. A wallet that is set but invalid closes
    `/api/v1/*` as well. Verify before registering:
 
    ```bash
-   curl -s https://cryptocurrency.cv/api/v1/news | jq -r '.accepts[0].payTo'
+   curl -s https://cryptocurrency.cv/api/v1/sentiment | jq -r '.accepts[0].payTo'
    ```
 
    Your wallet address here means payments are live. A `null` means the variable
