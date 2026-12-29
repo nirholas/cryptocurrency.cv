@@ -17,7 +17,7 @@
  *
  * Uses the official x402 `onProtectedRequest` hook pattern from @x402/core/server.
  *
- * @see https://github.com/coinbase/x402
+ * @see https://github.com/x402-foundation/x402
  * @see https://docs.x402.org/advanced/hybrid-auth
  */
 
@@ -33,8 +33,6 @@ import { paymentRequiredResponse } from './payment-required';
 import {
   PAYMENT_ADDRESS,
   CURRENT_NETWORK,
-  getAcceptedAssets,
-  getNetworkDisplayName,
   IS_PRODUCTION,
   IS_BUILD_TIME,
   isX402Configured,
@@ -296,7 +294,7 @@ export async function hybridAuthMiddleware(
   }
 
   // For priced endpoints, return 402 Payment Required
-  return create402Response(endpoint, price);
+  return paymentRequiredResponse(request, endpoint, price);
 }
 
 // =============================================================================
@@ -338,97 +336,6 @@ export function getApiKeyRateLimitHeaders(keyData: ApiKeyData, remaining: number
     'X-Auth-Method': 'api-key',
   };
 }
-
-// =============================================================================
-// 402 RESPONSE GENERATION
-// =============================================================================
-
-/**
- * Create a 402 Payment Required response
- *
- * Follows x402 protocol specification with multi-chain support.
- * Includes both x402 payment info and subscription alternatives.
- */
-export function create402Response(endpoint: string, price: string): NextResponse {
-  const requestId = crypto.randomUUID();
-  const priceNum = parseFloat(price.replace('$', ''));
-  const priceInUSDC = Math.round(priceNum * 1e6); // USDC has 6 decimals
-
-  // Get accepted assets for current network
-  const assets = getAcceptedAssets();
-  const accepts = assets.map((asset) => ({
-    scheme: 'exact' as const,
-    network: asset.network,
-    maxAmountRequired: priceInUSDC.toString(),
-    asset: asset.address,
-    payTo: PAYMENT_ADDRESS,
-    resource: endpoint,
-    description: `API access: ${endpoint}`,
-    mimeType: 'application/json',
-    paymentNonce: requestId,
-  }));
-
-  const paymentRequirements = {
-    x402Version: 2,
-    accepts,
-    resource: {
-      endpoint,
-      mimeType: 'application/json',
-      description: `Crypto news API: ${endpoint}`,
-    },
-  };
-
-  return NextResponse.json(
-    {
-      error: 'Payment Required',
-      code: 'PAYMENT_REQUIRED',
-      message: `This endpoint requires payment of ${price} USD`,
-      price: price,
-      priceUSDC: priceInUSDC,
-      endpoint: endpoint,
-      supportedNetworks: accepts.map((a) => a.network),
-      authentication: {
-        methods: [
-          {
-            type: 'api-key',
-            description: 'Use an API key for subscription-based access with rate limits',
-            tiers: Object.values(API_TIERS).map((t) => ({
-              name: t.name,
-              price: t.priceDisplay,
-              requests: t.requestsPerDay,
-            })),
-            getKey: '/api-keys',
-          },
-          {
-            type: 'x402',
-            description: 'Pay per request with USDC - no rate limits',
-            networks: [getNetworkDisplayName(CURRENT_NETWORK)],
-            price: price,
-            docs: 'https://docs.x402.org',
-          },
-        ],
-      },
-      x402: paymentRequirements,
-    },
-    {
-      status: 402,
-      headers: {
-        'X-Request-Id': requestId,
-        'X-Payment-Required': 'true',
-        'X-Price-USD': price,
-        'X-Network': CURRENT_NETWORK,
-        'WWW-Authenticate': `X402 realm="${endpoint}"`,
-        'X-X402-Version': '2',
-        'X-Accepts-Networks': CURRENT_NETWORK,
-      },
-    }
-  );
-}
-
-/**
- * Alias for create402Response for backwards compatibility
- */
-export const createPaymentRequiredResponse = create402Response;
 
 // =============================================================================
 // PAYMENT PROXY MIDDLEWARE

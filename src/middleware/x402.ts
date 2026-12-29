@@ -27,18 +27,10 @@ import { type NextRequest, NextResponse } from 'next/server';
 import type { MiddlewareContext, MiddlewareHandler } from './types';
 import { internalFetch } from '@/lib/internal-fetch';
 import { getCharge } from '@/lib/x402/charges';
-import {
-  CURRENT_NETWORK,
-  getReceiveAddress,
-  isX402Configured,
-  X402_SETTLED_HEADER,
-} from '@/lib/x402/config';
+import { getReceiveAddress, isX402Configured, X402_SETTLED_HEADER } from '@/lib/x402/config';
+import { paidHeaders, paymentRefusedResponse } from '@/lib/x402/payment-outcome';
 import { paymentRequiredResponse } from '@/lib/x402/payment-required';
-import {
-  settlePayment,
-  verifyPayment,
-  type PaymentVerification,
-} from '@/lib/x402/verify-payment';
+import { settlePayment, verifyPayment } from '@/lib/x402/verify-payment';
 
 /** Request headers the endpoint gets to see. Credentials and payments stay here. */
 const FORWARDED_REQUEST_HEADERS = ['accept', 'accept-language', 'content-type'];
@@ -104,16 +96,10 @@ async function runEndpoint(request: NextRequest): Promise<Response> {
   });
 }
 
-/** The SettlementResponse receipt, encoded for the PAYMENT-RESPONSE header. */
-function encodeReceipt({ transaction = '', payer }: { transaction?: string; payer?: string }) {
-  const receipt = { success: true, transaction, network: CURRENT_NETWORK, ...(payer && { payer }) };
-  return Buffer.from(JSON.stringify(receipt)).toString('base64');
-}
-
 function answer(upstream: Response, body: BodyInit | null, extra: Record<string, string>) {
   const headers = new Headers({
     'Access-Control-Allow-Origin': '*',
-    'Access-Control-Expose-Headers': 'PAYMENT-RESPONSE, X-Payment-Charged',
+    'Access-Control-Expose-Headers': 'X-Payment-Charged',
     'Cache-Control': 'private, no-store',
     ...extra,
   });
@@ -122,27 +108,6 @@ function answer(upstream: Response, body: BodyInit | null, extra: Record<string,
     if (value) headers.set(name, value);
   }
   return new NextResponse(body, { status: upstream.status, headers });
-}
-
-function refuse(
-  request: NextRequest,
-  price: string,
-  failure: Extract<PaymentVerification, { valid: false }>,
-): NextResponse {
-  if (failure.code === 'UNAVAILABLE' || failure.code === 'NOT_CONFIGURED') {
-    return NextResponse.json(
-      { error: 'Payment unavailable', code: 'PAYMENT_UNAVAILABLE', message: failure.reason },
-      {
-        status: 503,
-        headers: {
-          'Access-Control-Allow-Origin': '*',
-          'Cache-Control': 'no-store',
-          'Retry-After': '30',
-        },
-      },
-    );
-  }
-  return paymentRequiredResponse(request, request.nextUrl.pathname, price, failure.reason);
 }
 
 /** Verify, run, then charge. */
@@ -157,7 +122,7 @@ async function servePaid(
     payTo: getReceiveAddress() ?? undefined,
   };
   const verification = await verifyPayment(payment, sale);
-  if (!verification.valid) return refuse(request, price, verification);
+  if (!verification.valid) return paymentRefusedResponse(request, price, verification);
 
   const upstream = await runEndpoint(request);
   const isJson = upstream.headers.get('content-type')?.includes('json') ?? false;
@@ -181,17 +146,10 @@ async function servePaid(
   const settlement = await settlePayment(payment, sale);
   if (!settlement.valid) {
     if (typeof body !== 'string') void body?.cancel().catch(() => undefined);
-    return refuse(request, price, settlement);
+    return paymentRefusedResponse(request, price, settlement);
   }
-  const receipt = encodeReceipt({
-    transaction: settlement.transaction,
-    payer: settlement.payer ?? verification.payer,
-  });
-  return answer(upstream, body, {
-    'PAYMENT-RESPONSE': receipt,
-    'X-PAYMENT-RESPONSE': receipt,
-    'X-Payment-Charged': 'true',
-  });
+  const payer = settlement.payer ?? verification.payer;
+  return answer(upstream, body, paidHeaders({ transaction: settlement.transaction, payer }));
 }
 
 /**
@@ -227,8 +185,8 @@ export const x402Gate: MiddlewareHandler = async (ctx) => {
   // any client can send. The app has its own cache behind this gate.
   ctx.headers['X-Accel-Expires'] = '0';
 
-  // API key holders pay by subscription.
-  if (ctx.apiKeyTier) return ctx;
+  // Holders of a paid key pay by subscription. The id is set only for a key found in storage.
+  if (ctx.apiKeyId && (ctx.apiKeyTier === 'pro' || ctx.apiKeyTier === 'enterprise')) return ctx;
 
   const payment = paymentHeader(request);
   if (!payment && isExempt(ctx)) return ctx;
@@ -251,7 +209,7 @@ export const x402Gate: MiddlewareHandler = async (ctx) => {
       response = await servePaid(request, payment, price);
     } catch (error) {
       console.error('[x402] A paid request failed before it was charged:', error);
-      response = refuse(request, price, {
+      response = paymentRefusedResponse(request, price, {
         valid: false,
         code: 'UNAVAILABLE',
         reason: 'The endpoint could not be reached. No charge was made; please retry.',

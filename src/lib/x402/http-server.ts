@@ -19,7 +19,7 @@
  * Uses the official x402 `onProtectedRequest` hook to enable API key holders
  * to bypass payment verification while still supporting x402 micropayments.
  *
- * @see https://github.com/coinbase/x402
+ * @see https://github.com/x402-foundation/x402
  * @see https://docs.x402.org/advanced-concepts/lifecycle-hooks
  */
 

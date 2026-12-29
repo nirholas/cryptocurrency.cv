@@ -48,6 +48,8 @@ import {
   getNetworkDisplayName,
   isX402Configured,
 } from '@/lib/x402/config';
+import { paidHeaders, paymentRefusedResponse } from '@/lib/x402/payment-outcome';
+import { paymentRequiredResponse } from '@/lib/x402/payment-required';
 import { collectPayment } from '@/lib/x402/verify-payment';
 
 export const runtime = 'nodejs';
@@ -143,6 +145,14 @@ export async function POST(request: NextRequest) {
     );
   }
 
+  // Priced and granted per month, so only whole months can be sold.
+  if (!Number.isInteger(months) || months < 1 || months > 12) {
+    return NextResponse.json(
+      { error: 'Invalid months', message: 'months must be a whole number from 1 to 12' },
+      { status: 400 },
+    );
+  }
+
   // Validate current key
   const keyData = await validateApiKey(rawKey);
   if (!keyData) {
@@ -167,6 +177,7 @@ export async function POST(request: NextRequest) {
   // Calculate price
   const tierConfig = API_TIERS[targetTier];
   const price = tierConfig.price * months;
+  const priceLabel = `$${price}`;
 
   // Selling an upgrade needs a wallet to receive the money. Without one, a 402
   // would ask buyers to pay the zero address, which burns the funds.
@@ -188,30 +199,7 @@ export async function POST(request: NextRequest) {
     request.headers.get('x-402-payment') ||
     request.headers.get('402-receipt');
 
-  if (!paymentHeader) {
-    // No payment — return 402 with payment requirements
-    return NextResponse.json(
-      {
-        error: 'Payment Required',
-        code: 'PAYMENT_REQUIRED',
-        message: `Upgrade to ${tierConfig.name} requires $${price} USDC payment via x402`,
-        payment: {
-          protocol: 'x402',
-          price: `$${price}`,
-          priceUsdc: (price * 1_000_000).toString(),
-          currency: 'USDC',
-          network: CURRENT_NETWORK,
-          payTo: RECEIVE_ADDRESS,
-          description: `${tierConfig.name} tier upgrade for ${months} month(s)`,
-          months,
-          targetTier,
-        },
-        currentTier: keyData.tier,
-        docs: 'https://docs.x402.org',
-      },
-      { status: 402 },
-    );
-  }
+  if (!paymentHeader) return paymentRequiredResponse(request, '/api/keys/upgrade', priceLabel);
 
   // This route is in EXEMPT_PATTERNS, so the global x402 gate never ran for it
   // and nothing upstream has checked that money moved. The presence of a header
@@ -229,29 +217,8 @@ export async function POST(request: NextRequest) {
     payTo: RECEIVE_ADDRESS,
   });
 
-  if (!verification.valid) {
-    const unavailable = verification.code === 'UNAVAILABLE' || verification.code === 'NOT_CONFIGURED';
-    return NextResponse.json(
-      {
-        error: unavailable ? 'Payment verification unavailable' : 'Payment verification failed',
-        code: unavailable ? 'VERIFICATION_UNAVAILABLE' : 'PAYMENT_INVALID',
-        message: verification.reason,
-        payment: {
-          protocol: 'x402',
-          price: `$${price}`,
-          priceUsdc: (price * 1_000_000).toString(),
-          currency: 'USDC',
-          network: CURRENT_NETWORK,
-          payTo: RECEIVE_ADDRESS,
-          description: `${tierConfig.name} tier upgrade for ${months} month(s)`,
-          months,
-          targetTier,
-        },
-        docs: 'https://docs.x402.org',
-      },
-      { status: unavailable ? 503 : 402 },
-    );
-  }
+  if (!verification.valid) return paymentRefusedResponse(request, priceLabel, verification);
+  const headers = { ...paidHeaders(verification), 'Cache-Control': 'private, no-store' };
 
   try {
     // Calculate expiry date
@@ -266,7 +233,10 @@ export async function POST(request: NextRequest) {
     );
 
     if (!result.success) {
-      return NextResponse.json({ error: 'Upgrade failed', message: result.error }, { status: 500 });
+      return NextResponse.json(
+        { error: 'Upgrade failed', message: result.error },
+        { status: 500, headers },
+      );
     }
 
     return NextResponse.json(
@@ -287,19 +257,15 @@ export async function POST(request: NextRequest) {
           features: tierConfig.features,
         },
         payment: {
-          amount: `$${price}`,
+          amount: priceLabel,
           currency: 'USDC',
           months,
         },
       },
-      {
-        headers: {
-          'Cache-Control': 'private, no-store',
-        },
-      },
+      { headers },
     );
   } catch (error) {
     console.error('[API Keys] Upgrade endpoint error:', error);
-    return NextResponse.json({ error: 'Failed to process upgrade' }, { status: 500 });
+    return NextResponse.json({ error: 'Failed to process upgrade' }, { status: 500, headers });
   }
 }

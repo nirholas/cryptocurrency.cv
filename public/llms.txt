@@ -133,7 +133,7 @@ A request that fails, or is answered without the AI it asked for, is not charged
 - [CLI tool](https://github.com/nirholas/cryptocurrency.cv/tree/main/cli): command-line interface (`cd cli && npm install && node index.js`)
 - [Embeddable widget](https://github.com/nirholas/cryptocurrency.cv/tree/main/widget): drop-in HTML widget
 - [VS Code Copilot extension](https://github.com/nirholas/cryptocurrency.cv/tree/main/copilot-extension): GitHub Copilot integration
-- **x402**: `@x402/fetch` (npm), `x402-client` (Python)
+- **x402**: `@x402/fetch` (npm), `x402[evm,requests]` (Python)
 
 ## Project
 

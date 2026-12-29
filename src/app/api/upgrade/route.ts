@@ -26,13 +26,14 @@ import {
   extractApiKey,
 } from '@/lib/api-keys';
 import {
-  create402Response,
   PAYMENT_ADDRESS,
   getReceiveAddress,
   CURRENT_NETWORK as NETWORK,
   isX402Enabled,
   paymentHooks,
 } from '@/lib/x402';
+import { paidHeaders, paymentRefusedResponse } from '@/lib/x402/payment-outcome';
+import { paymentRequiredResponse } from '@/lib/x402/payment-required';
 import { collectPayment } from '@/lib/x402/verify-payment';
 
 export const runtime = 'nodejs';
@@ -96,7 +97,7 @@ export async function GET(request: NextRequest) {
     request: {
       headers: {
         'X-API-Key': 'Your current API key (required)',
-        'X-Payment': 'x402 payment proof (required)',
+        'PAYMENT-SIGNATURE': 'x402 payment (required; the 402 answer without it says what to pay)',
       },
       body: {
         upgradeType: 'pro_monthly',
@@ -177,11 +178,12 @@ export async function POST(request: NextRequest) {
   }
 
   // Check for x402 payment
-  const paymentHeader = request.headers.get('X-PAYMENT') || request.headers.get('PAYMENT-SIGNATURE');
+  const paymentHeader = request.headers.get('PAYMENT-SIGNATURE') || request.headers.get('X-PAYMENT');
+  const price = `$${upgradeConfig.price}`;
 
   if (!paymentHeader) {
     // No payment provided - return 402 with payment requirements
-    return create402Response('/api/upgrade', upgradeConfig.price);
+    return paymentRequiredResponse(request, '/api/upgrade', price);
   }
 
   // Verify AND settle the payment with the facilitator before granting the
@@ -212,18 +214,8 @@ export async function POST(request: NextRequest) {
     error: payment.valid ? undefined : payment.reason,
   });
 
-  if (!payment.valid) {
-    const unavailable = payment.code === 'UNAVAILABLE' || payment.code === 'NOT_CONFIGURED';
-    return NextResponse.json(
-      {
-        error: unavailable ? 'Payment verification unavailable' : 'Payment verification failed',
-        details: payment.reason,
-        code: unavailable ? 'VERIFICATION_UNAVAILABLE' : 'PAYMENT_INVALID',
-        help: 'Send a signed x402 payment in the X-PAYMENT header for the exact price, network and recipient in the 402 challenge.',
-      },
-      { status: unavailable ? 503 : 402 }
-    );
-  }
+  if (!payment.valid) return paymentRefusedResponse(request, price, payment);
+  const headers = { ...paidHeaders(payment), 'Cache-Control': 'private, no-store' };
 
   const payerAddress = payment.payer ?? 'unknown';
   const transactionHash = payment.transaction ?? '';
@@ -253,37 +245,40 @@ export async function POST(request: NextRequest) {
         error: 'Failed to upgrade tier',
         details: upgradeResult.error,
       },
-      { status: 500 }
+      { status: 500, headers }
     );
   }
 
   // Return success response
-  return NextResponse.json({
-    success: true,
-    message: `Successfully upgraded to ${upgradeConfig.tier} tier!`,
+  return NextResponse.json(
+    {
+      success: true,
+      message: `Successfully upgraded to ${upgradeConfig.tier} tier!`,
 
-    key: {
-      id: upgradeResult.data?.id,
-      tier: upgradeResult.data?.tier,
-      rateLimit: upgradeResult.data?.rateLimit,
-      permissions: upgradeResult.data?.permissions,
-      expiresAt: upgradeResult.data?.expiresAt,
-    },
+      key: {
+        id: upgradeResult.data?.id,
+        tier: upgradeResult.data?.tier,
+        rateLimit: upgradeResult.data?.rateLimit,
+        permissions: upgradeResult.data?.permissions,
+        expiresAt: upgradeResult.data?.expiresAt,
+      },
 
-    payment: {
-      amount: `$${upgradeConfig.price}`,
-      description: upgradeConfig.description,
-      verified: true,
-      payer: payerAddress,
-      transactionHash: transactionHash || undefined,
-      network: NETWORK,
-    },
+      payment: {
+        amount: `$${upgradeConfig.price}`,
+        description: upgradeConfig.description,
+        verified: true,
+        payer: payerAddress,
+        transactionHash: transactionHash || undefined,
+        network: NETWORK,
+      },
 
-    subscription: {
-      startsAt: new Date().toISOString(),
-      expiresAt: expiresAt.toISOString(),
-      daysRemaining: upgradeConfig.duration,
-      autoRenew: false,
+      subscription: {
+        startsAt: new Date().toISOString(),
+        expiresAt: expiresAt.toISOString(),
+        daysRemaining: upgradeConfig.duration,
+        autoRenew: false,
+      },
     },
-  });
+    { headers },
+  );
 }

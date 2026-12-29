@@ -20,7 +20,7 @@
  *
  * @module lib/x402
  * @see https://docs.x402.org
- * @see https://github.com/coinbase/x402
+ * @see https://github.com/x402-foundation/x402
  *
  * @example
  * ```typescript
@@ -205,10 +205,6 @@ export {
   
   // Middleware utilities
   getPaymentMiddleware,
-  
-  // Response generators
-  create402Response,
-  createPaymentRequiredResponse,
   
   // Helpers
   getApiKeyRateLimitHeaders,

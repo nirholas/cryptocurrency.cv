@@ -266,6 +266,52 @@ describe('collectPayment', () => {
     expect(result).toMatchObject({ valid: false, code: 'UNAVAILABLE' });
   });
 
+  describe('sent but not confirmed yet', () => {
+    const pending = { success: false, errorReason: 'settlement_pending', transaction: '0xsent' };
+    const replies = (...settles: (() => Response)[]) =>
+      facilitator(
+        () => json({ isValid: true }),
+        () => (settles.shift() as () => Response)(),
+      );
+
+    it('is asked about once more, and granted when it went through', async () => {
+      const calls = replies(
+        () => json(pending),
+        () => json({ success: true, transaction: '0xsent' }),
+      );
+      const result = await collectPayment(pay(29, WALLET), sale);
+      expect(result).toMatchObject({ valid: true, transaction: '0xsent' });
+      expect(calls).toEqual(['verify', 'settle', 'settle']);
+    });
+
+    it.each([
+      ['is still pending', () => json(pending)],
+      ['cannot be looked up', () => json({ error: 'rpc timeout' }, 502)],
+      [
+        'gets no reply',
+        () => {
+          throw new Error('ECONNRESET');
+        },
+      ],
+    ])('keeps the transaction when it %s', async (_what, second) => {
+      const calls = replies(() => json(pending), second);
+      expect(await collectPayment(pay(29, WALLET), sale)).toMatchObject({
+        valid: false,
+        code: 'PENDING',
+        settlement: { success: false, errorReason: 'settlement_pending', transaction: '0xsent' },
+      });
+      expect(calls).toEqual(['verify', 'settle', 'settle']);
+    });
+
+    it('is a plain refusal once the transaction has failed', async () => {
+      replies(
+        () => json(pending),
+        () => json({ success: false, errorReason: 'invalid_transaction_state', transaction: '0xsent' }),
+      );
+      expect(await collectPayment(pay(29, WALLET), sale)).toMatchObject({ code: 'UNVERIFIED' });
+    });
+  });
+
   it('does not blame the buyer when the facilitator quota is used up', async () => {
     facilitator(
       () => json({ isValid: true }),

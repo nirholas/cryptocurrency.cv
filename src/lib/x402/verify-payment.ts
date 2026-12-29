@@ -47,12 +47,27 @@ export interface PaymentRequirements {
   payTo?: string;
 }
 
+/** The x402 SettlementResponse of a settlement that failed or is not confirmed yet. */
+export interface FailedSettlement {
+  success: false;
+  errorReason: string;
+  /** Empty when nothing was broadcast. */
+  transaction: string;
+  network: string;
+  payer?: string;
+}
+
 export type PaymentVerification =
   | { valid: true; payer?: string; transaction?: string }
   | {
       valid: false;
       reason: string;
-      code: 'MALFORMED' | 'UNVERIFIED' | 'UNAVAILABLE' | 'NOT_CONFIGURED';
+      /**
+       * PENDING: the transfer was broadcast and may still confirm. The buyer
+       * must not be asked for another payment.
+       */
+      code: 'MALFORMED' | 'UNVERIFIED' | 'UNAVAILABLE' | 'NOT_CONFIGURED' | 'PENDING';
+      settlement?: FailedSettlement;
     };
 
 /**
@@ -136,6 +151,12 @@ const isFacilitatorTrouble = (status: number): boolean =>
 const text = (value: unknown): string | undefined =>
   typeof value === 'string' && value ? value : undefined;
 
+/** The one settlement failure that is not final (x402 v2 spec, section 9). */
+const isPending = (result: Record<string, unknown>): boolean =>
+  result.success !== true &&
+  result.errorReason === 'settlement_pending' &&
+  text(result.transaction) !== undefined;
+
 /**
  * Verifies a payment payload with the facilitator.
  *
@@ -212,13 +233,17 @@ export async function settlePayment(
   const payload = decodePaymentHeader(paymentHeader);
   if (!payload) return { valid: false, code: 'MALFORMED', reason: 'No x402 payload to settle' };
 
+  const requirement = toRequirement(requirements);
+  const settle = () => callFacilitator('settle', payload, requirement, SETTLE_TIMEOUT_MS);
   try {
-    const { status, ok, result } = await callFacilitator(
-      'settle',
-      payload,
-      toRequirement(requirements),
-      SETTLE_TIMEOUT_MS,
-    );
+    let attempt = await settle();
+    // Asked again with the same payment, a facilitator looks up the transaction
+    // it already sent instead of sending another. Once, as the x402 SDKs do.
+    if (isPending(attempt.result)) {
+      const again = await settle().catch(() => null);
+      if (again && !isFacilitatorTrouble(again.status)) attempt = again;
+    }
+    const { status, ok, result } = attempt;
     const transaction = text(result.transaction) ?? text(result.txHash);
     if (ok && result.success === true && transaction) {
       return { valid: true, payer: text(result.payer), transaction };
@@ -226,7 +251,26 @@ export async function settlePayment(
 
     const reason =
       text(result.errorReason) ?? text(result.error) ?? `Facilitator returned ${status}`;
-    // Not the buyer's fault, so 503 (retry) rather than 402 (pay again). It is
+    const settlement: FailedSettlement = {
+      success: false,
+      errorReason: reason,
+      transaction: transaction ?? '',
+      network: requirement.network,
+      ...(text(result.payer) && { payer: text(result.payer) }),
+    };
+    if (isPending(result)) {
+      logger.error('A payment was broadcast but is not confirmed', {
+        transaction,
+        sale: requirements.description,
+      });
+      return {
+        valid: false,
+        code: 'PENDING',
+        reason: `The payment was sent as ${transaction} but is not confirmed yet. Do not sign another one. Check that transaction first; if it went through, contact support with its hash.`,
+        settlement,
+      };
+    }
+    // Not the buyer's fault, so 503 (try later) rather than 402 (pay again). It is
     // an error for the operator: until it clears, nothing can be sold.
     if (isFacilitatorTrouble(status)) {
       logger.error('The facilitator could not settle a verified payment', {
@@ -237,11 +281,12 @@ export async function settlePayment(
       return {
         valid: false,
         code: 'UNAVAILABLE',
-        reason: `Payment settlement did not complete (${reason}). Nothing was granted. Retry, or if your wallet shows the transfer, contact support with its transaction hash.`,
+        reason: `Payment settlement did not complete (${reason}). Nothing was granted. Send the same payment again instead of signing a new one. If your wallet shows the transfer, contact support with its transaction hash.`,
+        settlement,
       };
     }
     logger.warn('Facilitator did not settle a verified payment', { status, reason });
-    return { valid: false, code: 'UNVERIFIED', reason };
+    return { valid: false, code: 'UNVERIFIED', reason, settlement };
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
     logger.error('Could not reach the facilitator to settle a payment', { error: message });
@@ -249,7 +294,7 @@ export async function settlePayment(
       valid: false,
       code: 'UNAVAILABLE',
       reason:
-        'Payment settlement could not be confirmed. Nothing was granted. Retry, or if your wallet shows the transfer, contact support with its transaction hash.',
+        'Payment settlement could not be confirmed. Nothing was granted. Send the same payment again instead of signing a new one. If your wallet shows the transfer, contact support with its transaction hash.',
     };
   }
 }

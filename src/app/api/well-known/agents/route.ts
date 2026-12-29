@@ -66,7 +66,7 @@ export async function GET() {
       enabled: paymentsEnabled,
       description: paymentsEnabled
         ? 'Paid endpoints accept x402 micropayments in USDC. ' +
-          'Use @x402/fetch (npm), x402-client (Python/Go), or any x402-compatible SDK. ' +
+          'Use @x402/fetch (npm), x402 (Python), or any other x402 v2 SDK. ' +
           'Prices range from $0.01 to $0.10 per request — see x-payment-info on each OpenAPI operation.'
         : isFreeUntilCharging('/api/v1/news')
           ? 'x402 payments are switched off on this server: /api/v1/* is free with no key under the anonymous rate limits, ' +
@@ -77,14 +77,17 @@ export async function GET() {
       asset: 'USDC',
       defaultPrice: '$0.01',
       sdks: {
-        npm: '@x402/fetch',
-        python: 'pip install x402-client',
-        go: 'github.com/coinbase/x402-go',
+        npm: '@x402/fetch @x402/evm viem',
+        python: 'pip install "x402[evm,requests]"',
+        go: 'github.com/x402-foundation/x402/go',
       },
       quickStart: [
-        'npm install @x402/fetch',
-        'import { wrapFetchWithPayment } from "@x402/fetch";',
-        'const payFetch = wrapFetchWithPayment(fetch, wallet);',
+        'npm install @x402/fetch @x402/evm viem',
+        'import { wrapFetchWithPaymentFromConfig } from "@x402/fetch";',
+        'import { ExactEvmScheme } from "@x402/evm/exact/client";',
+        'import { privateKeyToAccount } from "viem/accounts";',
+        'const client = new ExactEvmScheme(privateKeyToAccount(process.env.WALLET_PRIVATE_KEY));',
+        `const payFetch = wrapFetchWithPaymentFromConfig(fetch, { schemes: [{ network: "${CURRENT_NETWORK}", client }] });`,
         'const res = await payFetch("https://cryptocurrency.cv/api/v1/sentiment");',
       ],
     },

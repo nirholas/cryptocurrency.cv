@@ -37,8 +37,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **The API document quotes prices only when they are charged** - without a wallet `/openapi.json` listed paid endpoints that never asked for a payment, and x402scan rejected them all.
 - **Paid endpoints always answer with their price** - an address blocked for ignoring rate limits got a 403 instead, which also hit directories that read every endpoint at once.
 - **`/api/ai/debate` and `/api/ai/oracle` work again** - a redirect for two old pages also caught these endpoints and sent every call to `/api/ask`.
+- **Nobody is asked to pay twice** - when a payment was sent but not yet confirmed, the answer was a new price, which a client may pay as well. The facilitator is now asked a second time, and if the payment is still open the buyer gets its transaction hash instead.
+- **Failed payments come with a receipt** - `PAYMENT-RESPONSE` gives the reason and the transaction, as the x402 specification requires.
+- **Key upgrades can be paid with any x402 client** - `/api/upgrade` and `/api/keys/upgrade` described their price in a format of their own. `months` is a whole number from 1 to 12.
+- **The right packages to pay with** - `/.well-known/agents.json` and `llms.txt` named a Python package and a Go module that are not the official ones, and a code sample that no longer works. An unused browser client for the first x402 version is gone.
 - **"Create key" is hidden while keys cannot be stored** - the dashboard button always ended in an error.
-
 - **Agents can find the paid endpoints** - the `PAYMENT-REQUIRED` header now carries the input and output schemas in the x402 bazaar format, where x402scan and payment clients read them. `/openapi.json` is cached for 5 minutes instead of an hour, so a deploy does not leave old prices behind.
 - **No offer the site cannot honour** - the 402 also advertised payment over MPP on Tempo, which nothing here could verify. It is gone.
 

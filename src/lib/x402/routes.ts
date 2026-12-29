@@ -16,7 +16,7 @@
  *
  * @module lib/x402/routes
  * @see https://docs.x402.org/extensions/bazaar
- * @see https://github.com/coinbase/x402
+ * @see https://github.com/x402-foundation/x402
  */
 
 import type { RoutesConfig } from '@x402/core/server';
@@ -139,7 +139,7 @@ function generateAccepts(price: string): PaymentAccepts[] {
  * Bazaar is x402's resource discovery protocol that allows AI agents
  * to discover and understand available API endpoints.
  *
- * @see https://github.com/coinbase/x402/tree/main/typescript/packages/extensions
+ * @see https://github.com/x402-foundation/x402/tree/main/typescript/packages/extensions
  */
 function generateBazaarExtension(endpoint: string): Record<string, unknown> | undefined {
   const meta = getEndpointMetadata(endpoint);

@@ -16,7 +16,7 @@
  *
  * @module lib/x402/server
  * @see https://docs.x402.org
- * @see https://github.com/coinbase/x402
+ * @see https://github.com/x402-foundation/x402
  */
 
 import { x402ResourceServer, HTTPFacilitatorClient } from '@x402/core/server';

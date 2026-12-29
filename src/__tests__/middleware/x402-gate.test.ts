@@ -166,6 +166,14 @@ describe('who pays', () => {
     expect(ctx.paymentSettled).toBeUndefined();
   });
 
+  it.each([
+    ['a free key', { apiKeyTier: 'free' as const, apiKeyId: 'k1' }],
+    ['a key that was not looked up', { apiKeyTier: 'pro' as const }],
+  ])('the holder of %s', async (_who, extra) => {
+    const partner = { isTrustedOrigin: true, trustedBucket: 'partner:chat.sperax.io' };
+    expect((await run(context(PAID, {}, { ...partner, ...extra }))).status).toBe(402);
+  });
+
   it('a partner known only by an Origin header, which anyone can send', async () => {
     const extra = { isTrustedOrigin: true, trustedBucket: 'partner:chat.sperax.io' };
     expect((await run(context(PAID, {}, extra))).status).toBe(402);
@@ -262,6 +270,35 @@ describe('a payment', () => {
     const res = await run(context(PAID, { headers: { 'PAYMENT-SIGNATURE': payment() } }));
     expect(res.status).toBe(expected);
     expect(await res.text()).not.toContain('"up"');
+  });
+
+  it('returns the failed settlement with a new challenge', async () => {
+    settlement = () =>
+      Response.json({ success: false, errorReason: 'insufficient_funds', payer: '0xpayer' });
+    const res = await run(context(PAID, { headers: { 'PAYMENT-SIGNATURE': payment() } }));
+    expect(res.status).toBe(402);
+    expect(res.headers.has('PAYMENT-REQUIRED')).toBe(true);
+    expect(decode(res.headers.get('PAYMENT-RESPONSE'))).toEqual({
+      success: false,
+      errorReason: 'insufficient_funds',
+      transaction: '',
+      network: 'eip155:84532',
+      payer: '0xpayer',
+    });
+    expect(res.headers.get('Access-Control-Expose-Headers')).toContain('PAYMENT-RESPONSE');
+  });
+
+  it('never asks for a second payment while the first may still go through', async () => {
+    settlement = () =>
+      Response.json({ success: false, errorReason: 'settlement_pending', transaction: '0xsent' });
+    const res = await run(context(PAID, { headers: { 'PAYMENT-SIGNATURE': payment() } }));
+    expect(calls).toEqual(['verify', 'endpoint', 'settle', 'settle']);
+    expect(res.status).toBe(402);
+    expect(res.headers.has('PAYMENT-REQUIRED')).toBe(false);
+    expect(decode(res.headers.get('PAYMENT-RESPONSE')).transaction).toBe('0xsent');
+    const body = await res.json();
+    expect(body).not.toHaveProperty('accepts');
+    expect(body.code).toBe('SETTLEMENT_PENDING');
   });
 
   it('answers 503, uncharged, when the endpoint cannot be reached', async () => {

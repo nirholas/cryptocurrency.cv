@@ -81,7 +81,7 @@ export async function GET() {
       sdks: {
         typescript: '@x402/axios, @x402/fetch',
         python: 'x402',
-        go: 'github.com/coinbase/x402/go',
+        go: 'github.com/x402-foundation/x402/go',
         documentation: 'https://docs.x402.org',
       },
 
