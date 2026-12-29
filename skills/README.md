@@ -19,6 +19,13 @@ In Claude Code, the plugin installs all five with the MCP server:
 /plugin install free-crypto-news@cryptocurrency-cv
 ```
 
+In Grok Build:
+
+```bash
+grok plugin marketplace add nirholas/cryptocurrency.cv
+grok plugin install free-crypto-news --trust
+```
+
 For another agent, copy a skill's folder into the directory that agent loads skills from.
 
 The skills call `https://cryptocurrency.cv`. No key is needed within the [rate limits](https://cryptocurrency.cv/pricing); a [key](https://cryptocurrency.cv/keys) raises them.

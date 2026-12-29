@@ -9,9 +9,26 @@ The hosted API at `https://cryptocurrency.cv` aggregates crypto news from 300+ s
 
 ## MCP server
 
-The plugin starts `npx -y @nirholas/free-crypto-news-mcp` (bin `free-crypto-news-mcp`, stdio). Environment, all optional: `CRYPTO_NEWS_API_KEY` (sent as `X-API-Key` and bearer token), `CRYPTO_NEWS_API_BASE` (default `https://cryptocurrency.cv`), `CRYPTO_NEWS_TIMEOUT_MS`. Export the key in your shell before starting Claude Code; leave it unset for the free tier.
+The plugin connects one of two servers, both named `free-crypto-news`:
 
-Frequently useful tools, each mapped to one REST endpoint:
+- Grok and Cursor use the hosted server, `https://cryptocurrency.cv/api/mcp` (Streamable HTTP, no key, nothing to install).
+- Claude Code starts the local one, `npx -y @nirholas/free-crypto-news-mcp` (stdio). Environment, all optional: `CRYPTO_NEWS_API_KEY` (sent as `X-API-Key` and bearer token), `CRYPTO_NEWS_API_BASE` (default `https://cryptocurrency.cv`), `CRYPTO_NEWS_TIMEOUT_MS`. Export the key in your shell before starting Claude Code; leave it unset for the free tier.
+
+Some tools have another name on each server. Call the names your server lists:
+
+| Hosted | Local |
+|--------|-------|
+| `get_crypto_news` | `get_latest_news` |
+| `search_crypto_news` (`keywords`) | `search_news` (`query`) |
+| `get_crypto_prices` | `get_coin_prices` |
+| `get_fear_greed_index` | `get_fear_greed` |
+| `get_ai_sentiment` | `get_sentiment` |
+| `get_ai_market_brief` | `get_ai_brief` |
+| `get_market_coins` | `get_top_coins` |
+| `get_rss_feed` | `get_rss_feeds` |
+| `ask_crypto_question` | `ask_crypto` |
+
+Frequently useful tools by their local names, each mapped to one REST endpoint:
 
 - `get_latest_news` (`GET /api/news`): `limit`, `category`, `source`, `quality`, `contentType`, `sort` (`latest` or `impact`), `homepage_only`, `lang`.
 - `get_breaking_news` (`GET /api/breaking`): last few hours, ranked by urgency.

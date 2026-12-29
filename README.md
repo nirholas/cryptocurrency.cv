@@ -239,6 +239,13 @@ In Claude Desktop add the same address under Settings, Connectors, Add custom co
 /plugin install free-crypto-news@cryptocurrency-cv
 ```
 
+**Grok Build plugin.** The same skills with the hosted server, so nothing runs on your machine ([details](plugins/free-crypto-news/README.md)):
+
+```bash
+grok plugin marketplace add nirholas/cryptocurrency.cv
+grok plugin install free-crypto-news --trust
+```
+
 **Local stdio server.** The same tools on your machine, published as [`@nirholas/free-crypto-news-mcp`](https://www.npmjs.com/package/@nirholas/free-crypto-news-mcp) (source in [`mcp/`](mcp/)):
 
 ```json

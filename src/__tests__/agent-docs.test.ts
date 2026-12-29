@@ -143,6 +143,39 @@ describe('generated files', () => {
   });
 });
 
+describe('plugin manifests', () => {
+  const PLUGIN = 'plugins/free-crypto-news';
+  const json = (file: string) => JSON.parse(readFileSync(file, 'utf8'));
+  const CLIENTS = ['claude', 'grok', 'cursor'];
+
+  it.each(CLIENTS)('the %s plugin has the released version and is in its marketplace', (client) => {
+    const manifest = json(`${PLUGIN}/.${client}-plugin/plugin.json`);
+    const marketplace = json(`.${client}-plugin/marketplace.json`);
+    expect(manifest.version).toBe(json('mcp/package.json').version);
+    expect(marketplace.plugins.map((plugin: { name: string }) => plugin.name)).toEqual([manifest.name]);
+    expect(join(marketplace.plugins[0].source)).toBe(PLUGIN);
+    expect(marketplace.plugins[0].description).toBe(manifest.description);
+  });
+
+  it.each(['grok', 'cursor'])('the %s plugin uses the hosted server and counts its tools', (client) => {
+    const manifest = json(`${PLUGIN}/.${client}-plugin/plugin.json`);
+    expect(json(join(PLUGIN, manifest.mcpServers)).mcpServers['free-crypto-news'].url).toBe('https://cryptocurrency.cv/api/mcp');
+    expect(manifest.description).toContain(`${MCP_TOOLS.length} read-only tools`);
+    if (manifest.logo) expect(existsSync(join(PLUGIN, manifest.logo))).toBe(true);
+  });
+
+  it('the API skill pairs real hosted tool names with real local ones', () => {
+    const skill = readFileSync(`${PLUGIN}/skills/crypto-news-api/SKILL.md`, 'utf8');
+    const local = readFileSync('mcp/src/tools.ts', 'utf8');
+    const pairs = [...skill.matchAll(/^\| `(\w+)`[^|]*\| `(\w+)`/gm)];
+    expect(pairs.length).toBeGreaterThan(0);
+    for (const [, hosted, stdio] of pairs) {
+      expect(MCP_TOOLS.map(({ name }) => name)).toContain(hosted);
+      expect(local).toMatch(new RegExp(`['"]${stdio}['"]`));
+    }
+  });
+});
+
 describe('hosted MCP tools', () => {
   it.each(MCP_TOOLS.map((tool) => [tool.name, tool] as const))('%s sends only parameters its endpoint reads', (_name, tool) => {
     const args = Object.fromEntries(
