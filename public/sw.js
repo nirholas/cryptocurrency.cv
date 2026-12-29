@@ -13,8 +13,8 @@
 // Service Worker for Crypto Vision News PWA
 // Version: 2.0.0
 
-// v3 drops the v2 caches, which could hold signed-in pages
-const CACHE_VERSION = 'v3';
+// v4 drops the v3 caches, which hold the old icons for up to 30 days
+const CACHE_VERSION = 'v4';
 const STATIC_CACHE = `static-${CACHE_VERSION}`;
 const DYNAMIC_CACHE = `dynamic-${CACHE_VERSION}`;
 const API_CACHE = `api-${CACHE_VERSION}`;
@@ -30,7 +30,7 @@ const STATIC_ASSETS = [
   '/favicon.svg',
   '/icons/icon.svg',
   '/icons/maskable-icon.svg',
-  '/apple-touch-icon.svg',
+  '/apple-touch-icon.png',
 ];
 
 // API endpoints to cache with network-first strategy

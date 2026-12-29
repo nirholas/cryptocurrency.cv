@@ -11,214 +11,189 @@
  */
 
 /**
- * Generate all PNG brand assets from SVG sources.
- * 
- * Usage: node scripts/generate-brand-assets.mjs
- * 
- * Requires: sharp (npm install sharp)
+ * Writes every logo and icon in the repository from the outlines in
+ * brand-paths.mjs: site, PWA, splash screens, share image, plugins and apps.
+ *
+ * Usage: pnpm run pwa:icons
  */
 
-import { mkdir } from 'fs/promises';
-import { join, dirname } from 'path';
-import { fileURLToPath } from 'url';
+import { mkdir, writeFile } from 'node:fs/promises';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import sharp from 'sharp';
+import { V, WORDMARK_LETTERS, WORDMARK_V } from './brand-paths.mjs';
 
-const __dirname = dirname(fileURLToPath(import.meta.url));
-const ROOT = join(__dirname, '..');
-const PUBLIC = join(ROOT, 'public');
-const ICONS = join(PUBLIC, 'icons');
-const SPLASH = join(PUBLIC, 'splash');
+const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
+const NAVY = '#1e3a5f';
+const GREEN = '#038b38';
+const DARK = '#0a0a0a';
 
-// Ensure sharp is available
-let sharp;
-try {
-  sharp = (await import('sharp')).default;
-} catch {
-  console.error('sharp not found. Installing...');
-  const { execSync } = await import('child_process');
-  execSync('npm install sharp', { cwd: ROOT, stdio: 'inherit' });
-  sharp = (await import('sharp')).default;
+// ── Drawings ───────────────────────────────────────────────────────────
+
+const round = (n) => Number(n.toFixed(2));
+
+/** The V centred on (cx, cy), `height` tall. */
+function v(cx, cy, height, fill = '#fff') {
+  const scale = height / 511;
+  return `<path transform="translate(${round(cx - 250 * scale)} ${round(cy - height / 2)}) scale(${round(scale * 1000) / 1000})" d="${V}" fill="${fill}"/>`;
 }
 
-// ── SVG Templates ──────────────────────────────────────────────────────
+const svg = (w, h, body) =>
+  `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${w} ${h}">\n  ${body.join('\n  ')}\n</svg>\n`;
 
-function iconSVG(size) {
-  // Simple monochrome ₿ on black rounded rect
-  const rx = Math.round(size * 0.1875); // proportional corner radius
-  const fontSize = Math.round(size * 0.55);
-  const yPos = Math.round(size * 0.62);
-  return `<svg xmlns="http://www.w3.org/2000/svg" width="${size}" height="${size}" viewBox="0 0 ${size} ${size}">
-  <rect width="${size}" height="${size}" rx="${rx}" fill="#000"/>
-  <text x="${size/2}" y="${yPos}" font-family="system-ui, -apple-system, sans-serif" font-size="${fontSize}" font-weight="700" fill="#fff" text-anchor="middle">₿</text>
-</svg>`;
+/** App icon. `radius` 0 fills the square; `height` is the V's share of it. */
+const tile = ({ size = 512, radius = 0.1875, height = 0.6 } = {}) =>
+  svg(size, size, [
+    `<rect width="${size}" height="${size}"${radius ? ` rx="${round(size * radius)}"` : ''} fill="${NAVY}"/>`,
+    v(size / 2, size * 0.51, size * height),
+  ]);
+
+const ICON = tile();
+const SMALL_ICON = tile({ height: 0.68 });
+const SQUARE = tile({ radius: 0 });
+const MASKABLE = tile({ radius: 0, height: 0.48 });
+
+const wordmark = (letters) =>
+  svg(1620, 540, [
+    `<g transform="translate(0 -316)">`,
+    `  <path d="${WORDMARK_V}" fill="${GREEN}"/>`,
+    `  <path d="${WORDMARK_LETTERS}" fill="${letters}" fill-rule="evenodd"/>`,
+    `</g>`,
+  ]);
+
+const SHARE_IMAGE = svg(1200, 630, [
+  `<rect width="1200" height="630" fill="${DARK}"/>`,
+  `<g transform="translate(168 -8) scale(.55)">`,
+  // The bar runs off the left edge, as it does in the logo.
+  `  <path d="M-320 331H10V371H-320Z" fill="${GREEN}"/>`,
+  `  <path d="${WORDMARK_V}" fill="${GREEN}"/>`,
+  `  <path d="${WORDMARK_LETTERS}" fill="#fff" fill-rule="evenodd"/>`,
+  `</g>`,
+]);
+
+const splash = (w, h, background) => {
+  const size = Math.round(Math.min(w, h) * 0.3);
+  const left = (w - size) / 2;
+  const top = (h - size) / 2;
+  return svg(w, h, [
+    `<rect width="${w}" height="${h}" fill="${background}"/>`,
+    `<rect x="${left}" y="${top}" width="${size}" height="${size}" rx="${round(size * 0.1875)}" fill="${NAVY}"/>`,
+    v(w / 2, h / 2 + size * 0.01, size * 0.6),
+  ]);
+};
+
+const line = (d, width = 7) =>
+  `<path d="${d}" fill="none" stroke="#fff" stroke-width="${width}" stroke-linecap="round" stroke-linejoin="round"/>`;
+const SHORTCUTS = {
+  latest: line('M34 62L62 34M40 34H62V56'),
+  breaking: `${line('M48 28V54', 9)}<circle cx="48" cy="68" r="5" fill="#fff"/>`,
+  bitcoin: line('M38 32H51A8 8 0 0 1 51 48H38ZM38 48H54A8 8 0 0 1 54 64H38ZM42 24V32M51 24V32M42 64V72M51 64V72', 6),
+  api: line('M36 34L22 48L36 62M60 34L74 48L60 62M53 30L43 66', 6),
+};
+
+// ── Output ─────────────────────────────────────────────────────────────
+
+const outputs = [];
+
+async function write(path, data) {
+  const file = join(ROOT, path);
+  await mkdir(dirname(file), { recursive: true });
+  await writeFile(file, data);
+  outputs.push(path);
 }
 
-function maskableIconSVG(size) {
-  return `<svg xmlns="http://www.w3.org/2000/svg" width="${size}" height="${size}" viewBox="0 0 ${size} ${size}">
-  <rect width="${size}" height="${size}" fill="#000"/>
-  <g transform="translate(${size/2}, ${size/2}) scale(0.7) translate(-${size/2}, -${size/2})">
-    <text x="${size/2}" y="${Math.round(size*0.62)}" font-family="system-ui, -apple-system, sans-serif" font-size="${Math.round(size*0.55)}" font-weight="700" fill="#fff" text-anchor="middle">₿</text>
-  </g>
-</svg>`;
+const render = (source, width, height = width) =>
+  sharp(Buffer.from(source), { density: 300 })
+    .resize(width, height)
+    .png({ compressionLevel: 9, palette: true, quality: 95 })
+    .toBuffer();
+
+const png = async (path, source, width, height) => write(path, await render(source, width, height));
+
+/** An .ico holding PNG images, which every browser since IE 11 reads. */
+async function ico(path, source, sizes) {
+  const images = await Promise.all(sizes.map((size) => render(source, size)));
+  const header = Buffer.alloc(6 + 16 * sizes.length);
+  header.writeUInt16LE(1, 2);
+  header.writeUInt16LE(sizes.length, 4);
+  let offset = header.length;
+  images.forEach((image, i) => {
+    const entry = 6 + 16 * i;
+    header.writeUInt8(sizes[i], entry);
+    header.writeUInt8(sizes[i], entry + 1);
+    header.writeUInt16LE(1, entry + 4);
+    header.writeUInt16LE(32, entry + 6);
+    header.writeUInt32LE(image.length, entry + 8);
+    header.writeUInt32LE(offset, entry + 12);
+    offset += image.length;
+  });
+  await write(path, Buffer.concat([header, ...images]));
 }
 
-function badgeSVG(size) {
-  return `<svg xmlns="http://www.w3.org/2000/svg" width="${size}" height="${size}" viewBox="0 0 ${size} ${size}">
-  <rect width="${size}" height="${size}" rx="${Math.round(size*0.15)}" fill="#000"/>
-  <text x="${size/2}" y="${Math.round(size*0.62)}" font-family="system-ui, -apple-system, sans-serif" font-size="${Math.round(size*0.45)}" font-weight="700" fill="#fff" text-anchor="middle">₿</text>
-</svg>`;
+// Site
+await write('public/favicon.svg', SMALL_ICON);
+await ico('public/favicon.ico', SMALL_ICON, [16, 32, 48]);
+await png('public/favicon-32x32.png', SMALL_ICON, 32);
+// iOS rounds the corners itself and paints transparent ones black.
+await write('public/apple-touch-icon.svg', tile({ size: 180, radius: 0 }));
+await png('public/apple-touch-icon.png', SQUARE, 180);
+await png('public/og-image.png', SHARE_IMAGE, 1200, 630);
+// The logo that the structured data of the site points to.
+await png('public/logo.png', SQUARE, 512);
+
+// PWA
+await write('public/icons/icon.svg', ICON);
+await write('public/icons/maskable-icon.svg', MASKABLE);
+for (const size of [16, 32]) await png(`public/icons/icon-${size}x${size}.png`, SMALL_ICON, size);
+for (const size of [72, 96, 128, 144, 152, 192, 384, 512]) {
+  await png(`public/icons/icon-${size}x${size}.png`, ICON, size);
 }
-
-function msIconSVG(w, h) {
-  const size = Math.min(w, h);
-  const fontSize = Math.round(size * 0.5);
-  return `<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}" viewBox="0 0 ${w} ${h}">
-  <rect width="${w}" height="${h}" fill="#000"/>
-  <text x="${w/2}" y="${Math.round(h*0.6)}" font-family="system-ui, -apple-system, sans-serif" font-size="${fontSize}" font-weight="700" fill="#fff" text-anchor="middle">₿</text>
-</svg>`;
+for (const size of [192, 512]) await png(`public/icons/maskable-icon-${size}x${size}.png`, MASKABLE, size);
+// Android shows only the shape of a notification badge, in its own colour.
+await png('public/icons/badge-72x72.png', svg(72, 72, [v(36, 36, 56)]), 72);
+for (const size of [70, 150, 310]) await png(`public/icons/ms-icon-${size}x${size}.png`, SQUARE, size);
+await png(
+  'public/icons/ms-icon-310x150.png',
+  svg(310, 150, [`<rect width="310" height="150" fill="${NAVY}"/>`, v(155, 76, 90)]),
+  310,
+  150,
+);
+for (const [name, symbol] of Object.entries(SHORTCUTS)) {
+  const source = svg(96, 96, [`<rect width="96" height="96" rx="18" fill="${NAVY}"/>`, symbol]);
+  await write(`public/icons/shortcut-${name}.svg`, source);
+  await png(`public/icons/shortcut-${name}.png`, source, 96);
 }
-
-function shortcutSVG(size, symbol) {
-  return `<svg xmlns="http://www.w3.org/2000/svg" width="${size}" height="${size}" viewBox="0 0 ${size} ${size}">
-  <rect width="${size}" height="${size}" rx="${Math.round(size*0.2)}" fill="#000"/>
-  <text x="${size/2}" y="${Math.round(size*0.63)}" font-family="system-ui, -apple-system, sans-serif" font-size="${Math.round(size*0.42)}" font-weight="700" fill="#fff" text-anchor="middle">${symbol}</text>
-</svg>`;
+for (const [w, h] of [
+  [640, 1136],
+  [750, 1334],
+  [1125, 2436],
+  [1242, 2688],
+  [1536, 2048],
+  [1668, 2388],
+  [2048, 2732],
+]) {
+  await png(`public/splash/apple-splash-${w}-${h}.png`, splash(w, h, DARK), w, h);
 }
+await png('public/splash/apple-splash-dark.png', splash(1125, 2436, DARK), 1125, 2436);
+await png('public/splash/apple-splash-light.png', splash(1125, 2436, '#ffffff'), 1125, 2436);
 
-function ogImageSVG() {
-  return `<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="630" viewBox="0 0 1200 630">
-  <rect width="1200" height="630" fill="#000"/>
-  
-  <!-- Subtle grid -->
-  <g opacity="0.04" stroke="#fff" stroke-width="1">
-    <line x1="0" y1="157" x2="1200" y2="157"/>
-    <line x1="0" y1="315" x2="1200" y2="315"/>
-    <line x1="0" y1="473" x2="1200" y2="473"/>
-    <line x1="300" y1="0" x2="300" y2="630"/>
-    <line x1="600" y1="0" x2="600" y2="630"/>
-    <line x1="900" y1="0" x2="900" y2="630"/>
-  </g>
-  
-  <!-- Bitcoin symbol -->
-  <text x="600" y="310" font-family="system-ui, -apple-system, sans-serif" font-size="200" font-weight="700" fill="#fff" text-anchor="middle">₿</text>
-  
-  <!-- Brand name -->
-  <text x="600" y="490" font-family="system-ui, -apple-system, sans-serif" font-size="40" font-weight="400" fill="#666" text-anchor="middle" letter-spacing="6">CRYPTOCURRENCY.CV</text>
-  
-  <!-- Tagline -->
-  <text x="600" y="540" font-family="system-ui, -apple-system, sans-serif" font-size="22" font-weight="400" fill="#444" text-anchor="middle" letter-spacing="2">FREE CRYPTO NEWS</text>
-</svg>`;
-}
+// Wordmark: black letters for light pages, white for dark ones
+await write('logo.svg', wordmark('#000'));
+await write('public/logo.svg', wordmark('#000'));
+await write('public/logo-dark.svg', wordmark('#fff'));
+await png('logo-1024.png', SQUARE, 1024);
 
-function splashSVG(w, h, mode = 'dark') {
-  const bg = mode === 'dark' ? '#000' : '#fff';
-  const fg = mode === 'dark' ? '#fff' : '#000';
-  const muted = mode === 'dark' ? '#555' : '#999';
-  const symbolSize = Math.min(w, h) * 0.2;
-  const textSize = Math.min(w, h) * 0.035;
-  return `<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}" viewBox="0 0 ${w} ${h}">
-  <rect width="${w}" height="${h}" fill="${bg}"/>
-  <text x="${w/2}" y="${h/2}" font-family="system-ui, -apple-system, sans-serif" font-size="${symbolSize}" font-weight="700" fill="${fg}" text-anchor="middle">₿</text>
-  <text x="${w/2}" y="${h/2 + symbolSize * 0.7}" font-family="system-ui, -apple-system, sans-serif" font-size="${textSize}" font-weight="400" fill="${muted}" text-anchor="middle" letter-spacing="3">CRYPTOCURRENCY.CV</text>
-</svg>`;
-}
+// Docs, plugins and apps
+await write('docs/assets/logo.svg', ICON);
+await write('docs/assets/favicon.svg', SMALL_ICON);
+await write('plugins/free-crypto-news/assets/logo.svg', SQUARE);
+await png('plugins/free-crypto-news/.claude-plugin/icon.png', SQUARE, 512);
+await png('alfred/icon.png', ICON, 512);
+await png('raycast/assets/extension-icon.png', ICON, 512);
+await png('copilot-extension/media/icon.png', ICON, 128);
+await png('mobile/assets/icon.png', SQUARE, 1024);
+await png('mobile/assets/adaptive-icon.png', svg(1024, 1024, [v(512, 522, 440)]), 1024);
+await png('mobile/assets/splash.png', splash(1284, 2778, DARK), 1284, 2778);
+await png('mobile/assets/favicon.png', SMALL_ICON, 48);
 
-function appleTouchIconSVG() {
-  return `<svg xmlns="http://www.w3.org/2000/svg" width="180" height="180" viewBox="0 0 180 180">
-  <rect width="180" height="180" rx="40" fill="#000"/>
-  <text x="90" y="115" font-family="system-ui, -apple-system, sans-serif" font-size="100" font-weight="700" fill="#fff" text-anchor="middle">₿</text>
-</svg>`;
-}
-
-// ── PNG Generation ─────────────────────────────────────────────────────
-
-async function svgToPng(svgString, outputPath) {
-  const buffer = Buffer.from(svgString);
-  await sharp(buffer).png().toFile(outputPath);
-  console.log(`  ✓ ${outputPath.replace(ROOT + '/', '')}`);
-}
-
-// ── Main ───────────────────────────────────────────────────────────────
-
-async function main() {
-  await mkdir(ICONS, { recursive: true });
-  await mkdir(SPLASH, { recursive: true });
-
-  console.log('\n🔲 Generating monochrome brand assets for cryptocurrency.cv\n');
-
-  // ── Standard icons ──
-  console.log('Icons:');
-  const iconSizes = [16, 32, 72, 96, 128, 144, 152, 192, 384, 512];
-  for (const size of iconSizes) {
-    await svgToPng(iconSVG(size), join(ICONS, `icon-${size}x${size}.png`));
-  }
-
-  // ── Maskable icons ──
-  console.log('\nMaskable icons:');
-  for (const size of [192, 512]) {
-    await svgToPng(maskableIconSVG(size), join(ICONS, `maskable-icon-${size}x${size}.png`));
-  }
-
-  // ── Badge ──
-  console.log('\nBadge:');
-  await svgToPng(badgeSVG(72), join(ICONS, 'badge-72x72.png'));
-
-  // ── MS tiles ──
-  console.log('\nMS tiles:');
-  await svgToPng(msIconSVG(70, 70), join(ICONS, 'ms-icon-70x70.png'));
-  await svgToPng(msIconSVG(150, 150), join(ICONS, 'ms-icon-150x150.png'));
-  await svgToPng(msIconSVG(310, 310), join(ICONS, 'ms-icon-310x310.png'));
-  await svgToPng(msIconSVG(310, 150), join(ICONS, 'ms-icon-310x150.png'));
-
-  // ── Shortcut icons ──
-  console.log('\nShortcut icons:');
-  const shortcuts = [
-    { name: 'latest', symbol: '↗' },
-    { name: 'breaking', symbol: '!' },
-    { name: 'bitcoin', symbol: '₿' },
-    { name: 'api', symbol: '/' },
-  ];
-  for (const { name, symbol } of shortcuts) {
-    await svgToPng(shortcutSVG(96, symbol), join(ICONS, `shortcut-${name}.png`));
-  }
-
-  // ── Apple touch icon ──
-  console.log('\nApple touch icon:');
-  await svgToPng(appleTouchIconSVG(), join(PUBLIC, 'apple-touch-icon.png'));
-
-  // ── OG Image (social share) ──
-  console.log('\nOG Image (social share):');
-  await svgToPng(ogImageSVG(), join(PUBLIC, 'og-image.png'));
-
-  // ── Favicon ICO (from 32x32 PNG) ──
-  console.log('\nFavicon:');
-  // Generate a 32x32 PNG then convert to ICO format
-  const favicon32 = Buffer.from(iconSVG(32));
-  // sharp doesn't support ICO output directly, but we can make a PNG-based favicon
-  // Modern browsers support SVG favicons, so just ensure the 32x32 PNG exists
-  await sharp(favicon32).png().toFile(join(PUBLIC, 'favicon-32x32.png'));
-  console.log('  ✓ public/favicon-32x32.png (use favicon.svg as primary)');
-
-  // ── Splash screens ──
-  console.log('\nSplash screens:');
-  const splashSizes = [
-    [640, 1136],
-    [750, 1334],
-    [1125, 2436],
-    [1242, 2688],
-    [1536, 2048],
-    [1668, 2388],
-    [2048, 2732],
-  ];
-  for (const [w, h] of splashSizes) {
-    await svgToPng(splashSVG(w, h, 'dark'), join(SPLASH, `apple-splash-${w}-${h}.png`));
-  }
-  // Dark & light theme splash (generic)
-  await svgToPng(splashSVG(1125, 2436, 'dark'), join(SPLASH, 'apple-splash-dark.png'));
-  await svgToPng(splashSVG(1125, 2436, 'light'), join(SPLASH, 'apple-splash-light.png'));
-
-  console.log('\n✅ All brand assets generated!\n');
-  console.log('Note: favicon.ico was not regenerated (use favicon.svg as primary).');
-  console.log('To create a .ico file, use: https://realfavicongenerator.net/ or `convert favicon-32x32.png favicon.ico`\n');
-}
-
-main().catch(console.error);
+console.log(`Wrote ${outputs.length} files:\n${outputs.map((path) => `  ${path}`).join('\n')}`);

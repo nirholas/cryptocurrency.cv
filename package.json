@@ -47,7 +47,7 @@
     "agents:sync": "UPDATE_AGENT_DOCS=1 vitest run src/__tests__/agent-docs.test.ts",
     "contributors:generate": "node scripts/generate-contributors.mjs",
     "contributors:check": "node scripts/generate-contributors.mjs --check",
-    "pwa:icons": "node scripts/generate-pwa-icons.js",
+    "pwa:icons": "node scripts/generate-brand-assets.mjs",
     "mcp:install": "cd mcp && npm install",
     "mcp:start": "cd mcp && npm start",
     "mcp:http": "cd mcp && npm run start:http",

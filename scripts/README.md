@@ -41,7 +41,7 @@ scripts/
 ├── check-source-health.mjs    # Probe every RSS source and classify failures
 ├── a11y-audit.js              # Accessibility audit runner
 ├── contrast-audit.js          # Color contrast checker
-├── generate-pwa-icons.js      # Generate PWA icons from source
+├── generate-brand-assets.mjs  # Write every logo and icon from brand-paths.mjs
 ├── load-test.js               # API load testing
 ├── compare-repos.sh           # Repository comparison
 ├── sync-repos.sh              # Sync between repositories
@@ -176,10 +176,10 @@ node scripts/contrast-audit.js
 
 ## PWA & Assets
 
-### Generate PWA Icons
+### Generate logos and icons
 ```bash
-# Generate all PWA icon sizes
-node scripts/generate-pwa-icons.js
+# Site, PWA, splash screens, share image, plugins and apps
+pnpm run pwa:icons
 ```
 
 ## Testing

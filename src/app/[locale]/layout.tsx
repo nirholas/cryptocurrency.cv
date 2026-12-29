@@ -152,9 +152,10 @@ export const metadata: Metadata = {
     shortcut: '/favicon.svg',
     apple: [
       {
-        url: '/apple-touch-icon.svg',
+        // iOS does not read SVG here.
+        url: '/apple-touch-icon.png',
         sizes: '180x180',
-        type: 'image/svg+xml',
+        type: 'image/png',
       },
     ],
   },

@@ -42,12 +42,12 @@ export default function Logo({ size = "md", showText = true, className }: LogoPr
           className="shrink-0"
         >
           <rect width="512" height="512" rx="96" fill="var(--color-accent, #1e3a5f)" />
+          {/* The same outline as scripts/brand-paths.mjs */}
           <path
-            d="M144 128h72l8 16-56 232h-16L144 128Zm224 0h-72l-8 16 56 232h16L368 128Z"
+            transform="translate(86 87) scale(0.68)"
+            d="M0 0H195V14C160 18 144 33 144 52C144 64 148 80 155 99L282 419L410 99C416 83 420 66 420 52C420 32 398 18 350 14V0H500V14C468 19 450 38 435 72L266 505C264 510 261 511 259 511H258C255 511 253 510 251 505L78 72C64 38 46 19 0 14Z"
             fill="#ffffff"
           />
-          <rect x="112" y="128" width="128" height="14" rx="7" fill="#ffffff" />
-          <rect x="272" y="128" width="128" height="14" rx="7" fill="#ffffff" />
         </svg>
       </span>
     );
