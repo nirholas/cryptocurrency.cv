@@ -1095,7 +1095,7 @@ RSS feed (XML) for a news category, for subscribing in a feed reader. Free.
 - `limit` number, default 20: Maximum items to return (1-50)
 
 ### get_predictions
-AI price predictions and analyst forecasts for a coin over a timeframe. Free.
+Prediction markets (Polymarket) about a coin that resolve within a timeframe, with their odds. Free.
 - `coin` string, default btc: Coin symbol (btc, eth, sol, ...)
 - `timeframe` string (24h|7d|30d|90d), default 7d: Prediction horizon
 

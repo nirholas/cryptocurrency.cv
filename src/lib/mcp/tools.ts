@@ -622,7 +622,7 @@ export const MCP_TOOLS: readonly ToolDefinition[] = [
   },
   {
     name: 'get_predictions',
-    description: 'AI price predictions and analyst forecasts for a coin over a timeframe. Free.',
+    description: 'Prediction markets (Polymarket) about a coin that resolve within a timeframe, with their odds. Free.',
     path: '/api/predictions',
     params: {
       coin: { type: 'string', description: 'Coin symbol (btc, eth, sol, ...)', default: 'btc' },
