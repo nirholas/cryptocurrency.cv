@@ -60,10 +60,11 @@ function apiPathToFilePath(apiPath) {
   return path.join(dir, "route.ts");
 }
 
+/** Exported handlers, however they are declared, except those that only say the endpoint has moved. */
 function extractMethods(content) {
   const methods = [];
   const re =
-    /export\s+(?:async\s+)?function\s+(GET|POST|PUT|DELETE|PATCH|OPTIONS)/g;
+    /export\s+(?:const|(?:async\s+)?function)\s+(GET|POST|PUT|DELETE|PATCH|OPTIONS)\b(?!\s*=\s*moved\b)/g;
   let match;
   while ((match = re.exec(content)) !== null) {
     if (match[1] !== "OPTIONS") methods.push(match[1]);

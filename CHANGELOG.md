@@ -41,6 +41,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Failed payments come with a receipt** - `PAYMENT-RESPONSE` gives the reason and the transaction, as the x402 specification requires.
 - **Key upgrades can be paid with any x402 client** - `/api/upgrade` and `/api/keys/upgrade` described their price in a format of their own. `months` is a whole number from 1 to 12.
 - **The right packages to pay with** - `/.well-known/agents.json` and `llms.txt` named a Python package and a Go module that are not the official ones, and a code sample that no longer works. An unused browser client for the first x402 version is gone.
+- **Listed with the methods they accept** - four premium endpoints that take POST were advertised, with a price, as GET.
 - **"Create key" is hidden while keys cannot be stored** - the dashboard button always ended in an error.
 - **Agents can find the paid endpoints** - the `PAYMENT-REQUIRED` header now carries the input and output schemas in the x402 bazaar format, where x402scan and payment clients read them. `/openapi.json` is cached for 5 minutes instead of an hour, so a deploy does not leave old prices behind.
 - **No offer the site cannot honour** - the 402 also advertised payment over MPP on Tempo, which nothing here could verify. It is gone.

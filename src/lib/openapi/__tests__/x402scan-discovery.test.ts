@@ -13,6 +13,7 @@
  * @see https://x402scan.com/discovery/spec
  */
 
+import { existsSync, readFileSync } from 'node:fs';
 import { afterEach, beforeEach, describe, it, expect, vi } from 'vitest';
 import { NextRequest } from 'next/server';
 import { generateOpenAPISpec } from '../generator';
@@ -340,5 +341,21 @@ describe('PAYMENT-REQUIRED header', () => {
 describe('x-guidance size', () => {
   it('fits what x402scan passes to an agent', () => {
     expect(spec.info['x-guidance'].length).toBeLessThanOrEqual(4000);
+  });
+});
+
+describe('advertised methods', () => {
+  it('are the ones each route exports', () => {
+    const wrong = Object.entries(generateOpenAPISpec().paths).flatMap(([path, item]) => {
+      const route = `src/app${path.replace(/\{(\w+)\}/g, '[$1]')}/route.ts`;
+      if (!existsSync(route)) return [];
+      const source = readFileSync(route, 'utf8');
+      return Object.keys(item)
+        .map((method) => method.toUpperCase())
+        .filter((method) => /^(GET|POST|PUT|PATCH|DELETE)$/.test(method))
+        .filter((method) => !new RegExp(`export [^;(=]*\\b${method}\\b`).test(source))
+        .map((method) => `${method} ${path}`);
+    });
+    expect(wrong).toEqual([]);
   });
 });

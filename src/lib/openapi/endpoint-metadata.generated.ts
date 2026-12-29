@@ -8,7 +8,7 @@
  * AUTO-GENERATED — Do not edit manually.
  * Run: node scripts/generate-endpoint-metadata.js
  *
- * Generated: 2026-12-29T15:42:05.193Z
+ * Generated: 2026-12-29T15:50:19.479Z
  * Total endpoints: 400
  *
  * Comprehensive endpoint metadata for OpenAPI spec generation,
@@ -554,6 +554,7 @@ export const ENDPOINT_METADATA_FULL: Record<string, EndpointMetaExtended> = {
 
   "/api/ask": {
     description: "Ask natural language questions about crypto markets",
+    methods: ["GET", "POST"],
     streaming: true,
     parameters: {
       q: { type: "string", description: "Search query string" },
@@ -2056,12 +2057,13 @@ export const ENDPOINT_METADATA_FULL: Record<string, EndpointMetaExtended> = {
 
   "/api/predictions/markets": {
     description: "Prediction market listings and odds",
+    methods: ["GET", "POST"],
     parameters: {
       id: { type: "string", description: "Unique identifier" },
       tag: { type: "string", description: "Filter by tag" },
       limit: { type: "number", description: "Maximum number of results to return", default: "50" },
     },
-    outputSchemas: {"GET":{"type":"object","properties":{"success":{"type":"boolean"},"market":{},"source":{"type":"string"},"markets":{"type":"array"},"stats":{"type":"object"}}}},
+    outputSchemas: {"GET":{"type":"object","properties":{"success":{"type":"boolean"},"market":{},"source":{"type":"string"},"markets":{"type":"array"},"stats":{"type":"object"}}},"POST":{"type":"object","properties":{"success":{"type":"boolean"},"market":{},"source":{"type":"string"},"markets":{"type":"array"},"stats":{"type":"object"}}}},
   },
 
   "/api/premium": {
@@ -2071,7 +2073,8 @@ export const ENDPOINT_METADATA_FULL: Record<string, EndpointMetaExtended> = {
 
   "/api/premium/ai/analyze": {
     description: "Premium deep AI market analysis with full reports",
-    outputSchemas: {"GET":{"type":"object","properties":{"coinId":{},"coinName":{},"currentPrice":{},"analysisType":{},"timeframe":{},"technical":{},"sentiment":{},"aiInsights":{},"premium":{"type":"boolean"},"metadata":{"type":"object"}}}},
+    methods: ["POST"],
+    outputSchemas: {"POST":{"type":"object","properties":{"coinId":{},"coinName":{},"currentPrice":{},"analysisType":{},"timeframe":{},"technical":{},"sentiment":{},"aiInsights":{},"premium":{"type":"boolean"},"metadata":{"type":"object"}}}},
   },
 
   "/api/premium/ai/compare": {
@@ -2092,7 +2095,8 @@ export const ENDPOINT_METADATA_FULL: Record<string, EndpointMetaExtended> = {
 
   "/api/premium/alerts/custom": {
     description: "Premium custom alert rule configuration",
-    outputSchemas: {"GET":{"type":"object","properties":{"alerts":{},"activeCount":{"type":"number"},"triggeredCount":{},"premium":{"type":"boolean"},"metadata":{"type":"object"}}}},
+    methods: ["POST"],
+    outputSchemas: {"POST":{"type":"object","properties":{"alerts":{},"activeCount":{"type":"number"},"triggeredCount":{},"premium":{"type":"boolean"},"metadata":{"type":"object"}}}},
   },
 
   "/api/premium/alerts/whales": {
@@ -2107,7 +2111,8 @@ export const ENDPOINT_METADATA_FULL: Record<string, EndpointMetaExtended> = {
 
   "/api/premium/analytics/screener": {
     description: "Premium advanced crypto screener",
-    outputSchemas: {"GET":{"type":"object","properties":{"results":{},"total":{"type":"number"},"filtered":{},"query":{},"premium":{"type":"boolean"},"executionTime":{}}}},
+    methods: ["POST"],
+    outputSchemas: {"POST":{"type":"object","properties":{"results":{},"total":{"type":"number"},"filtered":{},"query":{},"premium":{"type":"boolean"},"executionTime":{}}}},
   },
 
   "/api/premium/defi/protocols": {
@@ -2152,7 +2157,8 @@ export const ENDPOINT_METADATA_FULL: Record<string, EndpointMetaExtended> = {
 
   "/api/premium/portfolio/analytics": {
     description: "Premium portfolio analytics and insights",
-    outputSchemas: {"GET":{"type":"object","properties":{"totalValue":{},"totalReturn":{},"assets":{},"correlations":{},"riskMetrics":{},"rebalancing":{},"premium":{"type":"boolean"},"metadata":{"type":"object"}}}},
+    methods: ["POST"],
+    outputSchemas: {"POST":{"type":"object","properties":{"totalValue":{},"totalReturn":{},"assets":{},"correlations":{},"riskMetrics":{},"rebalancing":{},"premium":{"type":"boolean"},"metadata":{"type":"object"}}}},
   },
 
   "/api/premium/screener/advanced": {
