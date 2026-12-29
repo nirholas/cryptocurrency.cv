@@ -128,6 +128,8 @@ Free Crypto News என்பது **முழுமையாக நிறு�
 
 ### Vercel உடன் (பரிந்துரைக்கப்படுகிறது)
 
+> Running your own copy needs written permission: [contact us](https://cryptocurrency.cv/contact) first. See [LICENSE](../LICENSE).
+
 [![Deploy with Vercel](https://vercel.com/button)](https://vercel.com/new/clone?repository-url=https://github.com/nirholas/cryptocurrency.cv)
 
 ### உள்ளூரில்

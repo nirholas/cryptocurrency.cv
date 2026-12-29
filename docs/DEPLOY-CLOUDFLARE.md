@@ -1,5 +1,7 @@
 # Deploying cryptocurrency.cv to Cloudflare Workers
 
+> **Ask before you run your own copy.** The code is public to read, with all rights reserved: running it yourself needs written permission from the owner. [Contact us](https://cryptocurrency.cv/contact) first. The hosted API at `https://cryptocurrency.cv` is free to use without asking.
+
 The full site (pages, every API route, crons, ISR, OG images) runs on Cloudflare
 Workers through [OpenNext](https://opennext.js.org/cloudflare). It is an extra
 target next to the others, not a replacement: the same commit still deploys

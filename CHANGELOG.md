@@ -9,6 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### License
 - **All rights reserved, everywhere** - the About, Pricing, Contact and Terms pages, the RSS feed, 98 translations, 40 translated READMEs, the skills and 12 SDKs still said MIT or open source, against the LICENSE file. Notices for other people's code are unchanged, and so is `x402-facilitator`, which has its own license.
+- **Self-hosting needs permission** - the README and the deployment guides now say so above the deploy buttons.
 
 ### Integrations
 - **Plugin for Grok** - `grok plugin marketplace add nirholas/cryptocurrency.cv` installs the six skills with the hosted MCP server. The same folder now carries the manifest that the Grok and Cursor marketplace reads, a README and a logo.

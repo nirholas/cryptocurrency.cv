@@ -1,5 +1,7 @@
 # Deployment
 
+> **Ask before you run your own copy.** The code is public to read, with all rights reserved: running it yourself needs written permission from the owner. [Contact us](https://cryptocurrency.cv/contact) first. The hosted API at `https://cryptocurrency.cv` is free to use without asking.
+
 cryptocurrency.cv runs on one Oracle Cloud server. The same commit also builds for the platforms below with no code changes.
 
 - **[Deploy your own copy](DEPLOY-BUTTONS.md)**: buttons for Oracle, Google Cloud, Azure, DigitalOcean, Render, Vercel and Koyeb, plus AWS, Fly.io, Railway and any Ubuntu server

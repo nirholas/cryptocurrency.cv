@@ -1,5 +1,7 @@
 # Tutorial: deploy the site the way we do
 
+> **Ask before you run your own copy.** The code is public to read, with all rights reserved: running it yourself needs written permission from the owner. [Contact us](https://cryptocurrency.cv/contact) first. The hosted API at `https://cryptocurrency.cv` is free to use without asking.
+
 cryptocurrency.cv runs on one Oracle Cloud server. This is the path we took on 2026-12-17, from an empty account to a live site, with the problems we hit. The last part covers Cloudflare.
 
 Want the short version? Use the Oracle button in [Deploy your own copy](../DEPLOY-BUTTONS.md).

@@ -163,6 +163,8 @@ Free Crypto News, çevrimdışı desteğiyle **tamamen yüklenebilir bir PWA**'d
 
 ## Tek Tıkla Dağıtım
 
+> Running your own copy needs written permission: [contact us](https://cryptocurrency.cv/contact) first. See [LICENSE](../LICENSE).
+
 [![Vercel ile Dağıt](https://vercel.com/button)](https://vercel.com/new/clone?repository-url=https%3A%2F%2Fgithub.com%2Fnirholas%2Fcryptocurrency.cv)
 
 ## Manuel

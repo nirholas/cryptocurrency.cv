@@ -1,5 +1,7 @@
 # Deploy your own copy
 
+> **Ask before you run your own copy.** The code is public to read, with all rights reserved: running it yourself needs written permission from the owner. [Contact us](https://cryptocurrency.cv/contact) first. The hosted API at `https://cryptocurrency.cv` is free to use without asking.
+
 Pick a platform. Each section has the one-click way, where there is one, and the manual way.
 
 | Platform | One click | Manual | Choose it if |

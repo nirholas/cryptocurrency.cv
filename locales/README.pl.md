@@ -163,6 +163,8 @@ Agregujemy z **7 zaufanych mediów**:
 
 ## Deploy Jednym Kliknięciem
 
+> Running your own copy needs written permission: [contact us](https://cryptocurrency.cv/contact) first. See [LICENSE](../LICENSE).
+
 [![Deploy z Vercel](https://vercel.com/button)](https://vercel.com/new/clone?repository-url=https%3A%2F%2Fgithub.com%2Fnirholas%2Fcryptocurrency.cv)
 
 ## Ręcznie

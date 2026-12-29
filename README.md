@@ -144,7 +144,7 @@ Pricing and limits of other providers change, so compare against their own pages
 - A 662,047-article historical archive from 2017, queryable by date, ticker, sentiment and full text.
 - An anonymous tier with no key, plus pay-per-call x402 instead of a subscription for premium routes.
 - Hosted and local MCP servers, an OpenAPI 3.1 spec, `llms.txt` and `/.well-known` manifests for agents.
-- Self-hostable on any Ubuntu server, with Docker or on Cloudflare Workers, under the source-available [LICENSE](LICENSE).
+- Runs on any Ubuntu server, with Docker or on Cloudflare Workers. Your own copy needs [written permission](LICENSE).
 
 ---
 
@@ -279,6 +279,8 @@ Embed a live news feed in any page with one script tag. Source and examples in [
 ---
 
 ## 🐳 Self-Hosting
+
+> **Ask before you run your own copy.** The code is public to read, with all rights reserved: running it yourself needs written permission from the owner. [Contact us](https://cryptocurrency.cv/contact) first. The hosted API at `https://cryptocurrency.cv` is free to use without asking.
 
 Everything runs from one Next.js app. All environment variables are optional; without any, you get the full news API. Set one of `OPENAI_API_KEY`, `ANTHROPIC_API_KEY`, `GROQ_API_KEY` (free tier at [console.groq.com](https://console.groq.com/keys)), `OPENROUTER_API_KEY` or `GEMINI_API_KEY` to switch on the AI endpoints. The complete variable list, Kubernetes manifests and observability stack are in [docs/reference/self-hosting.md](docs/reference/self-hosting.md).
 

@@ -1,5 +1,7 @@
 # Self-Hosting
 
+> **Ask before you run your own copy.** The code is public to read, with all rights reserved: running it yourself needs written permission from the owner. [Contact us](https://cryptocurrency.cv/contact) first. The hosted API at `https://cryptocurrency.cv` is free to use without asking.
+
 > Running your own copy: first start, environment variables, Docker, Kubernetes, monitoring and load tests. For a step-by-step guide per platform see [Deploy your own copy](../DEPLOY-BUTTONS.md).
 
 The code is source-available, not open source. Read the [LICENSE](https://github.com/nirholas/cryptocurrency.cv/blob/main/LICENSE) before you run a public copy.
