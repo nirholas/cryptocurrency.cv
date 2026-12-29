@@ -33,16 +33,16 @@ function storage(url: string) {
 describe('apiKey middleware', () => {
   afterEach(() => vi.unstubAllEnvs());
 
-  it.each(['cda_ent_madeup', 'cda_pro_madeup'])('%s is anonymous without key storage', async (key) => {
+  it.each(['cda_ent_madeup', 'cda_pro_madeup', 'cda_madeup'])('%s is anonymous without key storage', async (key) => {
     storage('');
     vi.stubEnv('UPSTASH_REDIS_REST_URL', '');
     expect(await apiKey(context(key))).toMatchObject({ apiKeyTier: null, apiKeyId: null });
   });
 
-  it('is anonymous when the lookup fails', async () => {
+  it.each(['cda_ent_madeup', 'cda_madeup'])('%s is anonymous when the lookup fails', async (key) => {
     storage('https://kv.example.com');
     lookup.mockRejectedValueOnce(new Error('down'));
-    expect(await apiKey(context('cda_ent_madeup'))).toMatchObject({ apiKeyTier: null });
+    expect(await apiKey(context(key))).toMatchObject({ apiKeyTier: null });
   });
 
   it('takes the tier from storage, not from the prefix', async () => {

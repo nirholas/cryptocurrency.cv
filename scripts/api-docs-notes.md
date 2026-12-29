@@ -15,7 +15,7 @@ The `Price` line under each endpoint is its x402 price. An endpoint without one 
 
 | Tier | Who it covers | Cost |
 |------|---------------|------|
-| **Exempt** | `/api/health`, `/api/version`, `/api/openapi.json`, `/api/mcp`, `/api/docs`, `/api/llms.txt`, `/api/llms-full.txt`, `/api/.well-known/*`, `/api/well-known/*`, `/api/sample`, `/api/sse`, `/api/ws`, `/api/register`, `/api/keys/*` | Free, no rate limit |
+| **Exempt** | `/api/health`, `/api/version`, `/api/openapi.json`, `/api/mcp`, `/api/mcp/free`, `/api/docs`, `/api/llms.txt`, `/api/llms-full.txt`, `/api/.well-known/*`, `/api/well-known/*`, `/api/sample`, `/api/sse`, `/api/ws`, `/api/register`, `/api/keys/*` | Free, no rate limit |
 | **Free tier** | `/api/news*`, `/api/prices*`, `/api/sources*`, `/api/market*`, `/api/global`, `/api/defi`, `/api/coins*`, `/api/archive*`, `/api/article*`, `/api/articles*`, `/api/exchanges*`, `/api/rss*`, `/api/atom*`, `/api/fear-greed`, `/api/trending`, `/api/unlocks` | Free, no key, 120 requests/hour per IP |
 | **Paid** | AI answers, sentiment, signals, bulk exports, `/api/premium/*`, and archive searches with dates older than 30 days | x402 payment (`PAYMENT-SIGNATURE`) or API key (`X-API-Key`) |
 | **Other** | Everything else | Free, no key, 20 requests/hour per IP (10 for browsers) |

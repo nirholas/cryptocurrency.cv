@@ -2,8 +2,8 @@
 	 * AUTO-GENERATED — Do not edit manually.
 	 * Run: node scripts/generate-route-manifest.js
 	 *
-	 * Generated: 2026-12-28T07:48:59.836Z
-	 * Total routes: 399
+	 * Generated: 2026-12-29T15:39:40.736Z
+	 * Total routes: 400
 	 */
 
 	/** All discoverable API routes with their category. */
@@ -809,6 +809,10 @@
     "category": "Other"
   },
   {
+    "path": "/api/mcp/free",
+    "category": "Other"
+  },
+  {
     "path": "/api/nansen",
     "category": "On-Chain & Whales"
   },
@@ -1607,7 +1611,7 @@
 ];
 
 	/** Total discoverable routes. */
-	export const ROUTE_COUNT = 399;
+	export const ROUTE_COUNT = 400;
 
 	/** All categories. */
 	export const ROUTE_CATEGORIES = [

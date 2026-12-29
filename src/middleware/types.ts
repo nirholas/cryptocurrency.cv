@@ -32,6 +32,8 @@ export interface MiddlewareContext {
   trustedBucket?: string;
   isApiClient: boolean;
   clientIp: string;
+  /** Our own MCP endpoint is asking on behalf of `clientIp`. Metered by MCP_RATE_LIMIT. */
+  isMcpRelay?: boolean;
   apiKeyTier: 'free' | 'pro' | 'enterprise' | null;
   apiKeyId: string | null;
   /** The x402 gate has already taken this request's payment on-chain. */

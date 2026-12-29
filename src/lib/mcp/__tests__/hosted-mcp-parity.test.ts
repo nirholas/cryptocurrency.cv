@@ -10,9 +10,12 @@ import { resolve } from 'node:path';
 import { NextRequest, type NextResponse } from 'next/server';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { OPTIONS, POST } from '@/app/api/mcp/route';
+import { POST as POST_FREE } from '@/app/api/mcp/free/route';
+import { getCharge } from '@/lib/x402/charges';
 import {
   AI_TIMEOUT_MS,
   DEFAULT_TIMEOUT_MS,
+  FREE_MCP_TOOLS,
   MAX_RESULT_CHARS,
   MCP_SERVER_VERSION,
   MCP_TOOLS,
@@ -26,7 +29,8 @@ import {
 import { apiResponse } from '@/middleware/api-response';
 import { compose } from '@/middleware/compose';
 import { observability } from '@/middleware/observability';
-import { rateLimitHandler } from '@/middleware/rate-limit';
+import { MCP_RATE_LIMIT } from '@/middleware/config';
+import { checkRateLimit, isRepeat429Blocked, rateLimitHandler } from '@/middleware/rate-limit';
 import { trustedOriginHandler } from '@/middleware/trusted-origins';
 import type { MiddlewareContext } from '@/middleware/types';
 
@@ -330,10 +334,12 @@ describe('POST /api/mcp', () => {
     const call = async (ip: string) =>
       (await rpc('tools/call', { name: 'get_dex_volumes', arguments: {} }, ip)).result.isError === true;
 
-    const first: boolean[] = [];
-    for (let i = 0; i < 21; i += 1) first.push(await call('203.0.113.50'));
-    expect(first.slice(0, 20)).not.toContain(true);
-    expect(first[20]).toBe(true);
+    expect(await call('203.0.113.50')).toBe(false);
+    for (let i = 1; i < MCP_RATE_LIMIT.requests; i += 1) await checkRateLimit('203.0.113.50', 'mcp');
+    expect(await call('203.0.113.50')).toBe(true);
+    // Retrying a refused call does not get the address blocked.
+    for (let i = 0; i < 12; i += 1) await call('203.0.113.50');
+    expect(isRepeat429Blocked('203.0.113.50')).toBe(false);
     expect(await call('203.0.113.51')).toBe(false);
   });
 
@@ -397,5 +403,73 @@ describe('POST /api/mcp', () => {
 
   it('answers preflight requests', () => {
     expect(OPTIONS().status).toBe(204);
+  });
+});
+
+describe('POST /api/mcp/free', () => {
+  async function rpc(method: string, params: Record<string, unknown> = {}) {
+    const response = await POST_FREE(
+      new Request('https://cryptocurrency.cv/api/mcp/free', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Accept: 'application/json, text/event-stream' },
+        body: JSON.stringify({ jsonrpc: '2.0', id: 1, method, params }),
+      }),
+    );
+    expect(response.status).toBe(200);
+    return response.json();
+  }
+  // "USDC" alone is fine: the stablecoin tool lists it as a coin.
+  const MONEY = /x402|\bpaid\b|payment|\$\d|\bUSDC per\b|\bprice list\b/i;
+
+  it('lists exactly the tools that never cost anything, and names no price', async () => {
+    const { result } = await rpc('tools/list');
+    const free = MCP_TOOLS.filter((t) => !getCharge(t.method ?? 'GET', t.path.replace(/\{\w+\}/g, 'x')));
+    expect(result.tools.map((t: { name: string }) => t.name)).toEqual(free.map((t) => t.name));
+    expect(result.tools.length).toBeLessThan(MCP_TOOLS.length);
+    expect(result.tools.filter((t: { description: string }) => MONEY.test(t.description))).toEqual([]);
+  });
+
+  it('introduces itself without prices or the documents that explain them', async () => {
+    const { result } = await rpc('initialize', {
+      protocolVersion: '2025-06-18',
+      capabilities: {},
+      clientInfo: { name: 'test', version: '1.0' },
+    });
+    expect(result.instructions).not.toMatch(MONEY);
+    expect(result.capabilities).not.toHaveProperty('resources');
+  });
+
+  it('refuses a paid tool and never calls its endpoint', async () => {
+    const fetchMock = vi.spyOn(globalThis, 'fetch');
+    const { result } = await rpc('tools/call', { name: 'get_ai_sentiment', arguments: {} });
+    expect(result.isError).toBe(true);
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it('turns a request for payment into a plain refusal and sends no payment', async () => {
+    const fetchMock = vi
+      .spyOn(globalThis, 'fetch')
+      .mockResolvedValue(Response.json({ x402Version: 2, accepts: [{ amount: '10000' }] }, { status: 402 }));
+    const { result } = await rpc('tools/call', {
+      name: 'get_archive',
+      arguments: { start_date: '2020-01-01' },
+      _meta: { 'x402/payment': { signature: 'x' } },
+    });
+    expect(new Headers(fetchMock.mock.calls[0][1]?.headers).has('PAYMENT-SIGNATURE')).toBe(false);
+    expect(result.isError).toBe(true);
+    expect(JSON.stringify(result)).not.toMatch(MONEY);
+  });
+
+  it('only names its own tools in prompts and in list_endpoints', async () => {
+    const listed = new Set(FREE_MCP_TOOLS.map((t) => t.name));
+    for (const name of ['daily_brief', 'coin_deep_dive', 'defi_yield_scan']) {
+      const { result } = await rpc('prompts/get', { name, arguments: { coin: 'solana' } });
+      const named = (result.messages[0].content.text as string).match(/\b(?:get|search|list)_[a-z0-9_]+/g) ?? [];
+      expect(named.filter((n) => !listed.has(n))).toEqual([]);
+    }
+    vi.spyOn(globalThis, 'fetch').mockResolvedValue(Response.json({ paths: {} }));
+    const { result } = await rpc('tools/call', { name: 'list_endpoints', arguments: {} });
+    const tools: Array<{ tool: string }> = JSON.parse(result.content[0].text).tools;
+    expect(tools.map(({ tool }) => tool)).toEqual([...listed]);
   });
 });

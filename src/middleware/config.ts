@@ -56,7 +56,7 @@ export const EXEMPT_PATTERNS = [
   /^\/api\/health/,
   /^\/api\/\.well-known/,
   /^\/api\/openapi\.json$/, // OpenAPI spec — must be freely accessible for x402scan discovery
-  /^\/api\/mcp$/, // Hosted MCP endpoint — tools call the public API and inherit its own gating
+  /^\/api\/mcp(\/free)?$/, // Hosted MCP endpoints — tools call the public API and inherit its own gating
   /^\/api\/version$/, // Build identity for deploy verification
   // Discovery and documentation: an agent must be able to read the manual
   // without paying for it.
@@ -104,6 +104,16 @@ export const API_CLIENT_RATE_LIMIT = { requests: 20, windowMs: 3_600_000 };
  * limited, and expensive endpoints keep the tight PUBLIC/API limits above.
  */
 export const FREE_TIER_RATE_LIMIT = { requests: 120, windowMs: 3_600_000 };
+/**
+ * Tool calls through the hosted MCP endpoints: 600 req/hour per client address,
+ * on every free route together.
+ *
+ * One question to an assistant is often five to ten tool calls, and hosted
+ * assistants send many users' calls from a few addresses, so the 20/hour of a
+ * script ran out within a question or two. The per-minute limits on AI routes
+ * (ROUTE_RATE_LIMITS) still apply.
+ */
+export const MCP_RATE_LIMIT = { requests: 600, windowMs: 3_600_000 };
 
 /**
  * Tier rate limits applied when a valid API key is present.
@@ -231,6 +241,13 @@ export const REPEAT_429_BLOCK_MS = 3_600_000; // 1-hour hard block after escalat
 
 /** Global rate limit for SperaxOS-authenticated requests. Per-key overrides take precedence. */
 export const SPERAXOS_RATE_LIMIT = { daily: 100_000, perMinute: 1_000 };
+
+/**
+ * Daily allowance for one address calling from a partner's page. The `Origin`
+ * header is all we have to go on, so it buys one reader's worth, not a
+ * partner's: partners who need more sign their requests.
+ */
+export const PARTNER_RATE_LIMIT = { daily: 10_000 };
 
 /**
  * Default allowed route prefixes for SperaxOS keys.

@@ -25,6 +25,8 @@ import {
   PUBLIC_RATE_LIMIT,
   API_CLIENT_RATE_LIMIT,
   FREE_TIER_RATE_LIMIT,
+  MCP_RATE_LIMIT,
+  PARTNER_RATE_LIMIT,
   FREE_TIER_PATTERNS,
   REPEAT_429_THRESHOLD,
   REPEAT_429_WINDOW_MS,
@@ -120,16 +122,22 @@ export function isRepeat429Blocked(ip: string): number | false {
 // DISTRIBUTED RATE LIMIT (Upstash Redis)
 // =============================================================================
 
-let _rateLimiter: Ratelimit | null = null;
-let _apiRateLimiter: Ratelimit | null = null;
-let _freeTierRateLimiter: Ratelimit | null = null;
+const anonLimiters = new Map<string, Ratelimit>();
 
-type AnonTier = 'public' | 'api' | 'free-tier';
+type AnonTier = 'public' | 'api' | 'free-tier' | 'mcp';
 
 const ANON_TIER_LIMITS: Record<AnonTier, { requests: number; windowMs: number }> = {
   public: PUBLIC_RATE_LIMIT,
   api: API_CLIENT_RATE_LIMIT,
   'free-tier': FREE_TIER_RATE_LIMIT,
+  mcp: MCP_RATE_LIMIT,
+};
+
+const ANON_TIER_PREFIXES: Record<AnonTier, string> = {
+  public: 'mw:rl',
+  api: 'mw:rl:api',
+  'free-tier': 'mw:rl:free',
+  mcp: 'mw:rl:mcp',
 };
 
 function getRedisCredentials() {
@@ -162,24 +170,20 @@ function getRateLimiter(tier: AnonTier = 'public'): Ratelimit | null {
   const creds = getRedisCredentials();
   if (!creds) return null; // Use in-memory path instead
 
-  const existing =
-    tier === 'api' ? _apiRateLimiter : tier === 'free-tier' ? _freeTierRateLimiter : _rateLimiter;
+  const existing = anonLimiters.get(tier);
   if (existing) return existing;
 
   const limit = ANON_TIER_LIMITS[tier];
-  const prefix = tier === 'api' ? 'mw:rl:api' : tier === 'free-tier' ? 'mw:rl:free' : 'mw:rl';
 
   const limiter = new Ratelimit({
     redis: new Redis(creds),
     limiter: Ratelimit.slidingWindow(limit.requests, `${limit.windowMs}ms`),
-    prefix,
+    prefix: ANON_TIER_PREFIXES[tier],
     analytics: true,
     enableProtection: true,
   });
 
-  if (tier === 'api') _apiRateLimiter = limiter;
-  else if (tier === 'free-tier') _freeTierRateLimiter = limiter;
-  else _rateLimiter = limiter;
+  anonLimiters.set(tier, limiter);
   return limiter;
 }
 
@@ -362,7 +366,10 @@ export const rateLimitHandler: MiddlewareHandler = async (ctx) => {
   // Tier-aware rate limiting
   if (ctx.isSperaxOS || ctx.isTrustedOrigin) {
     const speraxosKeyId = ctx.speraxosKeyId ?? ctx.trustedBucket ?? 'trusted-origin';
-    const speraxosLimit = getSperaxosKeyRateLimit(speraxosKeyId);
+    const speraxosLimit =
+      !ctx.isSperaxOS && speraxosKeyId.startsWith('partner:')
+        ? PARTNER_RATE_LIMIT
+        : getSperaxosKeyRateLimit(speraxosKeyId);
     const srl = await checkTierRateLimit(`speraxos:${speraxosKeyId}`, speraxosLimit.daily);
     ctx.headers['X-RateLimit-Limit'] = speraxosLimit.daily.toString();
     ctx.headers['X-RateLimit-Remaining'] = srl.remaining.toString();
@@ -464,11 +471,13 @@ export const rateLimitHandler: MiddlewareHandler = async (ctx) => {
     // routes are CDN-cached and the whole point of the product; clamping them
     // to 10/hour made the site 429 its own readers mid-browse and then
     // escalate them to a 1-hour 403 via the repeat-429 blocker.
-    const tier: AnonTier = matchesPattern(pathname, FREE_TIER_PATTERNS)
-      ? 'free-tier'
-      : ctx.isApiClient
-        ? 'api'
-        : 'public';
+    const tier: AnonTier = ctx.isMcpRelay
+      ? 'mcp'
+      : matchesPattern(pathname, FREE_TIER_PATTERNS)
+        ? 'free-tier'
+        : ctx.isApiClient
+          ? 'api'
+          : 'public';
     const rl = await checkRateLimit(`${ctx.clientIp}`, tier);
     ctx.headers['X-RateLimit-Limit'] = rl.limit.toString();
     ctx.headers['X-RateLimit-Remaining'] = rl.remaining.toString();
@@ -477,7 +486,9 @@ export const rateLimitHandler: MiddlewareHandler = async (ctx) => {
 
     if (!rl.allowed) {
       const retry = Math.ceil((rl.resetAt - Date.now()) / 1000);
-      if (record429(ctx.clientIp)) {
+      // An assistant that retries a refused tool call must not get everyone else
+      // at its address blocked.
+      if (!ctx.isMcpRelay && record429(ctx.clientIp)) {
         return NextResponse.json(
           {
             error: 'Forbidden',

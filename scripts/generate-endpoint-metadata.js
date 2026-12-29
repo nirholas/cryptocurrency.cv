@@ -388,6 +388,8 @@ function generateDescription(routePath, category) {
     .filter(Boolean);
 
   const descriptions = {
+    mcp: "Hosted MCP server with every tool (Streamable HTTP)",
+    "mcp/free": "Hosted MCP server with only the free tools (Streamable HTTP)",
     // Top-level descriptive mappings
     ai: "AI-powered analysis and intelligence",
     "ai/brief": "Generate a daily AI-powered crypto news brief",

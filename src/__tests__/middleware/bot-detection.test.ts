@@ -11,6 +11,8 @@
 import { describe, it, expect } from 'vitest';
 import { NextResponse, NextRequest } from 'next/server';
 import { botDetection, isBlockedBot, isApiClient } from '@/middleware/bot-detection';
+import { record429 } from '@/middleware/rate-limit';
+import { REPEAT_429_THRESHOLD } from '@/middleware/config';
 import type { MiddlewareContext } from '@/middleware/types';
 
 function createContext(overrides: Partial<MiddlewareContext> = {}): MiddlewareContext {
@@ -181,5 +183,18 @@ describe('botDetection handler', () => {
     const result = botDetection(ctx);
 
     expect(result).not.toBeInstanceOf(NextResponse);
+  });
+
+  it('lets MCP clients in from an address blocked for repeated 429s', () => {
+    const clientIp = '203.0.113.90';
+    for (let i = 0; i < REPEAT_429_THRESHOLD; i += 1) record429(clientIp);
+    const status = (overrides: Partial<MiddlewareContext>) => {
+      const result = botDetection(createContext({ clientIp, ...overrides }));
+      return result instanceof NextResponse ? result.status : 'passed';
+    };
+    expect(status({ pathname: '/api/news' })).toBe(403);
+    expect(status({ pathname: '/api/mcp' })).toBe('passed');
+    expect(status({ pathname: '/api/mcp/free' })).toBe('passed');
+    expect(status({ pathname: '/api/news', isMcpRelay: true })).toBe('passed');
   });
 });

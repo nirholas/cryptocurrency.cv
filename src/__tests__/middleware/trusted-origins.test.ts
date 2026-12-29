@@ -216,10 +216,10 @@ describe('first-party trust', () => {
     expect(result.isTrustedOrigin).toBe(false);
   });
 
-  it('meters each partner origin in its own bucket', async () => {
+  it('meters each address on a partner origin in its own bucket', async () => {
     const ctx = createContext({ origin: 'https://chat.sperax.io' });
     const result = (await trustedOriginHandler(ctx)) as MiddlewareContext;
-    expect(result.trustedBucket).toBe('partner:chat.sperax.io');
+    expect(result.trustedBucket).toBe(`partner:chat.sperax.io:${ctx.clientIp}`);
   });
 });
 

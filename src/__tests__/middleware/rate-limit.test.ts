@@ -96,6 +96,31 @@ describe('checkRateLimit anonymous tiers (in-memory path)', () => {
   });
 });
 
+describe('partner allowance', () => {
+  it('is smaller than a signed partner gets, and separate for each address', async () => {
+    const { rateLimitHandler } = await import('@/middleware/rate-limit');
+    const { PARTNER_RATE_LIMIT, SPERAXOS_RATE_LIMIT } = await import('@/middleware/config');
+    const run = async (extra: object) => {
+      const ctx = {
+        request: new Request('https://cryptocurrency.cv/api/news'),
+        pathname: '/api/news',
+        isApiRoute: true,
+        clientIp: '198.51.100.90',
+        headers: {} as Record<string, string>,
+        ...extra,
+      };
+      await rateLimitHandler(ctx as unknown as Parameters<typeof rateLimitHandler>[0]);
+      return ctx.headers;
+    };
+    const partner = (ip: string) => run({ isTrustedOrigin: true, trustedBucket: `partner:chat.sperax.io:${ip}` });
+    expect((await partner('198.51.100.90'))['X-RateLimit-Limit']).toBe(String(PARTNER_RATE_LIMIT.daily));
+    expect((await partner('198.51.100.90'))['X-RateLimit-Remaining']).toBe(String(PARTNER_RATE_LIMIT.daily - 2));
+    expect((await partner('198.51.100.91'))['X-RateLimit-Remaining']).toBe(String(PARTNER_RATE_LIMIT.daily - 1));
+    const signed = await run({ isSperaxOS: true, speraxosKeyId: 'default' });
+    expect(signed['X-RateLimit-Limit']).toBe(String(SPERAXOS_RATE_LIMIT.daily));
+  });
+});
+
 describe('FREE_TIER_PATTERNS covers the routes the 2026-08 429 noise came from', () => {
   it('matches /api/news and /api/fear-greed, and keeps /api/search on the public tier', async () => {
     const { FREE_TIER_PATTERNS, matchesPattern } = await import('@/middleware/config');

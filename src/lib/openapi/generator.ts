@@ -165,38 +165,41 @@ const MCP_SESSION_HEADER = {
   schema: { type: 'string' },
 };
 
-const MANUAL_OPERATIONS: Record<
-  string,
-  Record<string, { parameters?: unknown[]; requestBody?: unknown }>
-> = {
-  '/api/mcp': {
-    get: { parameters: [MCP_SESSION_HEADER] },
-    delete: { parameters: [MCP_SESSION_HEADER] },
-    post: {
-      parameters: [MCP_SESSION_HEADER],
-      requestBody: {
-        required: true,
-        description: 'JSON-RPC 2.0 request envelope',
-        content: {
-          'application/json': {
-            schema: {
-              type: 'object',
-              properties: {
-                jsonrpc: { type: 'string', const: '2.0' },
-                id: { description: 'Request id (omitted for notifications)' },
-                method: {
-                  type: 'string',
-                  description: 'MCP method, e.g. tools/list, tools/call, resources/read',
-                },
-                params: { type: 'object', description: 'Method parameters' },
+const MCP_OPERATIONS = {
+  get: { parameters: [MCP_SESSION_HEADER] },
+  delete: { parameters: [MCP_SESSION_HEADER] },
+  post: {
+    parameters: [MCP_SESSION_HEADER],
+    requestBody: {
+      required: true,
+      description: 'JSON-RPC 2.0 request envelope',
+      content: {
+        'application/json': {
+          schema: {
+            type: 'object',
+            properties: {
+              jsonrpc: { type: 'string', const: '2.0' },
+              id: { description: 'Request id (omitted for notifications)' },
+              method: {
+                type: 'string',
+                description: 'MCP method, e.g. tools/list, tools/call, resources/read',
               },
-              required: ['jsonrpc', 'method'],
+              params: { type: 'object', description: 'Method parameters' },
             },
+            required: ['jsonrpc', 'method'],
           },
         },
       },
     },
   },
+};
+
+const MANUAL_OPERATIONS: Record<
+  string,
+  Record<string, { parameters?: unknown[]; requestBody?: unknown }>
+> = {
+  '/api/mcp': MCP_OPERATIONS,
+  '/api/mcp/free': MCP_OPERATIONS,
 };
 
 /** Response schema for Server-Sent Events routes. */
@@ -476,7 +479,7 @@ export function generateOpenAPISpec(origin: string = DEFAULT_ORIGIN, charging = 
         'GET /api/market/* — prices, gainers, losers, tickers',
         'GET /api/archive — news archive, last 30 days free',
         'GET /api/rss, /api/atom — feeds',
-        'POST /api/mcp — hosted MCP server (Streamable HTTP)',
+        'POST /api/mcp — hosted MCP; /api/mcp/free: free tools',
         '',
         '## Discovery endpoints (free, no payment)',
         'GET /.well-known/x402 — x402 resource discovery',

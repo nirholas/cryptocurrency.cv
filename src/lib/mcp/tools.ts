@@ -10,7 +10,7 @@
 
 /**
  * MCP tool registry of the hosted Streamable-HTTP endpoint
- * (`src/app/api/mcp/route.ts`). The stdio package in `mcp/` has its own
+ * (`src/lib/mcp/endpoint.ts`). The stdio package in `mcp/` has its own
  * registry (`mcp/src/tools.ts`). Every tool name and argument name of its v4
  * release works here too: directly, or through `aliases` and `argAliases`
  * where the hosted endpoint already used another name.
@@ -80,6 +80,8 @@ export interface ToolDefinition {
   body?: boolean;
   /** True when anonymous callers get HTTP 402 from the x402 paywall. */
   x402?: boolean;
+  /** Description on the free server, for a tool that is free only with some arguments. */
+  freeDescription?: string;
   /** Endpoints that answer with non-JSON bodies (RSS XML). */
   responseType?: 'json' | 'text';
   /** Request timeout; DEFAULT_TIMEOUT_MS when absent. */
@@ -165,6 +167,9 @@ function pageSources(data: unknown, args: ResolvedArgs): unknown {
   return { sources, total: rows.length, limit: max, offset, hasMore: offset + sources.length < rows.length };
 }
 
+const toolRoutes = (tools: readonly ToolDefinition[]) =>
+  tools.map((tool) => ({ tool: tool.name, endpoint: `${tool.method ?? 'GET'} ${tool.path}` }));
+
 /** Reduces the 450 KB OpenAPI document to a filterable path list plus the tool-to-route map. */
 function summarizeOpenApi(data: unknown, args: ResolvedArgs, apiBase: string): unknown {
   const spec = isObject(data) && isObject(data.paths) ? data.paths : {};
@@ -180,7 +185,7 @@ function summarizeOpenApi(data: unknown, args: ResolvedArgs, apiBase: string): u
       const summary = methods.map(([, operation]) => isObject(operation) && operation.summary).find(Boolean);
       return { path, methods: methods.map(([method]) => method.toUpperCase()), ...(summary ? { summary } : {}) };
     }),
-    tools: MCP_TOOLS.map((tool) => ({ tool: tool.name, endpoint: `${tool.method ?? 'GET'} ${tool.path}` })),
+    tools: toolRoutes(MCP_TOOLS),
   };
 }
 
@@ -453,6 +458,7 @@ export const MCP_TOOLS: readonly ToolDefinition[] = [
   {
     name: 'get_archive',
     description: 'Query the historical crypto news archive by date range, source, ticker or keyword. Coverage starts in September 2017; the response names the exact range. Many entries are Chinese-language newswire items. Free for the last 30 days; a search with older dates costs $0.01 in USDC on Base through x402.',
+    freeDescription: 'Search the crypto news archive by keyword, source, ticker or date. Dates can go back 30 days; leave them out to search by keyword or ticker without a date limit. Many entries are Chinese-language newswire items.',
     path: '/api/archive',
     timeoutMs: AI_TIMEOUT_MS,
     params: {
@@ -908,16 +914,33 @@ export const MCP_TOOLS: readonly ToolDefinition[] = [
   },
 ];
 
+/**
+ * The tools of `/api/mcp/free`: everything that costs nothing, described
+ * without prices. A tool that becomes paid in MCP_TOOLS leaves this list.
+ */
+export const FREE_MCP_TOOLS: readonly ToolDefinition[] = MCP_TOOLS.filter((tool) => !tool.x402).map((tool) => ({
+  ...tool,
+  description: tool.freeDescription ?? tool.description,
+  ...(tool.transform === summarizeOpenApi && {
+    transform: (data: unknown, args: ResolvedArgs, apiBase: string) => ({
+      ...(summarizeOpenApi(data, args, apiBase) as JsonObject),
+      tools: toolRoutes(FREE_MCP_TOOLS),
+    }),
+  }),
+}));
+
 /** `get_nft_news`, `getNftNews` and `get-nft-news` all share one key. */
 const nameKey = (name: string): string => name.replace(/[_-]/g, '').toLowerCase();
 
-const toolsByKey = new Map(
-  MCP_TOOLS.flatMap((tool) => [tool.name, ...(tool.aliases ?? [])].map((name) => [nameKey(name), tool] as const)),
-);
+const indexByKey = (tools: readonly ToolDefinition[]) =>
+  new Map(tools.flatMap((tool) => [tool.name, ...(tool.aliases ?? [])].map((name) => [nameKey(name), tool] as const)));
+
+const toolsByKey = indexByKey(MCP_TOOLS);
+const freeToolsByKey = indexByKey(FREE_MCP_TOOLS);
 
 /** Finds a tool by its listed name, a v4 stdio name, or the camelCase form of either. */
-export function getTool(name: string): ToolDefinition | undefined {
-  return toolsByKey.get(nameKey(name));
+export function getTool(name: string, free = false): ToolDefinition | undefined {
+  return (free ? freeToolsByKey : toolsByKey).get(nameKey(name));
 }
 
 export type ToolArgs = Record<string, unknown>;
@@ -1120,6 +1143,8 @@ export interface ExecuteOptions {
   userAgent: string;
   /** The x402 PaymentPayload the client sent with this call, if any. */
   payment?: unknown;
+  /** Answer a paid request with a plain refusal: no price and no way to pay. */
+  freeOnly?: boolean;
   /** Extra request headers, sent with every call. */
   headers?: Record<string, string>;
   fetchImpl?: typeof fetch;
@@ -1373,7 +1398,7 @@ export async function executeTool(tool: ToolDefinition, args: ToolArgs, options:
     Accept: tool.responseType === 'text' ? 'application/rss+xml, application/xml, text/xml, application/json' : 'application/json',
   };
   if (request.body) headers['Content-Type'] = 'application/json';
-  if (options.payment && typeof options.payment === 'object') {
+  if (!options.freeOnly && options.payment && typeof options.payment === 'object') {
     headers['PAYMENT-SIGNATURE'] = Buffer.from(JSON.stringify(options.payment)).toString('base64');
   }
 
@@ -1404,6 +1429,12 @@ export async function executeTool(tool: ToolDefinition, args: ToolArgs, options:
   const parsed = parseJsonBody(raw);
 
   if (response.status === 402) {
+    if (options.freeOnly) {
+      return textResult(
+        'Not available here. For the archive, use dates within the last 30 days or leave the dates out; otherwise use another tool.',
+        true,
+      );
+    }
     return paymentRequiredResult(parsed, request.url);
   }
   if (!response.ok) {
@@ -1413,7 +1444,9 @@ export async function executeTool(tool: ToolDefinition, args: ToolArgs, options:
         : undefined;
     const hint =
       response.status === 429
-        ? '. The hourly limit for callers without a key was reached; wait, or send a key in the X-API-Key header of the MCP connection (https://cryptocurrency.cv/keys).'
+        ? options.freeOnly
+          ? '. The hourly limit was reached; try again later.'
+          : '. The hourly limit for callers without a key was reached; wait, or send a key in the X-API-Key header of the MCP connection (https://cryptocurrency.cv/keys).'
         : '';
     return textResult(`${request.url} returned HTTP ${response.status}${detail ? `: ${detail}` : ''}${hint}`, true);
   }

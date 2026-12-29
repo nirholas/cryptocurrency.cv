@@ -51,4 +51,4 @@ None needed. Without a key, each IP address gets 120 requests an hour on the new
 
 ## License
 
-All rights reserved. See [LICENSE](LICENSE). The hosted API is free to use.
+You may install and use this plugin free of charge. All other rights reserved: see [LICENSE](LICENSE).

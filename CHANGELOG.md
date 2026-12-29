@@ -14,6 +14,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Plugin for Grok** - `grok plugin marketplace add nirholas/cryptocurrency.cv` installs the six skills with the hosted MCP server. The same folder now carries the manifest that the Grok and Cursor marketplace reads, a README and a logo.
 - **Right tool names in the API skill** - it named only the local server's tools, and nine of those have another name on the hosted one.
 
+### MCP server
+- **A server with only free tools** - `https://cryptocurrency.cv/api/mcp/free` leaves out the tools that can cost money, never quotes a price and keeps the archive to the last 30 days. `/api/mcp` is unchanged.
+- **600 tool calls an hour** - the hosted server shared the website's limits, 20 an hour for most tools. An address blocked for repeated refusals can still use the server, and refused tool calls no longer count towards that block.
+- **The plugin may be installed** - its license now says so. Its skills tell the assistant to skip an endpoint that asks for payment.
+
+### Limits
+- **Partner sites are limited per visitor** - 10,000 requests a day for each address, where all visitors of a site shared one allowance.
+- **An API key counts once it is found** - a key that cannot be looked up is treated as no key.
+
 ### Payments
 - **Paid endpoints are what the site works out itself** - AI answers, sentiment, signals, bulk exports, archive searches with dates older than 30 days and `/api/premium/*` cost $0.01 to $0.10 once `X402_PAY_TO` is set. Headlines, prices, market data, feeds and the rest of `/api/v1` are free. Before, setting a wallet would have charged $0.001 for every endpoint outside a short free list, breaking news and search included.
 - **Payments are on Base** - the default network was Arbitrum. The default facilitator is now PayAI, which supports Base; the previous one does not.

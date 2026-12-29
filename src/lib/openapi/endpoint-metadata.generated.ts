@@ -8,8 +8,8 @@
  * AUTO-GENERATED — Do not edit manually.
  * Run: node scripts/generate-endpoint-metadata.js
  *
- * Generated: 2026-12-28T07:49:00.261Z
- * Total endpoints: 399
+ * Generated: 2026-12-29T15:42:05.193Z
+ * Total endpoints: 400
  *
  * Comprehensive endpoint metadata for OpenAPI spec generation,
  * x402 Bazaar agent discovery, and API documentation.
@@ -25,7 +25,7 @@ export interface EndpointMetaExtended extends EndpointMeta {
 }
 
 /**
- * Complete endpoint metadata for all 399 discoverable API routes.
+ * Complete endpoint metadata for all 400 discoverable API routes.
  * Used by the OpenAPI generator, documentation tools, and agent discovery.
  */
 export const ENDPOINT_METADATA_FULL: Record<string, EndpointMetaExtended> = {
@@ -1656,7 +1656,12 @@ export const ENDPOINT_METADATA_FULL: Record<string, EndpointMetaExtended> = {
   },
 
   "/api/mcp": {
-    description: "Mcp - Other",
+    description: "Hosted MCP server with every tool (Streamable HTTP)",
+    methods: ["POST", "GET", "DELETE"],
+  },
+
+  "/api/mcp/free": {
+    description: "Hosted MCP server with only the free tools (Streamable HTTP)",
     methods: ["POST", "GET", "DELETE"],
   },
 
@@ -3330,4 +3335,4 @@ export const ENDPOINT_METADATA_FULL: Record<string, EndpointMetaExtended> = {
 };
 
 /** Total documented endpoints. */
-export const ENDPOINT_COUNT = 399;
+export const ENDPOINT_COUNT = 400;

@@ -28,7 +28,7 @@ import { firstPartyCookieRemaining, isInternalRequest, relayedIp } from './first
 // The app's own public URL — browser client components fetch same-origin APIs
 const APP_URL = process.env.NEXT_PUBLIC_APP_URL ?? 'https://cryptocurrency.cv';
 
-// Exact-match origins that bypass x402 and rate limiting entirely
+// Exact-match origins that get the partner allowance
 const TRUSTED_EXACT_ORIGINS = new Set([
   'https://chat.sperax.io',
   'https://x402scan.com',
@@ -68,7 +68,9 @@ export function isTrustedOrigin(origin: string): boolean {
  *     or a same-site `Referer` for Safari) AND a valid signed first-party
  *     cookie. The headers alone prove nothing, since any non-browser client
  *     can send them; the cookie is only issued on this site's pages.
- *  3. Partner: an allow-listed partner `Origin` (or `Referer`), unchanged.
+ *  3. Partner: an allow-listed partner `Origin` (or `Referer`). Only a claim,
+ *     so each address gets its own small allowance (PARTNER_RATE_LIMIT) and no
+ *     `x-speraxos` mark.
  *
  * Each kind of trust is metered in its own bucket (see ctx.trustedBucket).
  */
@@ -76,7 +78,11 @@ export const trustedOriginHandler: MiddlewareHandler = async (ctx) => {
   if (!ctx.isApiRoute) return ctx;
 
   // Our own hosted MCP endpoint calling the API for one of its clients.
-  ctx.clientIp = (await relayedIp(ctx.request)) ?? ctx.clientIp;
+  const mcpClientIp = await relayedIp(ctx.request);
+  if (mcpClientIp) {
+    ctx.clientIp = mcpClientIp;
+    ctx.isMcpRelay = true;
+  }
 
   const reqOrigin = ctx.request.headers.get('origin') ?? '';
   const secFetchSite = ctx.request.headers.get('sec-fetch-site');
@@ -113,7 +119,8 @@ export const trustedOriginHandler: MiddlewareHandler = async (ctx) => {
       );
       if (partner) {
         ctx.isTrustedOrigin = true;
-        ctx.trustedBucket = `partner:${new URL(partner).host}`;
+        // Per address: one caller must not use up everyone else's allowance.
+        ctx.trustedBucket = `partner:${new URL(partner).host}:${ctx.clientIp}`;
       }
     }
   }

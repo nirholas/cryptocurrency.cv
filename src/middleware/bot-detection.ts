@@ -177,6 +177,13 @@ export const botDetection: MiddlewareHandler = (ctx) => {
     return ctx;
   }
 
+  // Nor does it reach MCP clients. Connecting costs nothing, and their tool
+  // calls have an allowance of their own (MCP_RATE_LIMIT). An assistant would
+  // otherwise lose the server because of a script behind the same address.
+  if (ctx.isMcpRelay || ctx.pathname === '/api/mcp' || ctx.pathname === '/api/mcp/free') {
+    return ctx;
+  }
+
   const blockedUntil = isRepeat429Blocked(ctx.clientIp);
   if (blockedUntil) {
     const retryEsc = Math.ceil((blockedUntil - Date.now()) / 1000);

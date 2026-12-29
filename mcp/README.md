@@ -40,6 +40,8 @@ Clients that can send headers may add `X-API-Key` with a [key](https://cryptocur
 claude mcp add --transport http crypto-news https://cryptocurrency.cv/api/mcp --header "X-API-Key: YOUR_KEY"
 ```
 
+`https://cryptocurrency.cv/api/mcp/free` is the same server with only the tools that never cost anything.
+
 ### Option 2: local (stdio)
 
 Runs on your machine and talks to the same public API. Useful behind a proxy, or when you want to point it at your own deployment.
@@ -110,7 +112,7 @@ Every setting is optional.
 | stdio | `npm start` | Local MCP clients (Claude Desktop, Cursor, Windsurf) |
 | Streamable HTTP | `npm run start:http` | Self-hosting the HTTP endpoint yourself (`PORT`, default 3333) |
 
-The hosted endpoint at `https://cryptocurrency.cv/api/mcp` serves this same tool registry from the main Next.js app (`src/app/api/mcp/route.ts`), stateless, one server instance per request.
+The hosted endpoint at `https://cryptocurrency.cv/api/mcp` serves this same tool registry from the main Next.js app (`src/lib/mcp/endpoint.ts`), stateless, one server instance per request.
 
 ---
 

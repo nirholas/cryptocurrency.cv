@@ -73,6 +73,11 @@ grep -q '"status":"unhealthy"' "${tmp}/b" && bad "health: unhealthy"
 req -X POST -H 'content-type: application/json' -H 'accept: application/json, text/event-stream' \
   -d '{"jsonrpc":"2.0","id":1,"method":"tools/list"}' "${BASE}/api/mcp"
 [[ "${code}" == 200 ]] && grep -q '"inputSchema"' "${tmp}/b" && ok "MCP tools/list" || bad "MCP tools/list -> ${code}"
+req -X POST -H 'content-type: application/json' -H 'accept: application/json, text/event-stream' \
+  -d '{"jsonrpc":"2.0","id":1,"method":"tools/list"}' "${BASE}/api/mcp/free"
+if [[ "${code}" != 200 ]] || ! grep -q '"inputSchema"' "${tmp}/b"; then bad "free MCP tools/list -> ${code}"
+elif grep -qi 'x402' "${tmp}/b"; then bad "free MCP server lists a paid tool"
+else ok "free MCP tools/list"; fi
 
 echo "host"
 req "${BASE}/api/version"; echo "        commit $(grep -oE '"commit":"[0-9a-f]+' "${tmp}/b" | cut -d'"' -f4)"

@@ -47,7 +47,10 @@ export const apiResponse: MiddlewareHandler = (ctx) => {
   // Trust is this proxy's to give: a client's own copy of these never survives.
   requestHeaders.delete('x-speraxos');
   requestHeaders.delete('x-speraxos-authenticated-key');
-  if (ctx.isSperaxOS || ctx.isTrustedOrigin) {
+  requestHeaders.delete('x-key-tier');
+  requestHeaders.delete('x-key-id');
+  // Signed requests only. An allow-listed Origin is a claim, not proof.
+  if (ctx.isSperaxOS) {
     requestHeaders.set('x-speraxos', '1');
     if (ctx.speraxosKeyId) requestHeaders.set('x-speraxos-authenticated-key', ctx.speraxosKeyId);
   }

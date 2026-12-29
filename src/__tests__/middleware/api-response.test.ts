@@ -55,6 +55,24 @@ describe('apiResponse handler', () => {
     expect(result.headers.get('X-Response-Time')).toMatch(/^\d+ms$/);
   });
 
+  const FORWARDED = 'x-middleware-request-x-speraxos';
+
+  it('marks signed requests for route handlers, not a claimed partner origin', () => {
+    const signed = apiResponse(createContext({ isSperaxOS: true })) as NextResponse;
+    expect(signed.headers.get(FORWARDED)).toBe('1');
+    const claimed = apiResponse(createContext({ isTrustedOrigin: true })) as NextResponse;
+    expect(claimed.headers.get(FORWARDED)).toBeNull();
+  });
+
+  it('drops a key tier sent by the client', () => {
+    const request = new NextRequest('http://localhost:3000/api/test', {
+      headers: { 'x-key-tier': 'enterprise', 'x-key-id': 'made-up' },
+    });
+    const result = apiResponse(createContext({ request })) as NextResponse;
+    expect(result.headers.get('x-middleware-request-x-key-tier')).toBeNull();
+    expect(result.headers.get('x-middleware-request-x-key-id')).toBeNull();
+  });
+
   // Next.js joins a middleware Cache-Control with the route's own value
   // ("public, s-maxage=60, …,no-store"), so caching policy belongs to routes.
   it('should leave Cache-Control to the route handler', () => {

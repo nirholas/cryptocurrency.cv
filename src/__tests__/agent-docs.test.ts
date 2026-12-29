@@ -173,7 +173,12 @@ describe('plugin manifests', () => {
       'messages/en.json',
     ];
     expect(files.filter((file) => /\bMIT\b|(?<!not )open[- ]source (?:and|crypto|under|project)|open-source,/i.test(readFileSync(file, 'utf8')))).toEqual([]);
-    expect(readFileSync(`${PLUGIN}/LICENSE`, 'utf8')).toBe(readFileSync('LICENSE', 'utf8'));
+    // The repository's license, plus permission to install the plugin.
+    const [intro, terms] = readFileSync('LICENSE', 'utf8').split('All rights reserved.');
+    const plugin = readFileSync(`${PLUGIN}/LICENSE`, 'utf8');
+    expect(plugin.startsWith(intro)).toBe(true);
+    expect(plugin.endsWith(terms)).toBe(true);
+    expect(plugin).toMatch(/you may install and use this\s+plugin/);
   });
 
   it('the API skill pairs real hosted tool names with real local ones', () => {

@@ -27,10 +27,9 @@ export const apiKey: MiddlewareHandler = async (ctx) => {
 
   if (!apiKeyRaw?.startsWith('cda_')) return ctx;
 
-  // The prefix is only a claim: anyone can type cda_ent_. A paid tier counts
-  // once the key is found in storage, and until then the caller is anonymous.
-  const claimsPaidTier = /^cda_(ent|pro)_/.test(apiKeyRaw);
-  ctx.apiKeyTier = claimsPaidTier ? null : 'free';
+  // The prefix is only a claim: anyone can type cda_. A tier counts once the key
+  // is found in storage, and until then the caller is anonymous.
+  ctx.apiKeyTier = null;
 
   try {
     const msgBuffer = new TextEncoder().encode(apiKeyRaw);
@@ -75,12 +74,9 @@ export const apiKey: MiddlewareHandler = async (ctx) => {
           { status: 401, headers: ctx.headers },
         );
       }
-      if (!keyData) {
-        ctx.apiKeyTier = null;
-      }
     }
   } catch {
-    ctx.apiKeyTier = claimsPaidTier ? null : 'free';
+    ctx.apiKeyTier = null;
     ctx.apiKeyId = null;
   }
 

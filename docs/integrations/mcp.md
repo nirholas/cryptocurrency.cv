@@ -59,7 +59,11 @@ claude mcp add --transport http crypto-news https://cryptocurrency.cv/api/mcp \
   --header "X-API-Key: your-key"
 ```
 
-The route is `src/app/api/mcp/route.ts` in the main Next.js app, and its tools are in `src/lib/mcp/tools.ts`.
+### Free tools only
+
+`https://cryptocurrency.cv/api/mcp/free` is the same server without the tools that can cost money. It never quotes a price or asks for a payment, and `get_archive` there covers the last 30 days. Use it for directories and clients that should not see paid tools.
+
+The routes are `src/app/api/mcp/route.ts` and `src/app/api/mcp/free/route.ts` in the main Next.js app. Both use `src/lib/mcp/endpoint.ts`, and their tools are in `src/lib/mcp/tools.ts`.
 
 ---
 
@@ -208,7 +212,7 @@ Both servers have the same three:
 
 ## Limits and paid tools
 
-Without a key, each IP address gets 120 requests per hour on the free-tier routes (news, prices, market, fear and greed, trending, archive and a few more) and 20 per hour on the others. The latest-headlines tool returns at most 3 articles per call; search is not capped that way.
+Without a key, the hosted server allows 600 tool calls per hour for each IP address. The local server calls the REST API, which allows 120 requests per hour on the free-tier routes (news, prices, market, fear and greed, trending, archive and a few more) and 20 per hour on the others. The latest-headlines tool returns at most 3 articles per call; search is not capped that way.
 
 If the route behind a tool needs payment ([x402](../X402.md)), the tool returns a readable `Payment required` message with the endpoint and its price instead of a raw HTTP error. An API key covers those too. See [pricing](https://cryptocurrency.cv/pricing).
 
