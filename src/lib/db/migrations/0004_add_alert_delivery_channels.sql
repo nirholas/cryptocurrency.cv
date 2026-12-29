@@ -20,15 +20,23 @@
 
 -- ── delivery endpoints ─────────────────────────────────────────────────────
 ALTER TABLE alerts ADD COLUMN IF NOT EXISTS webhook_url TEXT;
+--> statement-breakpoint
 ALTER TABLE alerts ADD COLUMN IF NOT EXISTS webhook_secret VARCHAR(256);
+--> statement-breakpoint
 ALTER TABLE alerts ADD COLUMN IF NOT EXISTS discord_webhook_url TEXT;
+--> statement-breakpoint
 ALTER TABLE alerts ADD COLUMN IF NOT EXISTS telegram_bot_token VARCHAR(128);
+--> statement-breakpoint
 ALTER TABLE alerts ADD COLUMN IF NOT EXISTS telegram_chat_id VARCHAR(64);
+--> statement-breakpoint
 
 -- ── last delivery attempt ──────────────────────────────────────────────────
 ALTER TABLE alerts ADD COLUMN IF NOT EXISTS last_delivery_at TIMESTAMPTZ;
+--> statement-breakpoint
 ALTER TABLE alerts ADD COLUMN IF NOT EXISTS last_delivery_status INTEGER;
+--> statement-breakpoint
 ALTER TABLE alerts ADD COLUMN IF NOT EXISTS last_delivery_error TEXT;
+--> statement-breakpoint
 
 -- ── vocabulary ─────────────────────────────────────────────────────────────
 -- Added NOT VALID so the migration never fails on a row written before the
@@ -45,11 +53,13 @@ BEGIN
   END IF;
 END
 $$;
+--> statement-breakpoint
 
 -- ── indexes ────────────────────────────────────────────────────────────────
 -- The delivery sweep selects active alerts by channel, so index the column it
 -- filters on rather than scanning every alert on every tick.
 CREATE INDEX IF NOT EXISTS idx_alerts_channel ON alerts (notification_channel);
+--> statement-breakpoint
 CREATE INDEX IF NOT EXISTS idx_alerts_delivery_failures
   ON alerts (last_delivery_at DESC)
   WHERE last_delivery_error IS NOT NULL;

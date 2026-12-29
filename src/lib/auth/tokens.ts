@@ -9,9 +9,9 @@
  * Uses Web Crypto API for Edge compatibility.
  */
 
-import { getDb } from '@/lib/db';
+import { getAccountsDb } from '@/lib/db';
 import { authTokens, users } from '@/lib/db/schema';
-import { eq, and, isNull, gt } from 'drizzle-orm';
+import { eq, and, count, isNull, gt } from 'drizzle-orm';
 
 const BASE_URL = process.env.NEXT_PUBLIC_APP_URL || 'https://cryptocurrency.cv';
 
@@ -56,7 +56,7 @@ export async function createMagicLink(
   userId: string,
   ipAddress?: string
 ): Promise<string> {
-  const db = getDb();
+  const db = getAccountsDb();
   if (!db) throw new Error('Database not available');
 
   const rawToken = generateMagicLinkToken();
@@ -86,7 +86,7 @@ export async function verifyMagicLinkToken(rawToken: string): Promise<{
   name: string | null;
   role: string;
 } | null> {
-  const db = getDb();
+  const db = getAccountsDb();
   if (!db) return null;
 
   const tokenHash = await hashToken(rawToken);
@@ -136,4 +136,45 @@ export async function verifyMagicLinkToken(rawToken: string): Promise<{
     name: result.name,
     role: result.role,
   };
+}
+
+const MINUTE_MS = 60 * 1000;
+const DAY_MS = 24 * 60 * MINUTE_MS;
+
+/** Sign-in emails allowed to one address, and from one IP address. */
+export const MAGIC_LINK_LIMITS = {
+  user: [
+    { max: 3, windowMs: 15 * MINUTE_MS },
+    { max: 10, windowMs: DAY_MS },
+  ],
+  ip: [{ max: 20, windowMs: DAY_MS }],
+} as const;
+
+/**
+ * Whether this user or IP address has already been sent too many sign-in links.
+ * Counted in the database, so the limit holds across replicas and restarts.
+ */
+export async function isMagicLinkLimitReached(
+  by: { userId: string } | { ip: string },
+): Promise<boolean> {
+  const db = getAccountsDb();
+  if (!db) throw new Error('Database not available');
+
+  const byUser = 'userId' in by;
+  const owner = byUser ? eq(authTokens.userId, by.userId) : eq(authTokens.ipAddress, by.ip);
+
+  for (const { max, windowMs } of byUser ? MAGIC_LINK_LIMITS.user : MAGIC_LINK_LIMITS.ip) {
+    const [row] = await db
+      .select({ sent: count() })
+      .from(authTokens)
+      .where(
+        and(
+          owner,
+          eq(authTokens.type, 'magic_link'),
+          gt(authTokens.createdAt, new Date(Date.now() - windowMs)),
+        ),
+      );
+    if (Number(row?.sent ?? 0) >= max) return true;
+  }
+  return false;
 }

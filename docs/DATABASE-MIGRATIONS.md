@@ -120,6 +120,8 @@ Revert the schema change in git and run `db:push`. **Warning:** this is destruct
 | `0000_initial.sql` | Initial schema (articles, prices_history, market_snapshots, etc.) |
 | `0001_add_derivatives_stablecoins_gas_news.sql` | Derivatives, stablecoin, gas fee tables |
 | `0002_add_users_apikeys_authtokens.sql` | User auth, API keys, auth tokens |
+| `0003_add_remaining_tables.sql` | Alerts, coins, provider health, social metrics, notification preferences |
+| `0004_add_alert_delivery_channels.sql` | Webhook, Telegram and Discord delivery for alerts |
 
 ## Current Schema Tables
 
@@ -155,5 +157,6 @@ Revert the schema change in git and run `db:push`. **Warning:** this is destruct
 | Variable | Purpose |
 |---|---|
 | `DATABASE_URL` | PostgreSQL connection string (required) |
+| `ACCOUNTS_DATABASE_URL` | Sign-in and accounts only; falls back to `DATABASE_URL`. To migrate that database, pass its string as `DATABASE_URL` to `db:migrate` |
 
 Set in `.env.local` for dev, in Vercel environment settings for production.

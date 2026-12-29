@@ -10,7 +10,7 @@
 
 import { type NextRequest, NextResponse } from 'next/server';
 import { getSession } from '@/lib/auth/session';
-import { getDb } from '@/lib/db';
+import { getAccountsDb } from '@/lib/db';
 import { apiKeys } from '@/lib/db/schema';
 import { eq } from 'drizzle-orm';
 import { getUsageStats } from '@/lib/api-keys';
@@ -24,7 +24,7 @@ export async function GET(_request: NextRequest) {
     return NextResponse.json({ error: 'Authentication required' }, { status: 401 });
   }
 
-  const db = getDb();
+  const db = getAccountsDb();
   if (!db) {
     return NextResponse.json({ error: 'Database not available' }, { status: 503 });
   }

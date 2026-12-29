@@ -42,17 +42,32 @@ export interface Session {
 export async function getSession(): Promise<Session | null> {
   const cookieStore = await cookies();
   const accessToken = cookieStore.get(ACCESS_COOKIE)?.value;
+  const payload = accessToken ? await verifyJwt(accessToken) : null;
 
-  if (!accessToken) return null;
+  if (payload?.type === 'access') {
+    return {
+      userId: payload.sub,
+      email: payload.email,
+      name: payload.name,
+      role: payload.role,
+    };
+  }
 
-  const payload = await verifyJwt(accessToken);
-  if (payload?.type !== 'access') return null;
+  // The access cookie lasts 15 minutes. After that the refresh cookie keeps the
+  // user signed in, as long as the account still exists. Cookies cannot be set
+  // from here; SessionKeeper renews both from the browser.
+  const refreshToken = cookieStore.get(REFRESH_COOKIE)?.value;
+  const refreshPayload = refreshToken ? await verifyJwt(refreshToken) : null;
+  if (refreshPayload?.type !== 'refresh') return null;
+
+  const user = await getUserById(refreshPayload.sub);
+  if (!user) return null;
 
   return {
-    userId: payload.sub,
-    email: payload.email,
-    name: payload.name,
-    role: payload.role,
+    userId: user.id,
+    email: user.email,
+    name: user.name || undefined,
+    role: user.role,
   };
 }
 

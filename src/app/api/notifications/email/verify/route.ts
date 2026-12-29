@@ -14,7 +14,7 @@
 
 import { type NextRequest, NextResponse } from 'next/server';
 import { getSession } from '@/lib/auth/session';
-import { getDb } from '@/lib/db';
+import { getAccountsDb } from '@/lib/db';
 import { notificationPreferences, users } from '@/lib/db/schema';
 import { eq } from 'drizzle-orm';
 import { sendEmail, emailVerificationEmail } from '@/lib/email';
@@ -43,7 +43,7 @@ export async function POST() {
     return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
   }
 
-  const db = getDb();
+  const db = getAccountsDb();
   if (!db) {
     return NextResponse.json({ error: 'Database unavailable' }, { status: 503 });
   }
@@ -103,7 +103,7 @@ export async function GET(request: NextRequest) {
     return NextResponse.json({ error: 'Invalid or expired token' }, { status: 400 });
   }
 
-  const db = getDb();
+  const db = getAccountsDb();
   if (!db) {
     return NextResponse.json({ error: 'Database unavailable' }, { status: 503 });
   }

@@ -22,10 +22,14 @@ CREATE TABLE IF NOT EXISTS users (
   created_at TIMESTAMPTZ DEFAULT NOW(),
   updated_at TIMESTAMPTZ DEFAULT NOW()
 );
+--> statement-breakpoint
 
 CREATE UNIQUE INDEX IF NOT EXISTS idx_users_email ON users (email);
+--> statement-breakpoint
 CREATE INDEX IF NOT EXISTS idx_users_provider ON users (provider);
+--> statement-breakpoint
 CREATE INDEX IF NOT EXISTS idx_users_role ON users (role);
+--> statement-breakpoint
 
 -- ── api_keys ───────────────────────────────────────────────────────────────
 CREATE TABLE IF NOT EXISTS api_keys (
@@ -43,11 +47,16 @@ CREATE TABLE IF NOT EXISTS api_keys (
   created_at TIMESTAMPTZ DEFAULT NOW(),
   revoked_at TIMESTAMPTZ
 );
+--> statement-breakpoint
 
 CREATE INDEX IF NOT EXISTS idx_apikeys_user ON api_keys (user_id);
+--> statement-breakpoint
 CREATE UNIQUE INDEX IF NOT EXISTS idx_apikeys_hash ON api_keys (key_hash);
+--> statement-breakpoint
 CREATE INDEX IF NOT EXISTS idx_apikeys_tier ON api_keys (tier);
+--> statement-breakpoint
 CREATE INDEX IF NOT EXISTS idx_apikeys_active ON api_keys (active);
+--> statement-breakpoint
 
 -- ── auth_tokens ────────────────────────────────────────────────────────────
 CREATE TABLE IF NOT EXISTS auth_tokens (
@@ -60,8 +69,12 @@ CREATE TABLE IF NOT EXISTS auth_tokens (
   created_at TIMESTAMPTZ DEFAULT NOW(),
   ip_address VARCHAR(45)
 );
+--> statement-breakpoint
 
 CREATE INDEX IF NOT EXISTS idx_authtokens_hash ON auth_tokens (token_hash);
+--> statement-breakpoint
 CREATE INDEX IF NOT EXISTS idx_authtokens_user ON auth_tokens (user_id);
+--> statement-breakpoint
 CREATE INDEX IF NOT EXISTS idx_authtokens_type ON auth_tokens (type);
+--> statement-breakpoint
 CREATE INDEX IF NOT EXISTS idx_authtokens_expires ON auth_tokens (expires_at);

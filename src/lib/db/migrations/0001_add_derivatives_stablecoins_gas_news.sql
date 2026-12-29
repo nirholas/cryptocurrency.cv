@@ -26,11 +26,16 @@ CREATE TABLE IF NOT EXISTS derivatives_snapshots (
   timestamp TIMESTAMPTZ NOT NULL,
   created_at TIMESTAMPTZ DEFAULT NOW()
 );
+--> statement-breakpoint
 
 CREATE INDEX IF NOT EXISTS idx_derivatives_ticker ON derivatives_snapshots (ticker);
+--> statement-breakpoint
 CREATE INDEX IF NOT EXISTS idx_derivatives_ts ON derivatives_snapshots (timestamp);
+--> statement-breakpoint
 CREATE INDEX IF NOT EXISTS idx_derivatives_ticker_ts ON derivatives_snapshots (ticker, timestamp);
+--> statement-breakpoint
 CREATE INDEX IF NOT EXISTS idx_derivatives_source ON derivatives_snapshots (source);
+--> statement-breakpoint
 
 -- stablecoin_snapshots: stablecoin supply & flow tracking
 CREATE TABLE IF NOT EXISTS stablecoin_snapshots (
@@ -48,10 +53,14 @@ CREATE TABLE IF NOT EXISTS stablecoin_snapshots (
   timestamp TIMESTAMPTZ NOT NULL,
   created_at TIMESTAMPTZ DEFAULT NOW()
 );
+--> statement-breakpoint
 
 CREATE INDEX IF NOT EXISTS idx_stablecoin_symbol ON stablecoin_snapshots (symbol);
+--> statement-breakpoint
 CREATE INDEX IF NOT EXISTS idx_stablecoin_ts ON stablecoin_snapshots (timestamp);
+--> statement-breakpoint
 CREATE INDEX IF NOT EXISTS idx_stablecoin_symbol_ts ON stablecoin_snapshots (symbol, timestamp);
+--> statement-breakpoint
 
 -- gas_fees_history: Ethereum gas price history
 CREATE TABLE IF NOT EXISTS gas_fees_history (
@@ -68,10 +77,14 @@ CREATE TABLE IF NOT EXISTS gas_fees_history (
   timestamp TIMESTAMPTZ NOT NULL,
   created_at TIMESTAMPTZ DEFAULT NOW()
 );
+--> statement-breakpoint
 
 CREATE INDEX IF NOT EXISTS idx_gas_chain ON gas_fees_history (chain);
+--> statement-breakpoint
 CREATE INDEX IF NOT EXISTS idx_gas_ts ON gas_fees_history (timestamp);
+--> statement-breakpoint
 CREATE INDEX IF NOT EXISTS idx_gas_chain_ts ON gas_fees_history (chain, timestamp);
+--> statement-breakpoint
 
 -- news_articles: provider-sourced news (CryptoPanic, NewsData)
 CREATE TABLE IF NOT EXISTS news_articles (
@@ -93,9 +106,14 @@ CREATE TABLE IF NOT EXISTS news_articles (
   provider VARCHAR(64) NOT NULL,
   created_at TIMESTAMPTZ DEFAULT NOW()
 );
+--> statement-breakpoint
 
 CREATE INDEX IF NOT EXISTS idx_news_published ON news_articles (published_at);
+--> statement-breakpoint
 CREATE INDEX IF NOT EXISTS idx_news_source ON news_articles (source);
+--> statement-breakpoint
 CREATE INDEX IF NOT EXISTS idx_news_provider ON news_articles (provider);
+--> statement-breakpoint
 CREATE INDEX IF NOT EXISTS idx_news_currencies ON news_articles USING GIN (currencies);
+--> statement-breakpoint
 CREATE INDEX IF NOT EXISTS idx_news_sentiment ON news_articles (sentiment);

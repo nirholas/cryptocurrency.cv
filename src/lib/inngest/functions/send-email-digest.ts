@@ -25,11 +25,11 @@ export const sendDailyEmailDigest = inngest.createFunction(
   async ({ step, logger }) => {
     // Step 1 — Fetch users who want a daily email digest
     const eligibleUsers = await step.run('fetch-eligible-users', async () => {
-      const { getDb } = await import('@/lib/db');
+      const { getAccountsDb } = await import('@/lib/db');
       const { notificationPreferences, users } = await import('@/lib/db/schema');
       const { eq, and } = await import('drizzle-orm');
 
-      const db = getDb();
+      const db = getAccountsDb();
       if (!db) return [];
 
       const rows = await db
@@ -99,7 +99,7 @@ export const sendDailyEmailDigest = inngest.createFunction(
     for (const user of eligibleUsers) {
       await step.run(`send-digest-${user.userId}`, async () => {
         const { sendEmail, notificationDigestEmail } = await import('@/lib/email');
-        const { getDb } = await import('@/lib/db');
+        const { getAccountsDb } = await import('@/lib/db');
         const { notificationPreferences } = await import('@/lib/db/schema');
         const { eq } = await import('drizzle-orm');
 
@@ -116,7 +116,7 @@ export const sendDailyEmailDigest = inngest.createFunction(
         });
 
         // Update last sent timestamp
-        const db = getDb();
+        const db = getAccountsDb();
         if (db) {
           await db
             .update(notificationPreferences)

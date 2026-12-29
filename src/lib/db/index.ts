@@ -8,5 +8,11 @@
  * For licensing inquiries: nirholas@users.noreply.github.com
  */
 
-export { getDb, requireDb, isDbAvailable } from './client';
+export {
+  getDb,
+  requireDb,
+  isDbAvailable,
+  getAccountsDb,
+  isAccountsDbAvailable,
+} from './client';
 export * from './schema';

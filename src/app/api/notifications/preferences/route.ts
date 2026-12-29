@@ -13,7 +13,7 @@
 
 import { type NextRequest, NextResponse } from 'next/server';
 import { getSession } from '@/lib/auth/session';
-import { getDb } from '@/lib/db';
+import { getAccountsDb } from '@/lib/db';
 import { notificationPreferences } from '@/lib/db/schema';
 import { eq } from 'drizzle-orm';
 import { readJsonBody } from '@/lib/json-body';
@@ -30,7 +30,7 @@ export async function GET() {
     return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
   }
 
-  const db = getDb();
+  const db = getAccountsDb();
   if (!db) {
     return NextResponse.json({ error: 'Database unavailable' }, { status: 503 });
   }
@@ -64,7 +64,7 @@ export async function PUT(request: NextRequest) {
     return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
   }
 
-  const db = getDb();
+  const db = getAccountsDb();
   if (!db) {
     return NextResponse.json({ error: 'Database unavailable' }, { status: 503 });
   }

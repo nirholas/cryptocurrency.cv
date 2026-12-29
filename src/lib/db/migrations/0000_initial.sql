@@ -39,19 +39,29 @@ CREATE TABLE IF NOT EXISTS "articles" (
   "search_vector"         tsvector,
   "created_at"            timestamptz   DEFAULT now()
 );
+--> statement-breakpoint
 
 -- Indexes for common query patterns
 CREATE INDEX IF NOT EXISTS "idx_articles_pub_date"    ON "articles" ("pub_date");
+--> statement-breakpoint
 CREATE INDEX IF NOT EXISTS "idx_articles_first_seen"  ON "articles" ("first_seen");
+--> statement-breakpoint
 CREATE INDEX IF NOT EXISTS "idx_articles_source_key"  ON "articles" ("source_key");
+--> statement-breakpoint
 CREATE INDEX IF NOT EXISTS "idx_articles_category"    ON "articles" ("category");
+--> statement-breakpoint
 CREATE INDEX IF NOT EXISTS "idx_articles_sentiment"   ON "articles" ("sentiment_label");
+--> statement-breakpoint
 CREATE INDEX IF NOT EXISTS "idx_articles_tickers"     ON "articles" USING gin ("tickers");
+--> statement-breakpoint
 CREATE INDEX IF NOT EXISTS "idx_articles_tags"        ON "articles" USING gin ("tags");
+--> statement-breakpoint
 CREATE UNIQUE INDEX IF NOT EXISTS "idx_articles_slug" ON "articles" ("slug");
+--> statement-breakpoint
 
 -- Full-text search index (GIN on tsvector)
 CREATE INDEX IF NOT EXISTS "idx_articles_fts" ON "articles" USING gin ("search_vector");
+--> statement-breakpoint
 
 -- Auto-build tsvector on INSERT / UPDATE
 CREATE OR REPLACE FUNCTION articles_search_vector_update() RETURNS trigger AS $$
@@ -65,11 +75,14 @@ BEGIN
   RETURN NEW;
 END;
 $$ LANGUAGE plpgsql;
+--> statement-breakpoint
 
 DROP TRIGGER IF EXISTS trg_articles_search_vector ON "articles";
+--> statement-breakpoint
 CREATE TRIGGER trg_articles_search_vector
   BEFORE INSERT OR UPDATE ON "articles"
   FOR EACH ROW EXECUTE FUNCTION articles_search_vector_update();
+--> statement-breakpoint
 
 -- ────────────────────────────────────────────────────────────────────────────
 -- prices_history
@@ -86,10 +99,14 @@ CREATE TABLE IF NOT EXISTS "prices_history" (
   "source"      varchar(64),
   "created_at"  timestamptz  DEFAULT now()
 );
+--> statement-breakpoint
 
 CREATE INDEX IF NOT EXISTS "idx_prices_ticker"    ON "prices_history" ("ticker");
+--> statement-breakpoint
 CREATE INDEX IF NOT EXISTS "idx_prices_timestamp" ON "prices_history" ("timestamp");
+--> statement-breakpoint
 CREATE INDEX IF NOT EXISTS "idx_prices_ticker_ts" ON "prices_history" ("ticker", "timestamp");
+--> statement-breakpoint
 
 -- ────────────────────────────────────────────────────────────────────────────
 -- market_snapshots
@@ -108,9 +125,12 @@ CREATE TABLE IF NOT EXISTS "market_snapshots" (
   "fear_greed_index" real,
   "created_at"       timestamptz DEFAULT now()
 );
+--> statement-breakpoint
 
 CREATE INDEX IF NOT EXISTS "idx_snapshots_timestamp" ON "market_snapshots" ("timestamp");
+--> statement-breakpoint
 CREATE INDEX IF NOT EXISTS "idx_snapshots_hour"      ON "market_snapshots" ("hour");
+--> statement-breakpoint
 
 -- ────────────────────────────────────────────────────────────────────────────
 -- predictions
@@ -131,9 +151,12 @@ CREATE TABLE IF NOT EXISTS "predictions" (
   "timestamp"       timestamptz   NOT NULL,
   "created_at"      timestamptz   DEFAULT now()
 );
+--> statement-breakpoint
 
 CREATE INDEX IF NOT EXISTS "idx_predictions_ticker" ON "predictions" ("ticker");
+--> statement-breakpoint
 CREATE INDEX IF NOT EXISTS "idx_predictions_ts"     ON "predictions" ("timestamp");
+--> statement-breakpoint
 
 -- ────────────────────────────────────────────────────────────────────────────
 -- tag_scores
@@ -146,8 +169,10 @@ CREATE TABLE IF NOT EXISTS "tag_scores" (
   "article_count" integer      DEFAULT 0,
   "last_updated"  timestamptz  DEFAULT now()
 );
+--> statement-breakpoint
 
 CREATE UNIQUE INDEX IF NOT EXISTS "idx_tag_scores_tag" ON "tag_scores" ("tag");
+--> statement-breakpoint
 
 -- ────────────────────────────────────────────────────────────────────────────
 -- user_watchlists
@@ -161,5 +186,6 @@ CREATE TABLE IF NOT EXISTS "user_watchlists" (
   "created_at" timestamptz  DEFAULT now(),
   "updated_at" timestamptz  DEFAULT now()
 );
+--> statement-breakpoint
 
 CREATE INDEX IF NOT EXISTS "idx_watchlists_user" ON "user_watchlists" ("user_id");

@@ -13,9 +13,10 @@
 
 import { type NextRequest, NextResponse } from 'next/server';
 import { createUser, getUserByEmail } from '@/lib/auth/users';
-import { createMagicLink } from '@/lib/auth/tokens';
+import { createMagicLink, isMagicLinkLimitReached } from '@/lib/auth/tokens';
+import { isJwtConfigured } from '@/lib/auth/jwt';
 import { sendEmail, magicLinkEmail, isEmailDeliveryConfigured } from '@/lib/email';
-import { isDbAvailable } from '@/lib/db';
+import { isAccountsDbAvailable } from '@/lib/db';
 import { logSafe } from '@/lib/log-safe';
 
 export const runtime = 'nodejs';
@@ -60,6 +61,16 @@ function checkRateLimit(ip: string): boolean {
   return true;
 }
 
+function tooManyLinks() {
+  return NextResponse.json(
+    {
+      error:
+        'Too many sign-in emails requested. Use the latest link in your inbox, or try again later.',
+    },
+    { status: 429, headers: { 'Retry-After': '900' } },
+  );
+}
+
 export async function POST(request: NextRequest) {
   try {
     const ip =
@@ -74,10 +85,11 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    // Without a database there is nowhere to store users or tokens, and
-    // without email delivery the link never arrives: say so instead of
-    // failing with a 500 or claiming a link was sent.
-    if (!isDbAvailable() || !isEmailDeliveryConfigured()) {
+    // Without a database there is nowhere to store users or tokens, without
+    // email delivery the link never arrives, and without a signing secret the
+    // link fails when clicked: say so instead of failing with a 500 or claiming
+    // a link was sent.
+    if (!isAccountsDbAvailable() || !isEmailDeliveryConfigured() || !isJwtConfigured()) {
       return NextResponse.json(
         { error: ACCOUNTS_UNAVAILABLE },
         { status: 503, headers: { 'Retry-After': '3600' } },
@@ -103,8 +115,15 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: 'Invalid email format' }, { status: 400 });
     }
 
+    if (ip !== 'unknown' && (await isMagicLinkLimitReached({ ip }))) {
+      return tooManyLinks();
+    }
+
     // Create user if they don't exist, or get existing
     let user = await getUserByEmail(normalizedEmail);
+    if (user && (await isMagicLinkLimitReached({ userId: user.id }))) {
+      return tooManyLinks();
+    }
     if (!user) {
       user = await createUser({
         email: normalizedEmail,

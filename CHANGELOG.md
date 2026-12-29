@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Sign-in
+- **People stay signed in** - sessions ended after 15 minutes because nothing renewed them. They now last 7 days and renew while the dashboard is open.
+- **Limits on sign-in emails** - 3 per address in 15 minutes and 10 a day, and 20 a day from one IP address, counted in the database so they hold across replicas.
+- **`ACCOUNTS_DATABASE_URL`** turns on accounts without sending news search and health checks to Postgres. Sign-in also needs `JWT_SECRET` and `RESEND_API_KEY`, and says it is unavailable when one is missing instead of sending a link that fails.
+- **Every table is created by `db:migrate`** - it only ran the first migration, and five tables had none.
+- **Enterprise keys are not self-service** - the dashboard endpoint accepted `tier: "enterprise"` from any signed-in user. Account responses are also marked `private, no-store`.
+
 ### AI providers
 - **OpenRouter answers again** - the free models that respond are tried first, a retired one is gone, and Nemotron no longer spends short answers on hidden reasoning, which cut them off or left them empty.
 - **Optional paid fallback** - `OPENROUTER_PAID_MODEL` adds one paid model after every free provider, with a daily and a monthly limit for the whole site (`OPENROUTER_PAID_DAILY_USD`, $1 by default, and `OPENROUTER_PAID_MONTHLY_USD`, $10). The cost of a call is reserved before it is sent, so bursts, timeouts and restarts cannot exceed the limit. Off unless set.

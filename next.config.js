@@ -224,6 +224,13 @@ const nextConfig = {
           },
         ],
       },
+      // Account answers belong to one person: no shared cache may keep them.
+      ...['/api/auth/:path*', '/api/dashboard/:path*', '/api/notifications/preferences'].map(
+        (source) => ({
+          source,
+          headers: [{ key: 'Cache-Control', value: 'private, no-store' }],
+        }),
+      ),
       {
         // Fallback static files — served when all upstreams are down
         source: '/fallback/:path*',

@@ -11,7 +11,7 @@
 
 import { type NextRequest, NextResponse } from 'next/server';
 import { getSession } from '@/lib/auth/session';
-import { getDb } from '@/lib/db';
+import { getAccountsDb } from '@/lib/db';
 import { apiKeys } from '@/lib/db/schema';
 import { eq, desc } from 'drizzle-orm';
 import { createApiKey, hashApiKey } from '@/lib/api-keys';
@@ -26,7 +26,7 @@ export async function GET(_request: NextRequest) {
     return NextResponse.json({ error: 'Authentication required' }, { status: 401 });
   }
 
-  const db = getDb();
+  const db = getAccountsDb();
   if (!db) {
     return NextResponse.json({ error: 'Database not available' }, { status: 503 });
   }
@@ -58,7 +58,7 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ error: 'Authentication required' }, { status: 401 });
   }
 
-  const db = getDb();
+  const db = getAccountsDb();
   if (!db) {
     return NextResponse.json({ error: 'Database not available' }, { status: 503 });
   }
@@ -68,6 +68,11 @@ export async function POST(request: NextRequest) {
   const body = jsonBody.body;
   const name = body.name || 'Default';
   const tier = body.tier || 'pro';
+
+  // Enterprise keys have no daily limit and are never self-service.
+  if (tier !== 'free' && tier !== 'pro') {
+    return NextResponse.json({ error: 'Tier must be free or pro' }, { status: 400 });
+  }
 
   // Check key limit (max 5 per user)
   const existingKeys = await db
@@ -87,7 +92,7 @@ export async function POST(request: NextRequest) {
   const result = await createApiKey({
     email: session.email,
     name,
-    tier: tier as 'pro' | 'enterprise',
+    tier,
   });
 
   if ('error' in result) {

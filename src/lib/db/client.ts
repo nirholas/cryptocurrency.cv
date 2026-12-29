@@ -27,6 +27,7 @@ export * from './schema';
 // ────────────────────────────────────────────────────────────────────────────
 
 let _db: NeonHttpDatabase<typeof schema> | null = null;
+let _accountsDb: NeonHttpDatabase<typeof schema> | null = null;
 
 /**
  * Returns a Drizzle ORM database instance connected via Neon serverless HTTP.
@@ -63,4 +64,30 @@ export function requireDb(): NeonHttpDatabase<typeof schema> {
  */
 export function isDbAvailable(): boolean {
   return !!(process.env.DATABASE_URL || process.env.POSTGRES_URL);
+}
+
+function accountsUrl(): string | undefined {
+  return (
+    process.env.ACCOUNTS_DATABASE_URL || process.env.DATABASE_URL || process.env.POSTGRES_URL
+  );
+}
+
+/**
+ * Database for accounts: users, sign-in links, API key records and notification
+ * preferences. Set ACCOUNTS_DATABASE_URL to turn on sign-in without also sending
+ * news search, health checks and snapshots to Postgres: that steady traffic keeps
+ * a free serverless database awake until its monthly compute runs out.
+ * Falls back to DATABASE_URL.
+ */
+export function getAccountsDb(): NeonHttpDatabase<typeof schema> | null {
+  const url = accountsUrl();
+  if (!url) return null;
+
+  if (!_accountsDb) _accountsDb = drizzle(neon(url), { schema });
+  return _accountsDb;
+}
+
+/** Check whether the accounts database is configured. */
+export function isAccountsDbAvailable(): boolean {
+  return !!accountsUrl();
 }

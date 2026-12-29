@@ -8,7 +8,7 @@
  * User Management — Create and look up users in Postgres.
  */
 
-import { getDb } from '@/lib/db';
+import { getAccountsDb } from '@/lib/db';
 import { users } from '@/lib/db/schema';
 import { eq } from 'drizzle-orm';
 
@@ -30,7 +30,7 @@ export interface UserRecord {
  * Find a user by email.
  */
 export async function getUserByEmail(email: string): Promise<UserRecord | null> {
-  const db = getDb();
+  const db = getAccountsDb();
   if (!db) return null;
 
   const results = await db
@@ -46,7 +46,7 @@ export async function getUserByEmail(email: string): Promise<UserRecord | null> 
  * Find a user by ID.
  */
 export async function getUserById(id: string): Promise<UserRecord | null> {
-  const db = getDb();
+  const db = getAccountsDb();
   if (!db) return null;
 
   const results = await db
@@ -67,7 +67,7 @@ export async function createUser(params: {
   provider?: string;
   providerId?: string;
 }): Promise<UserRecord> {
-  const db = getDb();
+  const db = getAccountsDb();
   if (!db) throw new Error('Database not available');
 
   const email = params.email.toLowerCase().trim();
@@ -95,7 +95,7 @@ export async function createUser(params: {
  * Update user's last login timestamp.
  */
 export async function updateUserLastLogin(userId: string): Promise<void> {
-  const db = getDb();
+  const db = getAccountsDb();
   if (!db) return;
 
   await db

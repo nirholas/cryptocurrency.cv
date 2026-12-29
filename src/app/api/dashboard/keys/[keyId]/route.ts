@@ -10,7 +10,7 @@
 
 import { type NextRequest, NextResponse } from 'next/server';
 import { getSession } from '@/lib/auth/session';
-import { getDb } from '@/lib/db';
+import { getAccountsDb } from '@/lib/db';
 import { apiKeys } from '@/lib/db/schema';
 import { eq, and } from 'drizzle-orm';
 import { revokeApiKey } from '@/lib/api-keys';
@@ -27,7 +27,7 @@ export async function DELETE(request: NextRequest, { params }: RouteParams) {
   }
 
   const { keyId } = await params;
-  const db = getDb();
+  const db = getAccountsDb();
   if (!db) {
     return NextResponse.json({ error: 'Database not available' }, { status: 503 });
   }

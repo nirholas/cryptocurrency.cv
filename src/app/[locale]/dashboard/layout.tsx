@@ -16,6 +16,7 @@ import { generateSEOMetadata } from '@/lib/seo';
 import { getSession } from '@/lib/auth/session';
 import Header from '@/components/Header';
 import Footer from '@/components/Footer';
+import SessionKeeper from '@/components/auth/SessionKeeper';
 import DashboardSidebar from '@/components/dashboard/DashboardSidebar';
 
 type Props = {
@@ -51,6 +52,7 @@ export default async function DashboardLayout({ params, children }: Props) {
 
   return (
     <>
+      <SessionKeeper />
       <Header />
       <main id="main-content" className="container-main">
         <div className="mx-auto max-w-7xl px-4 py-6">

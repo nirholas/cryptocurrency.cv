@@ -28,6 +28,11 @@ function getJwtSecret(): Uint8Array {
   return new TextEncoder().encode(secret);
 }
 
+/** Whether sessions can be signed. Development falls back to a built-in secret. */
+export function isJwtConfigured(): boolean {
+  return !!process.env.JWT_SECRET || process.env.NODE_ENV !== 'production';
+}
+
 let _jwtSecret: Uint8Array | undefined;
 function getSecret(): Uint8Array {
   if (!_jwtSecret) _jwtSecret = getJwtSecret();

@@ -8,6 +8,34 @@
       "when": 1740000000000,
       "tag": "0000_initial",
       "breakpoints": true
+    },
+    {
+      "idx": 1,
+      "version": "7",
+      "when": 1740000001000,
+      "tag": "0001_add_derivatives_stablecoins_gas_news",
+      "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1740000002000,
+      "tag": "0002_add_users_apikeys_authtokens",
+      "breakpoints": true
+    },
+    {
+      "idx": 3,
+      "version": "7",
+      "when": 1740000003000,
+      "tag": "0003_add_remaining_tables",
+      "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "7",
+      "when": 1740000004000,
+      "tag": "0004_add_alert_delivery_channels",
+      "breakpoints": true
     }
   ]
 }
