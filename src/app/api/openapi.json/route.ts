@@ -34,6 +34,7 @@ export async function GET(request: Request) {
 
   return NextResponse.json(spec, {
     headers: {
+      // Short: this is the price list, and a deploy must not leave an old one behind.
       'Cache-Control': 'public, max-age=300',
       'Access-Control-Allow-Origin': '*',
       // The document differs per host, so a shared cache must key on it.

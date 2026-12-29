@@ -13,9 +13,16 @@
  * @see https://x402scan.com/discovery/spec
  */
 
-import { describe, it, expect } from 'vitest';
+import { afterEach, beforeEach, describe, it, expect, vi } from 'vitest';
+import { NextRequest } from 'next/server';
 import { generateOpenAPISpec } from '../generator';
-import { buildPaymentRequiredBody, resolveOrigin, BASE_URL } from '@/lib/x402/payment-required';
+import {
+  BASE_URL,
+  buildBazaarExtensions,
+  buildPaymentRequiredBody,
+  paymentRequiredResponse,
+  resolveOrigin,
+} from '@/lib/x402/payment-required';
 import { getCharge } from '@/lib/x402/charges';
 
 type Operation = {
@@ -267,5 +274,71 @@ describe('runtime 402 challenge', () => {
       input: expect.any(Object),
       output: expect.any(Object),
     });
+  });
+});
+
+const PRICED = paidOperations.map(({ path, method }) => ({ path, method: method.toUpperCase() }));
+
+describe('PAYMENT-REQUIRED header', () => {
+  beforeEach(() => {
+    vi.stubEnv('X402_PAY_TO', '0x1111111111111111111111111111111111111111');
+  });
+  afterEach(() => {
+    vi.unstubAllEnvs();
+  });
+
+  const challenge = ({ path, method }: { path: string; method: string }) => {
+    const request = new NextRequest(`https://cryptocurrency.cv${path}`, { method });
+    return paymentRequiredResponse(request, path, '$0.01').headers;
+  };
+
+  it('carries both schemas for every priced operation, and stays small', () => {
+    expect(PRICED.length).toBeGreaterThan(50);
+    for (const operation of PRICED) {
+      const label = `${operation.method} ${operation.path}`;
+      const header = challenge(operation).get('PAYMENT-REQUIRED') ?? '';
+      expect(header.length, label).toBeLessThan(7000);
+      const { bazaar } = JSON.parse(Buffer.from(header, 'base64').toString()).extensions;
+      const { input, output } = bazaar.schema.properties;
+      expect(input.properties.body ?? input.properties.queryParams, label).toBeTypeOf('object');
+      expect(output.properties.example, label).toBeTypeOf('object');
+    }
+  });
+
+  it('gives an example call that its own schema accepts', () => {
+    for (const operation of PRICED) {
+      const { info, schema } = buildBazaarExtensions(operation.path, operation.method).bazaar;
+      const example: Record<string, unknown> =
+        'body' in info.input ? info.input.body : info.input.queryParams;
+      const input = schema.properties.input.properties;
+      const accepted = 'body' in input ? input.body : input.queryParams;
+      const label = `${operation.method} ${operation.path}`;
+      expect(input.method.enum, label).toContain(info.input.method);
+      for (const name of accepted.required ?? []) expect(example, label).toHaveProperty(name);
+      for (const [name, value] of Object.entries(example)) {
+        expect(typeof value, `${label} ${name}`).toBe(accepted.properties[name].type);
+      }
+    }
+  });
+
+  it('says why a payment was refused, and puts a plain prompt there otherwise', () => {
+    const errorOf = (refusal?: string) => {
+      const request = new NextRequest('https://cryptocurrency.cv/api/v1/sentiment');
+      const { headers } = paymentRequiredResponse(request, '/api/v1/sentiment', '$0.01', refusal);
+      return JSON.parse(Buffer.from(headers.get('PAYMENT-REQUIRED') ?? '', 'base64').toString())
+        .error;
+    };
+    expect(errorOf()).toBe('Payment Required');
+    expect(errorOf('insufficient_funds')).toBe('insufficient_funds');
+  });
+
+  it('offers no payment scheme the gate cannot verify', () => {
+    expect(challenge({ path: '/api/v1/sentiment', method: 'GET' }).get('WWW-Authenticate')).toBeNull();
+  });
+});
+
+describe('x-guidance size', () => {
+  it('fits what x402scan passes to an agent', () => {
+    expect(spec.info['x-guidance'].length).toBeLessThanOrEqual(4000);
   });
 });

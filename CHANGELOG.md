@@ -25,6 +25,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **`/api/ai/debate` and `/api/ai/oracle` work again** - a redirect for two old pages also caught these endpoints and sent every call to `/api/ask`.
 - **"Create key" is hidden while keys cannot be stored** - the dashboard button always ended in an error.
 
+- **Agents can find the paid endpoints** - the `PAYMENT-REQUIRED` header now carries the input and output schemas in the x402 bazaar format, where x402scan and payment clients read them. `/openapi.json` is cached for 5 minutes instead of an hour, so a deploy does not leave old prices behind.
+- **No offer the site cannot honour** - the 402 also advertised payment over MPP on Tempo, which nothing here could verify. It is gone.
+
 ### Sign-in
 - **People stay signed in** - sessions ended after 15 minutes because nothing renewed them. They now last 7 days and renew while the dashboard is open.
 - **Limits on sign-in emails** - 3 per address in 15 minutes and 10 a day, and 20 a day from one IP address, counted in the database so they hold across replicas.

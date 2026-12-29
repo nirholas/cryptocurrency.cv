@@ -312,7 +312,7 @@ export async function GET() {
 
   return NextResponse.json(agents, {
     headers: {
-      'Cache-Control': 'public, max-age=3600, stale-while-revalidate=86400',
+      'Cache-Control': 'public, max-age=300',
       'Access-Control-Allow-Origin': '*',
     },
   });

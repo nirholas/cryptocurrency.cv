@@ -77,7 +77,6 @@ import {
   ZERO_ADDRESS,
 } from '@/lib/x402';
 import {
-  buildMppChallenge,
   buildPaymentRequiredBody,
   buildPaymentRequirement,
 } from '@/lib/x402/payment-required';
@@ -249,11 +248,6 @@ describe('challenge builders with no wallet', () => {
   it('leave the payee out instead of naming the zero address', () => {
     expect(JSON.stringify(buildPaymentRequiredBody('/api/v1/sentiment', 'GET', '$0.01'))).not.toMatch(
       /payTo|0x0{40}/,
-    );
-    const challenge = buildMppChallenge('/api/v1/news', '1000');
-    const encoded = /request='([^']+)'/.exec(challenge)?.[1] ?? '';
-    expect(JSON.parse(Buffer.from(encoded, 'base64url').toString())).not.toHaveProperty(
-      'recipient',
     );
   });
 });

@@ -11,7 +11,6 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { registerInstitution, registerResearcher } from '@/lib/academic-access';
 import { createExportJob } from '@/lib/data-export';
 import { generateConversationId } from '@/lib/rag/conversation-memory';
-import { buildMppChallenge } from '@/lib/x402/payment-required';
 
 beforeEach(() => {
   vi.spyOn(Math, 'random').mockImplementation(() => {
@@ -53,15 +52,5 @@ describe('anonymous conversation ids', () => {
   it('still derives stable ids from a session or user', () => {
     expect(generateConversationId('s1')).toBe('session:s1');
     expect(generateConversationId(undefined, 'u1')).toBe('user:u1');
-  });
-});
-
-describe('MPP challenge ids', () => {
-  it('are unguessable and unique per challenge', () => {
-    const idOf = (header: string) => /id="([^"]+)"/.exec(header)?.[1] ?? '';
-    const first = idOf(buildMppChallenge('/api/x', '1000', 'https://example.test'));
-    const second = idOf(buildMppChallenge('/api/x', '1000', 'https://example.test'));
-    expect(first).toMatch(/^ch_[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/);
-    expect(second).not.toBe(first);
   });
 });

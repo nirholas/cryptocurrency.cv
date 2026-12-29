@@ -417,7 +417,7 @@ export function create402Response(endpoint: string, price: string): NextResponse
         'X-Payment-Required': 'true',
         'X-Price-USD': price,
         'X-Network': CURRENT_NETWORK,
-        'WWW-Authenticate': `X402 realm="${endpoint}", Payment realm="${endpoint}"`,
+        'WWW-Authenticate': `X402 realm="${endpoint}"`,
         'X-X402-Version': '2',
         'X-Accepts-Networks': CURRENT_NETWORK,
       },

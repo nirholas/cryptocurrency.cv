@@ -240,31 +240,45 @@ export function getEndpointMeta(
 }
 
 /**
+ * Largest bazaar block, in bytes of JSON, sent in the PAYMENT-REQUIRED header.
+ * Clients copy it into PAYMENT-SIGNATURE, and Node refuses a request whose
+ * headers pass 16 KB in all.
+ */
+const MAX_HEADER_BAZAAR_BYTES = 4096;
+
+/** A value the parameter's own schema accepts: its default, or its name as a placeholder. */
+function exampleValue(name: string, p: { type: string; default?: string }): string | number {
+  if (p.type !== 'number') return p.default ?? `<${name}>`;
+  const parsed = Number(p.default);
+  return p.default !== undefined && Number.isFinite(parsed) ? parsed : 1;
+}
+
+/**
  * Build the extensions.bazaar block for a 402 response.
  *
- * `info` is the human/UI-facing view. `schema` is what an x402 v2 validator
- * reads, and its shape is exact: the input schema is looked up at
+ * `info` is an example call and `schema` is the JSON Schema it must satisfy;
+ * facilitators check one against the other before they list a resource. The
+ * places a validator looks are exact: the input schema at
  * `schema.properties.input.properties.body` (falling back to `.queryParams`)
  * and the output schema at `schema.properties.output.properties.example`.
- * A flat parameter schema at `schema` (which this used to emit) resolves to
- * neither, so a probe reported SCHEMA_INPUT_MISSING and SCHEMA_OUTPUT_MISSING
- * against every endpoint even though both schemas were present in the body.
  *
  * @see https://x402scan.com/discovery/spec
+ * @see https://docs.x402.org/extensions/bazaar
  */
 export function buildBazaarExtensions(path: string, method: string) {
   const meta = getEndpointMeta(path, method);
-  const params = meta.parameters;
   const carriesBody = method === 'POST' || method === 'PUT' || method === 'PATCH';
 
   const properties: Record<string, { type: string; description: string }> = {};
+  const example: Record<string, string | number> = {};
   const required: string[] = [];
-  for (const [name, p] of Object.entries(params ?? {})) {
+  for (const [name, p] of Object.entries(meta.parameters ?? {})) {
     properties[name] = {
       type: p.type === 'number' ? 'number' : 'string',
       description: p.description,
     };
     if (p.required) required.push(name);
+    if (p.required || p.default !== undefined) example[name] = exampleValue(name, p);
   }
   const inputSchema = {
     type: 'object',
@@ -272,62 +286,59 @@ export function buildBazaarExtensions(path: string, method: string) {
     ...(required.length > 0 ? { required } : {}),
   };
 
-  const inputInfo: Record<string, unknown> = { type: 'http', method };
-  if (carriesBody) {
-    inputInfo.bodyType = 'json';
-    inputInfo.body = inputSchema;
-  } else {
-    inputInfo.queryParams = inputSchema;
-  }
-
-  const outputSchema = meta.outputSchema ?? GENERIC_OUTPUT_SCHEMA;
-
   return {
     bazaar: {
       info: {
-        input: inputInfo,
-        output: outputSchema,
+        input: {
+          type: 'http',
+          method,
+          ...(carriesBody ? { bodyType: 'json', body: example } : { queryParams: example }),
+        },
+        output: { type: 'json' },
       },
       schema: {
+        $schema: 'https://json-schema.org/draft/2020-12/schema',
         type: 'object',
         properties: {
           input: {
             type: 'object',
-            properties: carriesBody
-              ? { body: inputSchema }
-              : { queryParams: inputSchema },
+            properties: {
+              type: { type: 'string', const: 'http' },
+              method: { type: 'string', enum: [method] },
+              ...(carriesBody
+                ? { bodyType: { type: 'string', enum: ['json'] }, body: inputSchema }
+                : { queryParams: inputSchema }),
+            },
+            required: carriesBody ? ['type', 'method', 'bodyType', 'body'] : ['type', 'method'],
+            additionalProperties: false,
           },
           output: {
             type: 'object',
-            properties: { example: outputSchema },
+            properties: {
+              type: { type: 'string' },
+              example: meta.outputSchema ?? GENERIC_OUTPUT_SCHEMA,
+            },
+            required: ['type'],
           },
         },
+        required: ['input'],
       },
     },
   };
 }
 
-/**
- * Build a proper MPP WWW-Authenticate challenge header value.
- * Includes all required parameters: id, method, intent, realm, expires, request.
- */
-export function buildMppChallenge(pathname: string, amountAtomic: string, origin: string = BASE_URL): string {
-  const id = `ch_${crypto.randomUUID()}`;
-  const expires = new Date(Date.now() + 300_000).toISOString(); // 5 minutes
-  const payTo = getReceiveAddress();
-  const requestObj = {
-    currency: USDC_ASSET,
-    amount: amountAtomic,
-    ...(payTo && { recipient: payTo }),
-  };
-  // Base64url-encode the request JSON
-  const requestB64 = Buffer.from(JSON.stringify(requestObj)).toString('base64url');
-  return `Payment id="${id}" method="tempo" intent="charge" realm="${origin}" expires="${expires}" request='${requestB64}'`;
+/** The bazaar block for the header: the full one, or a generic output schema when that is too big. */
+function headerExtensions(path: string, method: string) {
+  const extensions = buildBazaarExtensions(path, method);
+  if (Buffer.byteLength(JSON.stringify(extensions)) > MAX_HEADER_BAZAAR_BYTES) {
+    extensions.bazaar.schema.properties.output.properties.example = GENERIC_OUTPUT_SCHEMA;
+  }
+  return extensions;
 }
 
 /**
- * Build a standards-compliant x402 v2 402 response with accepts array,
- * extensions.bazaar schema, and MPP WWW-Authenticate challenge.
+ * Build a standards-compliant x402 v2 402 response with accepts array and
+ * extensions.bazaar schema.
  *
  * Used as fallback when the SDK proxy cannot initialise, and as the
  * safety net when the proxy throws at request time.
@@ -402,12 +413,19 @@ export function paymentsNotConfiguredResponse(endpoint: string): NextResponse {
 
 /**
  * The PAYMENT-REQUIRED header, where x402 v2 clients look for the challenge.
- * Only what they sign: the body carries the schemas, which would not fit.
+ * They read nothing else, so it carries the input and output schemas too.
  */
-function paymentRequiredHeader(body: Record<string, unknown>, price: string, payTo: string): string {
+function paymentRequiredHeader(
+  body: Record<string, unknown>,
+  extensions: Record<string, unknown>,
+  price: string,
+  payTo: string,
+): string {
   const { x402Version, error, resource } = body;
   const accepts = [buildPaymentRequirement(price, payTo)];
-  return Buffer.from(JSON.stringify({ x402Version, error, resource, accepts })).toString('base64');
+  return Buffer.from(JSON.stringify({ x402Version, error, resource, accepts, extensions })).toString(
+    'base64',
+  );
 }
 
 /**
@@ -421,19 +439,24 @@ export function paymentRequiredResponse(
   request: GatedRequest,
   endpoint: string,
   price: string,
-  message = `This endpoint requires a payment of ${price} USD, or a valid API key.`,
+  /** Why a payment that was sent is refused. SDK clients read it from `error` in the header. */
+  refusal?: string,
 ): NextResponse {
   const payTo = getReceiveAddress();
   if (!payTo) return paymentsNotConfiguredResponse(endpoint);
 
   const origin = resolveOrigin(request);
   const { pathname } = request.nextUrl;
-  const body = buildPaymentRequiredBody(pathname, request.method, price, origin);
+  const body = {
+    ...buildPaymentRequiredBody(pathname, request.method, price, origin),
+    ...(refusal && { error: refusal }),
+  };
   return NextResponse.json(
     {
       ...body,
       code: 'PAYMENT_REQUIRED',
-      message,
+      message:
+        refusal ?? `This endpoint requires a payment of ${price} USD, or a valid API key.`,
       price,
       getKey: '/api-keys',
     },
@@ -441,9 +464,13 @@ export function paymentRequiredResponse(
       status: 402,
       headers: {
         ...GATE_HEADERS,
-        'PAYMENT-REQUIRED': paymentRequiredHeader(body, price, payTo),
+        'PAYMENT-REQUIRED': paymentRequiredHeader(
+          body,
+          headerExtensions(pathname, request.method),
+          price,
+          payTo,
+        ),
         'Access-Control-Expose-Headers': 'PAYMENT-REQUIRED',
-        'WWW-Authenticate': buildMppChallenge(pathname, usdToUsdc(price), origin),
         'X-Payment-Required': 'true',
         'X-Price-USD': price,
         'X-Network': CURRENT_NETWORK,
