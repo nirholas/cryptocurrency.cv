@@ -2790,6 +2790,11 @@ const RSS_SOURCES = {
     disabled: true,
     category: 'general',
   },
+  verkletree: {
+    name: 'VerkleTree',
+    url: 'https://verkletree.com/rss.xml',
+    category: 'research',
+  },
 } as const;
 
 type SourceKey = keyof typeof RSS_SOURCES;
