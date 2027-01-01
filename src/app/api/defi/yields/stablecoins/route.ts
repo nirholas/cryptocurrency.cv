@@ -10,6 +10,7 @@
 
 import { type NextRequest, NextResponse } from 'next/server';
 import { getStablecoinYields } from '@/lib/defi-yields';
+import { paginateArray, paginationHeaders, parsePagination } from '@/lib/pagination';
 import { numParam } from '@/lib/query-params';
 
 export const runtime = 'edge';
@@ -18,17 +19,27 @@ export const revalidate = 300;
 /**
  * GET /api/defi/yields/stablecoins
  * Returns stablecoin yield pools filtered by minimum TVL.
+ * Query params:
+ *   - min_tvl: smallest pool size in USD (default: 1000000)
+ *   - limit (or per_page): pools per page (default: 50, max: 250)
+ *   - offset, or a 1-indexed page: where to start
+ *
+ * The body is a plain array; X-Pagination and X-Total-Count describe the page.
  */
 export async function GET(request: NextRequest): Promise<NextResponse> {
   const searchParams = request.nextUrl.searchParams;
   const minTvl = numParam(searchParams, 'min_tvl', { fallback: 1000000, min: 0, max: 1e13 });
 
   try {
-    const data = await getStablecoinYields(minTvl);
-    return NextResponse.json(data, {
+    const { items, pagination } = paginateArray(
+      await getStablecoinYields(minTvl),
+      parsePagination(searchParams),
+    );
+    return NextResponse.json(items, {
       headers: {
         'Cache-Control': 'public, s-maxage=300, stale-while-revalidate=600',
         'Access-Control-Allow-Origin': '*',
+        ...paginationHeaders(pagination),
       },
     });
   } catch {

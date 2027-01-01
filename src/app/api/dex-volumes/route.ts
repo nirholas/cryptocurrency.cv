@@ -10,6 +10,7 @@
 
 import { type NextRequest, NextResponse } from 'next/server';
 import { getDexVolumes, getDexVolumeByChain, getTopDexes } from '@/lib/apis/dexes';
+import { paginateArray, parsePagination } from '@/lib/pagination';
 
 export const runtime = 'edge';
 export const revalidate = 300;
@@ -21,7 +22,9 @@ export const revalidate = 300;
  *
  * Query params:
  *   ?chain=ethereum   — volume for a specific chain
- *   ?top=20           — top N DEXes ranked by 24h volume
+ *   ?top=20           — top N DEXes ranked by 24h volume (max 250)
+ *   ?limit=50         — protocols per page without ?top (default 50, max 250; alias per_page)
+ *   ?offset=50        — where to start, or a 1-indexed ?page=2
  */
 export async function GET(request: NextRequest): Promise<NextResponse> {
   try {
@@ -46,9 +49,15 @@ export async function GET(request: NextRequest): Promise<NextResponse> {
     }
 
     if (top) {
-      const data = await getTopDexes(parseInt(top, 10) || 20);
+      // `top` is this view's page size
+      const params = new URLSearchParams(searchParams);
+      params.set('limit', top);
+      const { items, pagination } = paginateArray(
+        await getTopDexes(Infinity),
+        parsePagination(params, { defaultLimit: 20 }),
+      );
       return NextResponse.json(
-        { count: data.length, dexes: data, timestamp: new Date().toISOString() },
+        { count: items.length, dexes: items, pagination, timestamp: new Date().toISOString() },
         {
           headers: {
             'Cache-Control': 'public, s-maxage=300, stale-while-revalidate=600',
@@ -58,8 +67,9 @@ export async function GET(request: NextRequest): Promise<NextResponse> {
       );
     }
 
-    const data = await getDexVolumes();
-    return NextResponse.json(data, {
+    const summary = await getDexVolumes();
+    const { items, pagination } = paginateArray(summary.protocols, parsePagination(searchParams));
+    return NextResponse.json({ ...summary, protocols: items, pagination }, {
       headers: {
         'Cache-Control': 'public, s-maxage=300, stale-while-revalidate=600',
         'Access-Control-Allow-Origin': '*',

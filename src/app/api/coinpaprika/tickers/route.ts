@@ -10,15 +10,20 @@
 
 import { type NextRequest, NextResponse } from 'next/server';
 import { getTickers, MAX_QUOTES, parseQuotes } from '@/lib/coinpaprika';
+import { paginateArray, paginationHeaders, parsePagination } from '@/lib/pagination';
 
 export const runtime = 'edge';
 export const revalidate = 300;
 
 /**
  * GET /api/coinpaprika/tickers
- * Returns price/volume/market cap for all coins.
+ * Returns price/volume/market cap by coin.
  * Query params:
  *   - quotes: comma-separated quote currencies (default: 'USD', e.g. 'USD,BTC,ETH')
+ *   - limit (or per_page): coins per page (default: 50, max: 250)
+ *   - offset, or a 1-indexed page: where to start
+ *
+ * The body is a plain array; X-Pagination and X-Total-Count describe the page.
  */
 export async function GET(request: NextRequest): Promise<NextResponse> {
   const quotes = parseQuotes(request.nextUrl.searchParams.get('quotes'));
@@ -30,11 +35,15 @@ export async function GET(request: NextRequest): Promise<NextResponse> {
   }
 
   try {
-    const data = await getTickers(quotes);
-    return NextResponse.json(data, {
+    const { items, pagination } = paginateArray(
+      await getTickers(quotes),
+      parsePagination(request.nextUrl.searchParams),
+    );
+    return NextResponse.json(items, {
       headers: {
         'Cache-Control': 'public, s-maxage=300, stale-while-revalidate=600',
         'Access-Control-Allow-Origin': '*',
+        ...paginationHeaders(pagination),
       },
     });
   } catch (error) {

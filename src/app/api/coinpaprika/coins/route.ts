@@ -10,29 +10,32 @@
 
 import { type NextRequest, NextResponse } from 'next/server';
 import { getCoins } from '@/lib/coinpaprika';
+import { paginateArray, paginationHeaders, parsePagination } from '@/lib/pagination';
 
 export const runtime = 'edge';
 export const revalidate = 3600;
 
 /**
  * GET /api/coinpaprika/coins
- * Returns the full list of coins with basic info (id, name, symbol, rank, is_active, type).
+ * Returns coins with basic info (id, name, symbol, rank, is_active, type).
  * Query params:
- *   - limit: max number of coins to return (default: all, max: 500)
+ *   - limit (or per_page): coins per page (default: 50, max: 250)
+ *   - offset, or a 1-indexed page: where to start
+ *
+ * The body is a plain array; X-Pagination and X-Total-Count describe the page.
  */
 export async function GET(request: NextRequest): Promise<NextResponse> {
   try {
-    const searchParams = request.nextUrl.searchParams;
-    const limitParam = searchParams.get('limit');
-    const limit = limitParam ? Math.min(parseInt(limitParam, 10), 500) : undefined;
+    const { items, pagination } = paginateArray(
+      await getCoins(),
+      parsePagination(request.nextUrl.searchParams),
+    );
 
-    const data = await getCoins();
-    const result = limit ? data.slice(0, limit) : data;
-
-    return NextResponse.json(result, {
+    return NextResponse.json(items, {
       headers: {
         'Cache-Control': 'public, s-maxage=3600, stale-while-revalidate=7200',
         'Access-Control-Allow-Origin': '*',
+        ...paginationHeaders(pagination),
       },
     });
   } catch {

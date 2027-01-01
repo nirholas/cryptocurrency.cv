@@ -10,7 +10,8 @@
 
 import { type NextRequest, NextResponse } from 'next/server';
 import { getAllPools, getTopYields } from '@/lib/defi-yields';
-import { intParam, optionalNumParam } from '@/lib/query-params';
+import { paginateArray, paginationHeaders, parsePagination } from '@/lib/pagination';
+import { optionalNumParam } from '@/lib/query-params';
 
 export const runtime = 'edge';
 export const revalidate = 300;
@@ -18,12 +19,15 @@ export const revalidate = 300;
 /**
  * GET /api/defi/yields
  * Returns top DeFi yield pools with optional filtering.
- * Use ?type=all to get all pools instead of filtered top yields.
+ * Use ?type=all to page through every pool instead of filtered top yields.
+ *
+ * limit (or per_page) is 20 by default and at most 100; with ?type=all it is
+ * 50 and at most 250. offset, or a 1-indexed page, says where to start.
+ * The body is a plain array; X-Pagination and X-Total-Count describe the page.
  */
 export async function GET(request: NextRequest): Promise<NextResponse> {
   const searchParams = request.nextUrl.searchParams;
   const type = searchParams.get('type');
-  const limit = intParam(searchParams, 'limit', { fallback: 20, min: 1, max: 100 });
   const chain = searchParams.get('chain') || undefined;
   const project = searchParams.get('project') || undefined;
   const stableParam = searchParams.get('stable');
@@ -33,17 +37,21 @@ export async function GET(request: NextRequest): Promise<NextResponse> {
   const maxApy = optionalNumParam(searchParams, 'max_apy', { min: 0, max: 10000 });
 
   try {
-    let data;
-    if (type === 'all') {
-      data = await getAllPools();
-    } else {
-      data = await getTopYields({ limit, chain, project, stablecoin: stable, minTvl, minApy, maxApy });
-    }
+    const all = type === 'all';
+    const pools = all
+      ? await getAllPools()
+      : // Every match, so that the total is known before the page is cut
+        await getTopYields({ limit: Infinity, chain, project, stablecoin: stable, minTvl, minApy, maxApy });
+    const { items, pagination } = paginateArray(
+      pools,
+      parsePagination(searchParams, all ? {} : { defaultLimit: 20, maxLimit: 100 }),
+    );
 
-    return NextResponse.json(data, {
+    return NextResponse.json(items, {
       headers: {
         'Cache-Control': 'public, s-maxage=300, stale-while-revalidate=600',
         'Access-Control-Allow-Origin': '*',
+        ...paginationHeaders(pagination),
       },
     });
   } catch {

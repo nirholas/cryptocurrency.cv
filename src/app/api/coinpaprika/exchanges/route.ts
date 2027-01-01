@@ -10,21 +10,31 @@
 
 import { type NextRequest, NextResponse } from 'next/server';
 import { getExchanges } from '@/lib/coinpaprika';
+import { paginateArray, paginationHeaders, parsePagination } from '@/lib/pagination';
 
 export const runtime = 'edge';
 export const revalidate = 3600;
 
 /**
  * GET /api/coinpaprika/exchanges
- * Returns all exchanges with trading pairs and volume data.
+ * Returns exchanges with trading pairs and volume data.
+ * Query params:
+ *   - limit (or per_page): exchanges per page (default: 50, max: 250)
+ *   - offset, or a 1-indexed page: where to start
+ *
+ * The body is a plain array; X-Pagination and X-Total-Count describe the page.
  */
-export async function GET(_request: NextRequest): Promise<NextResponse> {
+export async function GET(request: NextRequest): Promise<NextResponse> {
   try {
-    const data = await getExchanges();
-    return NextResponse.json(data, {
+    const { items, pagination } = paginateArray(
+      await getExchanges(),
+      parsePagination(request.nextUrl.searchParams),
+    );
+    return NextResponse.json(items, {
       headers: {
         'Cache-Control': 'public, s-maxage=3600, stale-while-revalidate=7200',
         'Access-Control-Allow-Origin': '*',
+        ...paginationHeaders(pagination),
       },
     });
   } catch {
