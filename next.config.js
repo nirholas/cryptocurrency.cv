@@ -339,19 +339,15 @@ const nextConfig = {
           source: '/rss',
           destination: '/api/rss',
         },
-        {
-          source: '/api/ethereum',
-          destination: '/api/news?category=ethereum',
-        },
       ],
       afterFiles: [],
       fallback: [],
     };
   },
 
-  // Skip type-checking during build — run `bun run typecheck` separately
+  // A type error fails the build, including the route types only `next build` generates.
   typescript: {
-    ignoreBuildErrors: true,
+    ignoreBuildErrors: false,
   },
 
   // Disable x-powered-by header
@@ -368,12 +364,8 @@ const nextConfig = {
       // Allow all HTTPS images — this aggregator pulls from 100+ RSS feed
       // domains whose image CDNs cannot be exhaustively enumerated.
       { protocol: 'https', hostname: '**' },
-      // Some feeds still publish plain-http image URLs (atlanticcouncil.org
-      // among them) and the optimizer answered 400 for every one, leaving
-      // broken thumbnails on the affected articles. The fetch happens
-      // server-side and the result is re-served from our own https origin, so
-      // nothing plaintext ever reaches the browser.
-      { protocol: 'http', hostname: '**' },
+      // Plain http is refused: the optimizer would fetch it unencrypted from any
+      // host. If a feed has only http images, list that one hostname here.
     ],
     deviceSizes: [640, 750, 828, 1080, 1200, 1920, 2048],
     imageSizes: [16, 32, 48, 64, 96, 128, 256, 384, 640],

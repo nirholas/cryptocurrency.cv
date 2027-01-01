@@ -13,6 +13,7 @@
     "cf:deploy": "opennextjs-cloudflare deploy",
     "cf:upload": "opennextjs-cloudflare upload",
     "lint": "eslint --config eslint.config.mjs src/",
+    "lint:ratchet": "eslint --config eslint.config.mjs src/ --max-warnings=478",
     "format": "prettier --write \"src/**/*.{ts,tsx,css}\"",
     "format:check": "prettier --check \"src/**/*.{ts,tsx,css}\"",
     "format:all": "prettier --write \"**/*.{ts,tsx,js,jsx,css}\" --ignore-path .prettierignore",

@@ -12,6 +12,7 @@ import LanguageSelector from '@/components/LanguageSelector';
 import BackToTop from '@/components/BackToTop';
 import { GpcStatus } from '@/components/GpcStatus';
 import Logo from '@/components/Logo';
+import { serializeJsonLd } from '@/lib/json-ld';
 import { TrendingUp, Smartphone } from 'lucide-react';
 
 const FOOTER_SECTIONS = [
@@ -160,7 +161,7 @@ function FooterStructuredData() {
   return (
     <script
       type="application/ld+json"
-      dangerouslySetInnerHTML={{ __html: JSON.stringify(structuredData) }}
+      dangerouslySetInnerHTML={{ __html: serializeJsonLd(structuredData) }}
     />
   );
 }

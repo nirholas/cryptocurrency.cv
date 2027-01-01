@@ -17,16 +17,14 @@ jobs:
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v6
-      - uses: pnpm/action-setup@v6
-        with:
-          version: 9
+      - uses: pnpm/action-setup@v6 # pnpm version: packageManager in package.json
       - uses: actions/setup-node@v6
         with:
           node-version: 24
           cache: pnpm
       - run: pnpm install --frozen-lockfile
-      - run: pnpm exec tsc --noEmit
-      - run: pnpm exec eslint src/
+      - run: pnpm run typecheck
+      - run: pnpm run lint:ratchet
 
   unit-tests:
     name: Unit Tests
@@ -34,9 +32,7 @@ jobs:
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v6
-      - uses: pnpm/action-setup@v6
-        with:
-          version: 9
+      - uses: pnpm/action-setup@v6 # pnpm version: packageManager in package.json
       - uses: actions/setup-node@v6
         with:
           node-version: 24
@@ -49,16 +45,32 @@ jobs:
           name: coverage-report
           path: coverage/
 
+  mcp:
+    name: MCP Server
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: mcp
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+      # Not `npm ci`: mcp/.gitignore keeps package-lock.json out of the repository.
+      - run: npm install --no-audit --no-fund
+      - run: npm run typecheck
+      - run: npm run build
+      - run: npm test
+
   build:
     name: Build
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 30
     needs: [lint-typecheck, unit-tests]
     steps:
       - uses: actions/checkout@v6
-      - uses: pnpm/action-setup@v6
-        with:
-          version: 9
+      - uses: pnpm/action-setup@v6 # pnpm version: packageManager in package.json
       - uses: actions/setup-node@v6
         with:
           node-version: 24
@@ -74,9 +86,7 @@ jobs:
     timeout-minutes: 5
     steps:
       - uses: actions/checkout@v6
-      - uses: pnpm/action-setup@v6
-        with:
-          version: 9
+      - uses: pnpm/action-setup@v6 # pnpm version: packageManager in package.json
       - uses: actions/setup-node@v6
         with:
           node-version: 24

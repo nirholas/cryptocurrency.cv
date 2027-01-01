@@ -7,6 +7,7 @@
 import { Link } from '@/i18n/navigation';
 import { ChevronRight, Home } from 'lucide-react';
 
+import { serializeJsonLd } from '@/lib/json-ld';
 import { NonceScript } from './NonceScript';
 
 interface BreadcrumbItem {
@@ -40,7 +41,7 @@ export default function Breadcrumb({ items }: BreadcrumbProps) {
     <>
       <NonceScript
         type="application/ld+json"
-        dangerouslySetInnerHTML={{ __html: JSON.stringify(structuredData) }}
+        dangerouslySetInnerHTML={{ __html: serializeJsonLd(structuredData) }}
       />
       <nav aria-label="Breadcrumb" className="container-main border-border border-b py-3">
         <ol className="text-text-tertiary flex items-center gap-1.5 overflow-x-auto text-sm">

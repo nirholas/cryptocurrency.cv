@@ -11,6 +11,7 @@
 import { NonceScript } from "@/components/NonceScript";
 import { SITE_URL } from "@/lib/constants";
 import type { BlogPost } from "@/lib/blog";
+import { serializeJsonLd } from "@/lib/json-ld";
 
 /**
  * schema.org Article for a blog post. Distinct from the NewsArticle emitter in
@@ -58,7 +59,7 @@ export function BlogArticleJsonLd({ post, url }: { post: BlogPost; url: string }
   return (
     <NonceScript
       type="application/ld+json"
-      dangerouslySetInnerHTML={{ __html: JSON.stringify(data) }}
+      dangerouslySetInnerHTML={{ __html: serializeJsonLd(data) }}
     />
   );
 }

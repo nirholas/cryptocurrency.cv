@@ -4,6 +4,7 @@
  * @see https://github.com/nirholas/free-crypto-news
  */
 
+import { serializeJsonLd } from '@/lib/json-ld';
 import { NonceScript } from './NonceScript';
 
 export function WebsiteStructuredData() {
@@ -22,7 +23,7 @@ export function WebsiteStructuredData() {
   return (
     <NonceScript
       type="application/ld+json"
-      dangerouslySetInnerHTML={{ __html: JSON.stringify(data) }}
+      dangerouslySetInnerHTML={{ __html: serializeJsonLd(data) }}
     />
   );
 }
@@ -44,7 +45,7 @@ export function OrganizationStructuredData() {
   return (
     <NonceScript
       type="application/ld+json"
-      dangerouslySetInnerHTML={{ __html: JSON.stringify(data) }}
+      dangerouslySetInnerHTML={{ __html: serializeJsonLd(data) }}
     />
   );
 }
@@ -79,7 +80,7 @@ export function NewsListStructuredData({
   return (
     <NonceScript
       type="application/ld+json"
-      dangerouslySetInnerHTML={{ __html: JSON.stringify(data) }}
+      dangerouslySetInnerHTML={{ __html: serializeJsonLd(data) }}
     />
   );
 }
@@ -101,7 +102,7 @@ export function BreadcrumbStructuredData({ items }: { items: { name: string; url
   return (
     <NonceScript
       type="application/ld+json"
-      dangerouslySetInnerHTML={{ __html: JSON.stringify(data) }}
+      dangerouslySetInnerHTML={{ __html: serializeJsonLd(data) }}
     />
   );
 }
@@ -129,7 +130,7 @@ export function FAQStructuredData({
   return (
     <NonceScript
       type="application/ld+json"
-      dangerouslySetInnerHTML={{ __html: JSON.stringify(data) }}
+      dangerouslySetInnerHTML={{ __html: serializeJsonLd(data) }}
     />
   );
 }
@@ -203,7 +204,7 @@ export function ArticleStructuredData({
   return (
     <NonceScript
       type="application/ld+json"
-      dangerouslySetInnerHTML={{ __html: JSON.stringify(data) }}
+      dangerouslySetInnerHTML={{ __html: serializeJsonLd(data) }}
     />
   );
 }
@@ -252,7 +253,7 @@ export function CollectionPageStructuredData({
   return (
     <NonceScript
       type="application/ld+json"
-      dangerouslySetInnerHTML={{ __html: JSON.stringify(data) }}
+      dangerouslySetInnerHTML={{ __html: serializeJsonLd(data) }}
     />
   );
 }
@@ -299,7 +300,7 @@ export function SoftwareApplicationStructuredData() {
   return (
     <NonceScript
       type="application/ld+json"
-      dangerouslySetInnerHTML={{ __html: JSON.stringify(data) }}
+      dangerouslySetInnerHTML={{ __html: serializeJsonLd(data) }}
     />
   );
 }
