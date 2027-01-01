@@ -209,6 +209,15 @@ export async function getSmartMoney(request: NextRequest): Promise<NextResponse>
     const netFlow = totalOutflowUsd - totalInflowUsd;
     const direction = netFlow > 0 ? 'accumulation' : netFlow < 0 ? 'distribution' : 'neutral';
 
+    // The payment gate does not charge for an answer marked `degraded`.
+    const exchangeTransactions = inflowTxs.length + outflowTxs.length;
+    const noSignal =
+      exchangeTransactions > 0
+        ? null
+        : transactions.length > 0
+          ? `None of the ${transactions.length} whale transfers in the period covered involved a known exchange wallet, so there is no flow to report.`
+          : `No ${token ? `${token} ` : ''}transfers of $1M or more in the period covered, so there is no flow to report.`;
+
     // Find largest transactions
     const largestBuy = outflowTxs.sort((a, b) => b.amountUsd - a.amountUsd)[0];
     const largestSell = inflowTxs.sort((a, b) => b.amountUsd - a.amountUsd)[0];
@@ -310,7 +319,8 @@ export async function getSmartMoney(request: NextRequest): Promise<NextResponse>
       // Data quality indicator
       dataQuality: {
         transactionsAnalyzed: transactions.length,
-        exchangeTransactions: inflowTxs.length + outflowTxs.length,
+        exchangeTransactions,
+        ...(noSignal && { reason: noSignal }),
         coverage,
         dataSource: 'Ethereum RPC, mempool.space',
         lastUpdated: new Date().toISOString(),
@@ -319,8 +329,10 @@ export async function getSmartMoney(request: NextRequest): Promise<NextResponse>
 
     return NextResponse.json({
       ...smartMoneyData,
+      ...(noSignal && { degraded: true, reason: noSignal }),
       token,
       meta: {
+        ...(noSignal && { degraded: true }),
         fetchedAt: new Date().toISOString(),
         endpoint: '/api/premium/smart-money',
         price: PREMIUM_PRICING['/api/premium/smart-money'].price,
