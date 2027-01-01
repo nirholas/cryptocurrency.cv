@@ -11,9 +11,10 @@
 /**
  * MCP tool registry of the hosted Streamable-HTTP endpoint
  * (`src/lib/mcp/endpoint.ts`). The stdio package in `mcp/` has its own
- * registry (`mcp/src/tools.ts`). Every tool name and argument name of its v4
- * release works here too: directly, or through `aliases` and `argAliases`
- * where the hosted endpoint already used another name.
+ * registry (`mcp/src/tools.ts`), which lists every tool named here. The names
+ * it used before 4.3.0 work here through `aliases`, and its argument names
+ * through `argAliases`, except `blockchain` of get_whale_alerts (`coin` here)
+ * and `fetch` of get_rss_feeds (always on here).
  *
  * Every tool is a thin, declarative mapping onto one public REST endpoint of
  * cryptocurrency.cv. Nothing here bypasses auth or the x402 paywall: paid
@@ -43,6 +44,9 @@ export interface ToolParam {
   description: string;
   default?: string | number | boolean;
   enum?: ReadonlyArray<string | number>;
+  /** Smallest and largest accepted number. Enforced before any request. */
+  minimum?: number;
+  maximum?: number;
   /** Regular expression a string value must match in full. Enforced before any request. */
   pattern?: string;
   /** Query value sent when a boolean is true. False is then left out of the request. */
@@ -97,6 +101,8 @@ const limit = (max: number, def = 10): ToolParam => ({
   type: 'number',
   description: `Maximum items to return (1-${max})`,
   default: def,
+  minimum: 1,
+  maximum: max,
 });
 
 /** Every tool marked with it maps to an endpoint priced in lib/x402/pricing. */
@@ -310,7 +316,7 @@ export const MCP_TOOLS: readonly ToolDefinition[] = [
     description:
       'Crypto Fear & Greed Index (0 = Extreme Fear, 100 = Extreme Greed) with history. Use when the user asks about market sentiment. Free.',
     path: '/api/fear-greed',
-    params: { days: { type: 'number', description: 'Days of history (1-30)', default: 7 } },
+    params: { days: { type: 'number', description: 'Days of history (1-30)', minimum: 1, maximum: 30, default: 7 } },
   },
   {
     name: 'get_gas_prices',
@@ -334,7 +340,7 @@ export const MCP_TOOLS: readonly ToolDefinition[] = [
       agency: { type: 'string', description: 'Agency code, e.g. sec, cftc, esma, fca' },
       sector: { type: 'string', description: 'Sector filter, e.g. exchanges, stablecoins, defi' },
       impact: { type: 'string', description: 'Impact filter, e.g. high' },
-      days: { type: 'number', description: 'Lookback window in days (1-30 for events)' },
+      days: { type: 'number', description: 'Lookback window in days (1-30 for events)', minimum: 1, maximum: 365 },
     },
     query: { view: 'action' },
   },
@@ -344,7 +350,7 @@ export const MCP_TOOLS: readonly ToolDefinition[] = [
     path: '/api/whales',
     params: {
       limit: limit(50),
-      min_usd: { type: 'number', description: 'Minimum transaction value in USD', default: 1_000_000 },
+      min_usd: { type: 'number', description: 'Minimum transaction value in USD', minimum: 0, default: 1_000_000 },
       coin: { type: 'string', description: 'Only this coin', enum: ['btc', 'eth'] },
     },
     argAliases: { min_value: 'min_usd' },
@@ -356,7 +362,7 @@ export const MCP_TOOLS: readonly ToolDefinition[] = [
     params: {
       symbol: { type: 'string', description: 'Trading pair (e.g. BTCUSDT, ETHUSDT)', default: 'BTCUSDT' },
       exchange: { type: 'string', description: 'Only this exchange', enum: FUNDING_EXCHANGES },
-      min_spread: { type: 'number', description: 'Only pairs whose cross-exchange spread exceeds this percent' },
+      min_spread: { type: 'number', description: 'Only pairs whose cross-exchange spread exceeds this percent', minimum: 0 },
       limit: limit(200, 50),
     },
     query: { min_spread: 'minSpread' },
@@ -376,10 +382,10 @@ export const MCP_TOOLS: readonly ToolDefinition[] = [
       limit: limit(100),
       chain: { type: 'string', description: 'Filter by chain: ethereum, bsc, polygon, arbitrum, solana, avalanche' },
       project: { type: 'string', description: 'Filter by protocol, e.g. aave-v3, lido' },
-      min_apy: { type: 'number', description: 'Minimum APY percent' },
-      max_apy: { type: 'number', description: 'Maximum APY percent (screens out obvious traps)' },
+      min_apy: { type: 'number', description: 'Minimum APY percent', minimum: 0 },
+      max_apy: { type: 'number', description: 'Maximum APY percent (screens out obvious traps)', minimum: 0 },
       stable: { type: 'boolean', description: 'Only stablecoin pools', flag: 'true' },
-      min_tvl: { type: 'number', description: 'Minimum TVL in USD', default: 1_000_000 },
+      min_tvl: { type: 'number', description: 'Minimum TVL in USD', minimum: 0, default: 1_000_000 },
     },
   },
   {
@@ -409,7 +415,7 @@ export const MCP_TOOLS: readonly ToolDefinition[] = [
     path: '/api/unlocks',
     params: {
       limit: limit(50),
-      days: { type: 'number', description: 'Days to look ahead (1-90)', default: 30 },
+      days: { type: 'number', description: 'Days to look ahead (1-90)', minimum: 1, maximum: 90, default: 30 },
       project: { type: 'string', description: 'Filter by project or token, e.g. arbitrum' },
       calendar: { type: 'boolean', description: 'Group the unlocks by date', flag: 'true' },
     },
@@ -435,7 +441,7 @@ export const MCP_TOOLS: readonly ToolDefinition[] = [
     path: '/api/trending',
     params: {
       limit: limit(20),
-      hours: { type: 'number', description: 'Time window in hours (1-72)', default: 24 },
+      hours: { type: 'number', description: 'Time window in hours (1-72)', minimum: 1, maximum: 72, default: 24 },
     },
   },
   {
@@ -469,7 +475,7 @@ export const MCP_TOOLS: readonly ToolDefinition[] = [
       ticker: { type: 'string', description: 'Filter by coin ticker, e.g. BTC' },
       sentiment: { type: 'string', description: 'Filter by sentiment', enum: ['bullish', 'bearish', 'neutral'], send: { bullish: 'positive', bearish: 'negative' } },
       limit: limit(200, 20),
-      offset: { type: 'number', description: 'Pagination offset' },
+      offset: { type: 'number', description: 'Pagination offset', minimum: 0 },
     },
     query: { search: 'q' },
     argAliases: { query: 'search' },
@@ -515,7 +521,7 @@ export const MCP_TOOLS: readonly ToolDefinition[] = [
     path: '/api/trading/arbitrage',
     params: {
       symbol: { type: 'string', description: 'Asset symbol (e.g. BTC, ETH)', default: 'BTC' },
-      min_spread: { type: 'number', description: 'Minimum spread percent' },
+      min_spread: { type: 'number', description: 'Minimum spread percent', minimum: 0 },
       limit: limit(100),
     },
     query: { min_spread: 'minSpread' },
@@ -527,7 +533,7 @@ export const MCP_TOOLS: readonly ToolDefinition[] = [
     params: {
       symbol: { type: 'string', description: 'Trading pair (e.g. BTCUSDT)', default: 'BTCUSDT' },
       exchanges: { type: 'string', description: 'Comma-separated exchanges, e.g. "coinbase,kraken" (default all)' },
-      depth: { type: 'number', description: 'Number of price levels (1-100)', default: 20 },
+      depth: { type: 'number', description: 'Number of price levels (1-100)', minimum: 1, maximum: 100, default: 20 },
     },
     argAliases: { exchange: 'exchanges' },
   },
@@ -561,7 +567,7 @@ export const MCP_TOOLS: readonly ToolDefinition[] = [
         default: 'dashboard',
       },
       expiry: { type: 'string', description: 'Expiry date for max pain, YYYY-MM-DD' },
-      limit: { type: 'number', description: 'Maximum trades to list (1-100)', default: 25 },
+      limit: { type: 'number', description: 'Maximum trades to list (1-100)', minimum: 1, maximum: 100, default: 25 },
     },
     query: { coin: 'underlying' },
     argAliases: { underlying: 'coin' },
@@ -572,7 +578,7 @@ export const MCP_TOOLS: readonly ToolDefinition[] = [
     description: 'Upcoming crypto events: conferences, hard forks, token unlocks, launches. Free.',
     path: '/api/events',
     params: {
-      days: { type: 'number', description: 'Days to look ahead (1-90)', default: 30 },
+      days: { type: 'number', description: 'Days to look ahead (1-90)', minimum: 1, maximum: 90, default: 30 },
       category: { type: 'string', description: 'Event category, e.g. conference, upgrade, macro, halving, unlock (default all)', omit: 'all' },
       importance: { type: 'string', description: 'Importance filter: critical, high, medium or low' },
       limit: limit(100, 20),
@@ -596,7 +602,7 @@ export const MCP_TOOLS: readonly ToolDefinition[] = [
     description: 'AI-generated summary of the latest news, optionally for one source, in a chosen style.' + X402,
     path: '/api/summarize',
     params: {
-      limit: { type: 'number', description: 'Number of articles to summarize (1-20)', default: 10 },
+      limit: { type: 'number', description: 'Number of articles to summarize (1-20)', minimum: 1, maximum: 20, default: 10 },
       source: { type: 'string', description: 'Restrict to one source id' },
       style: { type: 'string', description: 'Summary style: brief, detailed or bullet', default: 'brief' },
     },
@@ -745,7 +751,7 @@ export const MCP_TOOLS: readonly ToolDefinition[] = [
     path: '/api/dex-volumes',
     params: {
       chain: { type: 'string', description: 'Filter by chain, e.g. ethereum, solana, base' },
-      top: { type: 'number', description: 'Number of DEXes to return (1-100)', default: 20 },
+      top: { type: 'number', description: 'Number of DEXes to return (1-100)', minimum: 1, maximum: 100, default: 20 },
     },
   },
   {
@@ -760,7 +766,7 @@ export const MCP_TOOLS: readonly ToolDefinition[] = [
       'Narratives currently driving coverage (e.g. RWA, restaking, ETF flows) with momentum, sentiment and related tickers.' + X402,
     path: '/api/narratives',
     params: {
-      limit: { type: 'number', description: 'Headlines to analyse, not narratives returned (1-80)', default: 50 },
+      limit: { type: 'number', description: 'Headlines to analyse, not narratives returned (1-80)', minimum: 1, maximum: 80, default: 50 },
       emerging: { type: 'boolean', description: 'Only narratives that are just starting to pick up', flag: 'true' },
     },
     timeoutMs: AI_TIMEOUT_MS,
@@ -811,7 +817,7 @@ export const MCP_TOOLS: readonly ToolDefinition[] = [
       'Ranks news outlets by how often they published a story first in the current window, with median lag when they followed. Read meta.caveats before quoting it: the window is days, timing comes from publisher feeds, and being first says nothing about accuracy. Free.',
     path: '/api/sources/leaderboard',
     params: {
-      limit: { type: 'number', description: 'Maximum outlets to return (1-300)', default: 300 },
+      limit: { type: 'number', description: 'Maximum outlets to return (1-300)', minimum: 1, maximum: 300, default: 300 },
       category: { type: 'string', description: 'Restrict to one news category', enum: NEWS_CATEGORIES },
       ranked_only: { type: 'boolean', description: 'Only outlets with enough evidence for an origination rate', flag: '1' },
     },
@@ -823,9 +829,9 @@ export const MCP_TOOLS: readonly ToolDefinition[] = [
       'News grouped into events: one entry per story, with the outlet that published first and every outlet that followed. Use for "what happened" rather than "what was published", or to see who broke something. A story whose timing cannot be verified reports originator: null. Free.',
     path: '/api/stories',
     params: {
-      limit: { type: 'number', description: 'Maximum stories to return (1-300)', default: 150 },
+      limit: { type: 'number', description: 'Maximum stories to return (1-300)', minimum: 1, maximum: 300, default: 150 },
       category: { type: 'string', description: 'Restrict to one news category', enum: NEWS_CATEGORIES },
-      min_outlets: { type: 'number', description: 'Fewest outlets per story (1-20); 1 includes exclusives', default: 2 },
+      min_outlets: { type: 'number', description: 'Fewest outlets per story (1-20); 1 includes exclusives', minimum: 1, maximum: 20, default: 2 },
       confidence: {
         type: 'string',
         description: 'Only stories whose attribution is at least this strong',
@@ -866,8 +872,8 @@ export const MCP_TOOLS: readonly ToolDefinition[] = [
     path: '/api/signals',
     params: {
       ticker: { type: 'string', description: 'Filter by coin symbol, e.g. BTC' },
-      min_confidence: { type: 'number', description: 'Leave out signals below this confidence percentage (0-100). Signals read from headlines without AI rarely pass 50' },
-      limit: { type: 'number', description: 'Headlines to analyse, not signals returned (1-50)', default: 30 },
+      min_confidence: { type: 'number', description: 'Leave out signals below this confidence percentage (0-100). Signals read from headlines without AI rarely pass 50', minimum: 0, maximum: 100 },
+      limit: { type: 'number', description: 'Headlines to analyse, not signals returned (1-50)', minimum: 1, maximum: 50, default: 30 },
     },
     timeoutMs: AI_TIMEOUT_MS,
     x402: true,
@@ -899,7 +905,7 @@ export const MCP_TOOLS: readonly ToolDefinition[] = [
       tier: { type: 'string', description: 'Only this tier, e.g. tier1 or research' },
       search: { type: 'string', description: 'Text to find in the source key, name or category' },
       limit: limit(200, 50),
-      offset: { type: 'number', description: 'Pagination offset', default: 0 },
+      offset: { type: 'number', description: 'Pagination offset', minimum: 0, default: 0 },
     },
     localParams: ['limit', 'offset'],
     transform: pageSources,
@@ -950,6 +956,8 @@ export interface JsonSchemaProperty {
   description: string;
   default?: string | number | boolean;
   enum?: Array<string | number>;
+  minimum?: number;
+  maximum?: number;
   pattern?: string;
 }
 
@@ -967,6 +975,8 @@ export function toolInputSchema(tool: ToolDefinition): ToolInputSchema {
     const property: JsonSchemaProperty = { type: param.type, description: param.description };
     if (param.default !== undefined) property.default = param.default;
     if (param.enum) property.enum = [...param.enum];
+    if (param.minimum !== undefined) property.minimum = param.minimum;
+    if (param.maximum !== undefined) property.maximum = param.maximum;
     if (param.pattern) property.pattern = param.pattern;
     properties[key] = property;
   }
@@ -999,27 +1009,86 @@ export interface ToolRequest {
 
 const isBlank = (value: unknown): boolean => value === undefined || value === null || value === '';
 
-function resolveArgs(tool: ToolDefinition, args: ToolArgs): ResolvedArgs {
+/** Arguments a tool cannot be called with. The endpoint answers with JSON-RPC InvalidParams. */
+export class InvalidArgumentError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = 'InvalidArgumentError';
+  }
+}
+
+const isKnownArg = (tool: ToolDefinition, name: string): boolean =>
+  Object.hasOwn(tool.params, name) || Object.hasOwn(tool.argAliases ?? {}, name);
+
+/** The rejected value as the caller wrote it, short enough for an error message. */
+const shown = (value: unknown): string => sliceText(JSON.stringify(value) ?? String(value), 120);
+
+function expectedNumber({ minimum, maximum }: ToolParam): string {
+  if (minimum !== undefined && maximum !== undefined) return `a number from ${minimum} to ${maximum}`;
+  if (minimum !== undefined) return `a number of at least ${minimum}`;
+  if (maximum !== undefined) return `a number of at most ${maximum}`;
+  return 'a number';
+}
+
+/** Converts a given value to the parameter's type, or says what was expected instead. */
+function parseValue(param: ToolParam, value: unknown): { value: string | number | boolean } | { expected: string } {
+  let parsed: string | number | boolean;
+  if (param.type === 'number') {
+    const isNumeric = typeof value === 'number' || (typeof value === 'string' && value.trim() !== '');
+    parsed = isNumeric ? Number(value) : Number.NaN;
+    const { minimum = -Infinity, maximum = Infinity } = param;
+    if (!Number.isFinite(parsed) || parsed < minimum || parsed > maximum) return { expected: expectedNumber(param) };
+  } else if (param.type === 'boolean') {
+    if (value !== true && value !== false && value !== 'true' && value !== 'false') return { expected: 'true or false' };
+    parsed = value === true || value === 'true';
+  } else {
+    // Models send an all-digit id or tier as a number.
+    if (typeof value !== 'string' && !Number.isFinite(value)) return { expected: 'a string' };
+    parsed = String(value);
+    if (param.pattern && !new RegExp(param.pattern).test(parsed)) return { expected: param.description };
+  }
+  if (!param.enum) return { value: parsed };
+  // "BTC" and "btc" mean the same; the request carries the listed spelling.
+  const wanted = String(parsed).toLowerCase();
+  const match = param.enum.find((option) => String(option).toLowerCase() === wanted);
+  return match === undefined ? { expected: `one of ${param.enum.join(', ')}` } : { value: match };
+}
+
+/**
+ * Checks the arguments of a call against the tool's parameters and applies
+ * aliases and defaults. Throws InvalidArgumentError for an unknown name, a
+ * value of the wrong type, out of range or not listed, and a missing argument.
+ */
+export function resolveArgs(tool: ToolDefinition, args: ToolArgs): ResolvedArgs {
+  const unknown = Object.keys(args).filter((name) => !isKnownArg(tool, name));
+  if (unknown.length > 0) {
+    const names = unknown.map((name) => `"${name}"`).join(', ');
+    const accepted = Object.keys(tool.params).join(', ') || 'none';
+    throw new InvalidArgumentError(
+      `Unknown argument ${sliceText(names, 200)} for tool ${tool.name}. Accepted arguments: ${accepted}`,
+    );
+  }
   const given: ToolArgs = { ...args };
   for (const [alias, key] of Object.entries(tool.argAliases ?? {})) {
     if (isBlank(given[key])) given[key] = args[alias];
   }
   const out: ResolvedArgs = {};
   for (const [key, param] of Object.entries(tool.params)) {
-    const value = isBlank(given[key]) ? param.default : given[key];
-    if (value === undefined) continue;
-    if (typeof value === 'string' || typeof value === 'number' || typeof value === 'boolean') {
-      out[key] = value;
-    } else {
-      out[key] = String(value);
+    if (isBlank(given[key])) {
+      if (param.default !== undefined) out[key] = param.default;
+      continue;
     }
-    if (param.pattern && !new RegExp(param.pattern).test(String(out[key]))) {
-      throw new Error(`Invalid argument "${key}" for tool ${tool.name}: expected ${param.description}`);
+    const result = parseValue(param, given[key]);
+    if ('expected' in result) {
+      throw new InvalidArgumentError(
+        `Invalid argument "${key}" for tool ${tool.name}: expected ${result.expected}, got ${shown(given[key])}`,
+      );
     }
+    out[key] = result.value;
   }
   for (const key of tool.required ?? []) {
     if (out[key] === undefined) {
-      throw new Error(`Missing required argument "${key}" for tool ${tool.name}`);
+      throw new InvalidArgumentError(`Missing required argument "${key}" for tool ${tool.name}`);
     }
   }
   return out;
@@ -1386,8 +1455,11 @@ export async function executeTool(tool: ToolDefinition, args: ToolArgs, options:
   let request: ToolRequest;
   let resolved: ResolvedArgs;
   try {
-    resolved = resolveArgs(tool, args);
-    request = buildToolRequest(tool, args, apiBase);
+    // The endpoint has refused unknown names by now (resolveArgs). Code that
+    // calls this directly may share one set of arguments between tools.
+    const known = Object.fromEntries(Object.entries(args).filter(([name]) => isKnownArg(tool, name)));
+    resolved = resolveArgs(tool, known);
+    request = buildToolRequest(tool, known, apiBase);
   } catch (error) {
     return textResult(error instanceof Error ? error.message : String(error), true);
   }

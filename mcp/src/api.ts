@@ -54,6 +54,8 @@ export interface ApiResponse {
   status: number;
   url: string;
   contentType: string;
+  /** Retry-After header: seconds, or an HTTP date. */
+  retryAfter?: string;
   text: string;
   /** Parsed body when the response was JSON. */
   json?: unknown;
@@ -93,7 +95,7 @@ function headersFor(config: ApiConfig, request: ApiRequest): Record<string, stri
   return headers;
 }
 
-function describeBody(parsed: unknown, text: string): string | undefined {
+function describeBody(parsed: unknown, text: string, status: number): string | undefined {
   if (parsed && typeof parsed === 'object') {
     const record = parsed as Record<string, unknown>;
     const parts: string[] = [];
@@ -102,8 +104,8 @@ function describeBody(parsed: unknown, text: string): string | undefined {
       if (typeof value === 'string' && value && !parts.includes(value)) parts.push(value);
     }
     if (typeof record.code === 'string') parts.push(`code ${record.code}`);
-    const retryAfter = record.retryAfter;
-    if (typeof retryAfter === 'number') parts.push(`retry after ${retryAfter}s`);
+    // For a 429, rateLimitHint gives the wait.
+    if (status !== 429 && typeof record.retryAfter === 'number') parts.push(`retry after ${record.retryAfter}s`);
     if (parts.length > 0) return parts.join('; ');
   }
   const trimmed = text.replace(/\s+/g, ' ').trim();
@@ -130,13 +132,23 @@ function describePayment(parsed: unknown, url: string): string {
   );
 }
 
+/** What to do about a 429: how long to wait, and how to get a higher limit. */
+function rateLimitHint(response: ApiResponse): string {
+  const body = (response.json && typeof response.json === 'object' ? response.json : {}) as { retryAfter?: unknown };
+  const wait = response.retryAfter ?? (typeof body.retryAfter === 'number' ? String(body.retryAfter) : undefined);
+  const when = wait
+    ? `Retry-After: ${/^\d+$/.test(wait) ? `${wait} seconds` : wait}. Wait that long before the next call`
+    : 'The API sent no Retry-After, so wait a few minutes before the next call';
+  return ` The API rate limit for this client was reached. ${when}, or set CRYPTO_NEWS_API_KEY to a key from https://cryptocurrency.cv/keys for a higher limit.`;
+}
+
 function failureMessage(request: ApiRequest, response: ApiResponse): string {
   const label = `${request.method ?? 'GET'} ${request.path}`;
   if (response.status === 402) return describePayment(response.json, response.url);
-  const detail = describeBody(response.json, response.text);
+  const detail = describeBody(response.json, response.text, response.status);
   const hint =
     response.status === 429
-      ? ' The API rate limit for this client was hit; wait and retry, or set CRYPTO_NEWS_API_KEY for a higher quota.'
+      ? rateLimitHint(response)
       : response.status === 401 || response.status === 403
         ? ' Check CRYPTO_NEWS_API_KEY if the endpoint needs a key.'
         : response.status === 404
@@ -173,7 +185,8 @@ async function attempt(config: ApiConfig, request: ApiRequest): Promise<ApiRespo
       json = undefined;
     }
   }
-  return { status: response.status, url, contentType, text, json };
+  const retryAfter = response.headers.get('retry-after')?.trim() || undefined;
+  return { status: response.status, url, contentType, retryAfter, text, json };
 }
 
 function networkMessage(config: ApiConfig, request: ApiRequest, error: unknown, url: string): string {

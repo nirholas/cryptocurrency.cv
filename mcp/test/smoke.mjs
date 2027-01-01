@@ -25,8 +25,30 @@ const live = process.argv.includes('--live');
 const pkg = JSON.parse(readFileSync(path.join(root, 'package.json'), 'utf8'));
 const serverJson = JSON.parse(readFileSync(path.join(root, '..', 'server.json'), 'utf8'));
 
-const { TOOLS, TOOL_GROUPS } = await import(path.join(root, 'dist/tools.js'));
-const { MAX_RESULT_CHARS, toResultText } = await import(path.join(root, 'dist/api.js'));
+/** Names the hosted endpoint lists, read from its registry in the main app. */
+const HOSTED_NAMES = [
+  ...readFileSync(path.join(root, '..', 'src/lib/mcp/tools.ts'), 'utf8').matchAll(/^ {4}name: '([a-z0-9_]+)',$/gm),
+].map((match) => match[1]);
+
+/** Names before 4.3.0, mapped to the current ones. */
+const RENAMED = {
+  get_latest_news: 'get_crypto_news',
+  search_news: 'search_crypto_news',
+  get_sentiment: 'get_ai_sentiment',
+  get_fear_greed: 'get_fear_greed_index',
+  get_coin_prices: 'get_crypto_prices',
+  get_top_coins: 'get_market_coins',
+  get_stablecoins: 'get_stablecoin_data',
+  get_layer2_data: 'get_l2_data',
+  get_macro_indicators: 'get_macro_data',
+  summarize_news: 'get_ai_summary',
+  ask_crypto: 'ask_crypto_question',
+  get_ai_brief: 'get_ai_market_brief',
+  get_rss_feeds: 'get_rss_feed',
+};
+
+const { CURRENT_TOOLS, TOOLS, TOOL_GROUPS } = await import(path.join(root, 'dist/tools.js'));
+const { apiRequest, MAX_RESULT_CHARS, toResultText } = await import(path.join(root, 'dist/api.js'));
 
 let failures = 0;
 function check(name, fn) {
@@ -56,6 +78,20 @@ console.log('registry');
 check('every tool has a unique name', () => {
   const names = TOOLS.map((tool) => tool.name);
   assert.equal(new Set(names).size, names.length);
+});
+
+check('has the 69 tools of the hosted endpoint, and no others', () => {
+  assert.equal(HOSTED_NAMES.length, 69);
+  assert.deepEqual(CURRENT_TOOLS.map((tool) => tool.name).sort(), [...HOSTED_NAMES].sort());
+});
+
+check('the 13 earlier names are registered next to the current ones', () => {
+  const names = new Set(TOOLS.map((tool) => tool.name));
+  for (const [earlier, current] of Object.entries(RENAMED)) {
+    assert.ok(names.has(earlier), `${earlier} is gone`);
+    assert.ok(names.has(current), `${current} is missing`);
+  }
+  assert.equal(TOOLS.length, HOSTED_NAMES.length + Object.keys(RENAMED).length);
 });
 
 check('every tool has a title, description, group and input schema', () => {
@@ -101,6 +137,22 @@ check('an oversized result is cut to valid JSON', () => {
   assert.equal(parsed._originalItems, 1_000);
   assert.equal(parsed.sources.length, parsed._returnedItems);
 });
+
+{
+  const realFetch = globalThis.fetch;
+  const messageFor = async (headers) => {
+    globalThis.fetch = async () => Response.json({ error: 'Too many requests' }, { status: 429, headers });
+    const config = { baseUrl: 'https://example.test', timeoutMs: 1_000 };
+    return apiRequest(config, { path: '/api/news' }).then(() => '', (error) => error.message);
+  };
+  const withHeader = await messageFor({ 'Retry-After': '120' });
+  const without = await messageFor({});
+  globalThis.fetch = realFetch;
+  check('a 429 says how long to wait and how to raise the limit', () => {
+    assert.match(withHeader, /Retry-After: 120 seconds/);
+    for (const message of [withHeader, without]) assert.match(message, /Retry-After.*CRYPTO_NEWS_API_KEY/);
+  });
+}
 
 // ---------------------------------------------------------------------------
 // Protocol round-trip against the built server
@@ -165,6 +217,8 @@ try {
   const tools = await call('tools/list');
   check('tools/list matches the registry', () => {
     assert.equal(tools.result.tools.length, TOOLS.length);
+    const listed = new Set(tools.result.tools.map((tool) => tool.name));
+    assert.deepEqual(HOSTED_NAMES.filter((name) => !listed.has(name)), []);
     for (const tool of tools.result.tools) {
       assert.ok(tool.inputSchema, `${tool.name} has no inputSchema`);
       assert.equal(tool.inputSchema.type, 'object');
@@ -215,5 +269,5 @@ try {
   await once(child, 'exit').catch(() => {});
 }
 
-console.log(failures === 0 ? `\nall checks passed (${TOOLS.length} tools)` : `\n${failures} check(s) failed`);
+console.log(failures === 0 ? `\nall checks passed (${CURRENT_TOOLS.length} tools, ${TOOLS.length - CURRENT_TOOLS.length} earlier names)` : `\n${failures} check(s) failed`);
 process.exit(failures === 0 ? 0 : 1);

@@ -18,7 +18,8 @@ export type ToolGroup =
   | 'Reference'
   | 'AI'
   | 'Feeds & Discovery'
-  | 'Provenance';
+  | 'Provenance'
+  | 'Earlier names';
 
 export interface ToolContext {
   config: ApiConfig;
@@ -68,6 +69,17 @@ const limit = (max: number, def: number, what = 'items') =>
 const coinId = (what: string) =>
   z.string().min(1).max(64).regex(/^[a-z0-9-]+$/, 'CoinGecko ids are lowercase, e.g. "bitcoin"').describe(what);
 
+const feedSlug = (note: string) =>
+  z
+    .string()
+    .max(32)
+    .regex(/^[a-z0-9_-]+$/, 'Feed slugs are lowercase, e.g. "bitcoin"')
+    .default('all')
+    .describe(`Feed slug, e.g. ${RSS_FEED_EXAMPLES.join(', ')}. ${note}`);
+
+const fetchFeed = (ctx: ToolContext, feed: string, max: number): Promise<string> =>
+  ctx.getText('/api/rss', { feed, limit: max }, 'application/rss+xml, application/xml, text/xml');
+
 interface SourceRow {
   key?: string;
   id?: string;
@@ -112,9 +124,10 @@ function trimOptions(response: unknown, max: number): unknown {
   return { ...result, meta: { ...(isObject(result.meta) ? result.meta : {}), trimmed } };
 }
 
-export const TOOLS: ReadonlyArray<ToolDefinition> = [
+/** The tools, under the names the hosted endpoint (`src/lib/mcp/tools.ts` in the main repo) lists. */
+export const CURRENT_TOOLS: ReadonlyArray<ToolDefinition> = [
   define({
-    name: 'get_latest_news',
+    name: 'get_crypto_news',
     title: 'Latest crypto news',
     description:
       'Latest crypto headlines from 300+ sources (CoinDesk, The Block, Decrypt, Bloomberg, Reuters and more). Filter by category or source, sort by AI impact score, or restrict to the curated tier-1 homepage feed.',
@@ -154,20 +167,65 @@ export const TOOLS: ReadonlyArray<ToolDefinition> = [
     run: (a, ctx) => ctx.get('/api/breaking', { lang: a.lang === 'en' ? undefined : a.lang }),
   }),
   define({
-    name: 'search_news',
+    name: 'search_crypto_news',
     title: 'Search news',
     description:
       'Full-text search across every indexed article. Pass a topic, coin, company or event. Set semantic=true for embedding-based search that matches meaning rather than exact words.',
     group: 'News',
     endpoint: 'GET /api/search',
     input: {
-      query: z.string().min(1).max(500).describe('Search query, e.g. "ethereum ETF approval"'),
+      keywords: z.string().min(1).max(500).describe('Search keywords, e.g. "ethereum ETF approval"'),
       limit: limit(100, 10, 'results'),
       type: z.enum(['news', 'coins', 'all']).default('news').describe('Search news articles, coins, or both'),
       semantic: z.boolean().default(false).describe('Use semantic (embedding) search instead of keyword matching'),
     },
     run: (a, ctx) =>
-      ctx.get('/api/search', { q: a.query, limit: a.limit, type: a.type, semantic: a.semantic ? 'true' : undefined }),
+      ctx.get('/api/search', { q: a.keywords, limit: a.limit, type: a.type, semantic: a.semantic ? 'true' : undefined }),
+  }),
+  define({
+    name: 'get_bitcoin_news',
+    title: 'Bitcoin news',
+    description: 'Bitcoin-specific news: BTC, Lightning Network, miners, ordinals. Free.',
+    group: 'News',
+    endpoint: 'GET /api/bitcoin',
+    input: { limit: limit(30, 10, 'articles') },
+    run: (a, ctx) => ctx.get('/api/bitcoin', { limit: a.limit }),
+  }),
+  define({
+    name: 'get_ethereum_news',
+    title: 'Ethereum news',
+    description: 'Ethereum-specific news: ETH, L2s, EIPs, staking, dApps. Free.',
+    group: 'News',
+    endpoint: 'GET /api/news?category=ethereum',
+    input: { limit: limit(30, 10, 'articles') },
+    run: (a, ctx) => ctx.get('/api/news', { category: 'ethereum', limit: a.limit }),
+  }),
+  define({
+    name: 'get_altcoin_news',
+    title: 'Altcoin news',
+    description: 'News about alternative Layer-1 chains and altcoins (non-BTC/ETH ecosystems). Free.',
+    group: 'News',
+    endpoint: 'GET /api/news?category=altl1',
+    input: { limit: limit(30, 10, 'articles') },
+    run: (a, ctx) => ctx.get('/api/news', { category: 'altl1', limit: a.limit }),
+  }),
+  define({
+    name: 'get_defi_news',
+    title: 'DeFi news',
+    description: 'DeFi-specific news: yield farming, DEXs, lending, protocols. Free.',
+    group: 'News',
+    endpoint: 'GET /api/defi',
+    input: { limit: limit(30, 10, 'articles') },
+    run: (a, ctx) => ctx.get('/api/defi', { limit: a.limit }),
+  }),
+  define({
+    name: 'get_nft_news',
+    title: 'NFT news',
+    description: 'NFT news articles: collections, marketplaces, drops, digital art. Free.',
+    group: 'News',
+    endpoint: 'GET /api/search?q=NFT&type=news',
+    input: { limit: limit(30, 10, 'articles') },
+    run: (a, ctx) => ctx.get('/api/search', { q: 'NFT', type: 'news', limit: a.limit }),
   }),
   define({
     name: 'get_article',
@@ -286,7 +344,7 @@ export const TOOLS: ReadonlyArray<ToolDefinition> = [
   define({
     name: 'list_categories',
     title: 'News categories',
-    description: 'Every news category the API understands, with source counts. Use the ids as the category argument of get_latest_news.',
+    description: 'Every news category the API understands, with source counts. Use the ids as the category argument of get_crypto_news.',
     group: 'News',
     endpoint: 'GET /api/news/categories',
     input: {},
@@ -319,7 +377,7 @@ export const TOOLS: ReadonlyArray<ToolDefinition> = [
     run: (a, ctx) => ctx.get('/api/narratives', { limit: a.limit, emerging: a.emerging ? 'true' : undefined }),
   }),
   define({
-    name: 'get_sentiment',
+    name: 'get_ai_sentiment',
     title: 'News sentiment',
     description: 'AI sentiment for one asset or the whole market: score, confidence, and the headlines that drove it.',
     group: 'Analysis',
@@ -376,9 +434,30 @@ export const TOOLS: ReadonlyArray<ToolDefinition> = [
     },
     run: (a, ctx) => ctx.get('/api/social/sentiment', { coin: a.coin }),
   }),
+  define({
+    name: 'get_crypto_stats',
+    title: 'News statistics',
+    description: 'News analytics: articles per source, hourly distribution, category breakdown. Free.',
+    group: 'Analysis',
+    endpoint: 'GET /api/stats',
+    input: {},
+    run: (_a, ctx) => ctx.get('/api/stats'),
+  }),
+  define({
+    name: 'get_predictions',
+    title: 'Prediction markets',
+    description: 'Prediction markets (Polymarket) about a coin that resolve within a timeframe, with their odds. Free.',
+    group: 'Analysis',
+    endpoint: 'GET /api/predictions',
+    input: {
+      coin: z.string().max(16).default('btc').describe('Coin symbol (btc, eth, sol, ...)'),
+      timeframe: z.enum(['24h', '7d', '30d', '90d']).default('7d').describe('Prediction horizon'),
+    },
+    run: (a, ctx) => ctx.get('/api/predictions', { coin: a.coin, timeframe: a.timeframe }),
+  }),
 
   define({
-    name: 'get_fear_greed',
+    name: 'get_fear_greed_index',
     title: 'Fear & Greed index',
     description: 'Crypto Fear & Greed Index (0 = extreme fear, 100 = extreme greed) with daily history.',
     group: 'Market',
@@ -398,7 +477,7 @@ export const TOOLS: ReadonlyArray<ToolDefinition> = [
     run: (_a, ctx) => ctx.get('/api/global'),
   }),
   define({
-    name: 'get_coin_prices',
+    name: 'get_crypto_prices',
     title: 'Coin prices (batch)',
     description: 'Live USD prices with 24h change for any list of CoinGecko coin ids.',
     group: 'Market',
@@ -409,7 +488,7 @@ export const TOOLS: ReadonlyArray<ToolDefinition> = [
     run: (a, ctx) => ctx.get('/api/prices', { coins: a.coins }),
   }),
   define({
-    name: 'get_top_coins',
+    name: 'get_market_coins',
     title: 'Top coins by market cap',
     description: 'Ranked coin table: price, market cap, volume, supply, 24h/7d change. Up to 250 coins.',
     group: 'Market',
@@ -509,6 +588,15 @@ export const TOOLS: ReadonlyArray<ToolDefinition> = [
     input: {},
     run: (_a, ctx) => ctx.get('/api/market/dominance'),
   }),
+  define({
+    name: 'get_alerts',
+    title: 'Market alerts',
+    description: 'What needs attention now: the largest 24-hour price moves and breaking news, each with a severity. Free.',
+    group: 'Market',
+    endpoint: 'GET /api/alerts',
+    input: {},
+    run: (_a, ctx) => ctx.get('/api/alerts'),
+  }),
 
   define({
     name: 'get_defi_overview',
@@ -547,7 +635,7 @@ export const TOOLS: ReadonlyArray<ToolDefinition> = [
       }),
   }),
   define({
-    name: 'get_stablecoins',
+    name: 'get_stablecoin_data',
     title: 'Stablecoins',
     description: 'Stablecoin market caps, peg status and 24h/7d supply changes, optionally broken down by chain.',
     group: 'DeFi',
@@ -571,7 +659,7 @@ export const TOOLS: ReadonlyArray<ToolDefinition> = [
     run: (a, ctx) => ctx.get('/api/dex-volumes', { chain: a.chain, top: a.top }),
   }),
   define({
-    name: 'get_layer2_data',
+    name: 'get_l2_data',
     title: 'Layer 2 data',
     description: 'TVL, activity and stats for Ethereum layer 2 networks (Arbitrum, Base, Optimism, zkSync and more).',
     group: 'DeFi',
@@ -783,6 +871,15 @@ export const TOOLS: ReadonlyArray<ToolDefinition> = [
     },
   }),
   define({
+    name: 'get_api_health',
+    title: 'API health',
+    description: 'Health status of the cryptocurrency.cv API and its data sources. Free.',
+    group: 'Reference',
+    endpoint: 'GET /api/health',
+    input: {},
+    run: (_a, ctx) => ctx.get('/api/health'),
+  }),
+  define({
     name: 'get_source_health',
     title: 'API and source health',
     description: 'Health of the API and each upstream feed: status, latency, last successful fetch, failing sources.',
@@ -792,7 +889,7 @@ export const TOOLS: ReadonlyArray<ToolDefinition> = [
     run: (_a, ctx) => ctx.get('/api/health'),
   }),
   define({
-    name: 'get_macro_indicators',
+    name: 'get_macro_data',
     title: 'Macro indicators',
     description: 'Macro backdrop for crypto: Federal Reserve rate, Treasury yields and other headline indicators, with a risk-appetite reading.',
     group: 'Reference',
@@ -815,7 +912,7 @@ export const TOOLS: ReadonlyArray<ToolDefinition> = [
   }),
 
   define({
-    name: 'summarize_news',
+    name: 'get_ai_summary',
     title: 'AI news summary',
     description: 'AI-written summary of the latest articles, optionally for one source, as a brief, detailed prose or bullet points.',
     group: 'AI',
@@ -829,7 +926,7 @@ export const TOOLS: ReadonlyArray<ToolDefinition> = [
     run: (a, ctx) => ctx.get('/api/summarize', { limit: a.limit, source: a.source, style: a.style }),
   }),
   define({
-    name: 'ask_crypto',
+    name: 'ask_crypto_question',
     title: 'Ask a question',
     description: 'Ask a natural-language question about crypto news and markets; the answer is grounded in current articles and cites its sources.',
     group: 'AI',
@@ -842,7 +939,7 @@ export const TOOLS: ReadonlyArray<ToolDefinition> = [
     run: (a, ctx) => ctx.post('/api/ask', { question: a.question, context: a.context }),
   }),
   define({
-    name: 'get_ai_brief',
+    name: 'get_ai_market_brief',
     title: 'AI market brief',
     description: 'AI-generated daily market brief: price action, sentiment, key stories and what to watch.',
     group: 'AI',
@@ -855,36 +952,16 @@ export const TOOLS: ReadonlyArray<ToolDefinition> = [
   }),
 
   define({
-    name: 'get_rss_feeds',
-    title: 'RSS feed URLs',
-    description:
-      'RSS, Atom and OPML feed URLs, one feed per news category plus "all". Pass fetch=true to return the XML of the chosen feed instead of the list of URLs.',
+    name: 'get_rss_feed',
+    title: 'RSS feed',
+    description: 'RSS feed (XML) for a news category, for subscribing in a feed reader. Free.',
     group: 'Feeds & Discovery',
-    endpoint: 'GET /api/feeds | GET /api/rss',
+    endpoint: 'GET /api/rss',
     input: {
-      feed: z
-        .string()
-        .max(32)
-        .regex(/^[a-z0-9_-]+$/, 'Feed slugs are lowercase, e.g. "bitcoin"')
-        .default('all')
-        .describe(`Feed slug, e.g. ${RSS_FEED_EXAMPLES.join(', ')}. The URL list names every slug`),
-      fetch: z.boolean().default(false).describe('Download the RSS XML for the chosen feed'),
-      limit: limit(50, 20, 'items when fetching'),
+      feed: feedSlug('An unknown slug returns the full list'),
+      limit: limit(50, 20, 'items'),
     },
-    run: async (a, ctx) => {
-      if (a.fetch) {
-        return ctx.getText('/api/rss', { feed: a.feed, limit: a.limit }, 'application/rss+xml, application/xml, text/xml');
-      }
-      const base = ctx.config.baseUrl;
-      const { feeds = [] } = (await ctx.get('/api/feeds')) as { feeds?: Array<{ slug: string; name?: string }> };
-      const urls = feeds.map(({ slug, name }) => ({
-        feed: slug,
-        name,
-        rss: `${base}/api/rss?feed=${slug}`,
-        atom: `${base}/api/atom?feed=${slug}`,
-      }));
-      return { selected: urls.find(({ feed }) => feed === a.feed), feeds: urls, opml: `${base}/api/opml` };
-    },
+    run: (a, ctx) => fetchFeed(ctx, a.feed, a.limit),
   }),
   define({
     name: 'list_endpoints',
@@ -920,7 +997,7 @@ export const TOOLS: ReadonlyArray<ToolDefinition> = [
     name: 'get_stories',
     title: 'Stories, deduplicated with provenance',
     description:
-      'The news collapsed into events instead of headlines. One entry per story, with the outlet credited with publishing first and every outlet that followed, including how far behind each was. Use this instead of get_latest_news when the question is "what happened" rather than "what was published", when you need to avoid counting one event forty times, or when you want to know who broke something. Each story carries a confidence level and a plain-English reason; attribution rests on publisher timestamps, and a story whose timing cannot be verified reports originator: null rather than guessing.',
+      'The news collapsed into events instead of headlines. One entry per story, with the outlet credited with publishing first and every outlet that followed, including how far behind each was. Use this instead of get_crypto_news when the question is "what happened" rather than "what was published", when you need to avoid counting one event forty times, or when you want to know who broke something. Each story carries a confidence level and a plain-English reason; attribution rests on publisher timestamps, and a story whose timing cannot be verified reports originator: null rather than guessing.',
     group: 'Provenance',
     endpoint: 'GET /api/stories',
     input: {
@@ -962,6 +1039,23 @@ export const TOOLS: ReadonlyArray<ToolDefinition> = [
         .describe('Story id from get_stories'),
     },
     run: (a, ctx) => ctx.get(`/api/stories/${encodeURIComponent(a.id)}`),
+  }),
+  define({
+    name: 'find_original_sources',
+    title: 'Where a story came from',
+    description:
+      'Trace where a story came from: the outlet that published it first, or the agency, company, research firm or social post the article credits. Free.',
+    group: 'Provenance',
+    endpoint: 'GET /api/origins',
+    input: {
+      limit: limit(50, 10, 'articles'),
+      search: z.string().max(200).optional().describe('Search query to filter articles'),
+      source_type: z
+        .enum(['official', 'press-release', 'social', 'blog', 'government', 'media', 'research'])
+        .optional()
+        .describe('Filter by origin type'),
+    },
+    run: (a, ctx) => ctx.get('/api/origins', { limit: a.limit, q: a.search, source_type: a.source_type }),
   }),
   define({
     name: 'get_source_leaderboard',
@@ -1006,9 +1100,78 @@ export const TOOLS: ReadonlyArray<ToolDefinition> = [
   }),
 ];
 
+/** A tool under the name it had before 4.3.0, with whatever worked differently then. */
+function earlierName<Shape extends z.ZodRawShape>(
+  name: string,
+  current: string,
+  differences: Partial<Pick<ToolDefinition<Shape>, 'endpoint' | 'input' | 'run'>> & { note?: string } = {},
+): ToolDefinition {
+  const tool = CURRENT_TOOLS.find((candidate) => candidate.name === current);
+  if (!tool) throw new Error(`${name} stands for ${current}, which does not exist`);
+  const { note, ...overrides } = differences;
+  return {
+    ...tool,
+    ...(overrides as Partial<ToolDefinition>),
+    name,
+    group: 'Earlier names',
+    description: `Earlier name of ${current}, kept for existing setups. ${note ?? 'Same arguments and answer.'}`,
+  };
+}
+
+const { keywords: searchKeywords, ...searchFilters } = CURRENT_TOOLS.find(
+  (tool) => tool.name === 'search_crypto_news',
+)!.input;
+
+/**
+ * Names used before 4.3.0. They are listed like any other tool, because clients
+ * only call what tools/list names and saved permissions refer to these names.
+ */
+export const EARLIER_NAMES: ReadonlyArray<ToolDefinition> = [
+  earlierName('get_latest_news', 'get_crypto_news'),
+  earlierName('search_news', 'search_crypto_news', {
+    note: 'Takes query instead of keywords.',
+    input: { query: searchKeywords!, ...searchFilters },
+    run: ({ query, ...filters }, ctx) => getTool('search_crypto_news')!.run({ keywords: query, ...filters }, ctx),
+  }),
+  earlierName('get_sentiment', 'get_ai_sentiment'),
+  earlierName('get_fear_greed', 'get_fear_greed_index'),
+  earlierName('get_coin_prices', 'get_crypto_prices'),
+  earlierName('get_top_coins', 'get_market_coins'),
+  earlierName('get_stablecoins', 'get_stablecoin_data'),
+  earlierName('get_layer2_data', 'get_l2_data'),
+  earlierName('get_macro_indicators', 'get_macro_data'),
+  earlierName('summarize_news', 'get_ai_summary'),
+  earlierName('ask_crypto', 'ask_crypto_question'),
+  earlierName('get_ai_brief', 'get_ai_market_brief'),
+  earlierName('get_rss_feeds', 'get_rss_feed', {
+    note: 'Lists the RSS, Atom and OPML feed URLs, or returns the XML of the chosen feed with fetch=true.',
+    endpoint: 'GET /api/feeds | GET /api/rss',
+    input: {
+      feed: feedSlug('The URL list names every slug'),
+      fetch: z.boolean().default(false).describe('Download the RSS XML for the chosen feed'),
+      limit: limit(50, 20, 'items when fetching'),
+    },
+    run: async (a, ctx) => {
+      if (a.fetch) return fetchFeed(ctx, a.feed, a.limit);
+      const base = ctx.config.baseUrl;
+      const { feeds = [] } = (await ctx.get('/api/feeds')) as { feeds?: Array<{ slug: string; name?: string }> };
+      const urls = feeds.map(({ slug, name }) => ({
+        feed: slug,
+        name,
+        rss: `${base}/api/rss?feed=${slug}`,
+        atom: `${base}/api/atom?feed=${slug}`,
+      }));
+      return { selected: urls.find(({ feed }) => feed === a.feed), feeds: urls, opml: `${base}/api/opml` };
+    },
+  }),
+];
+
+/** Everything the server registers. */
+export const TOOLS: ReadonlyArray<ToolDefinition> = [...CURRENT_TOOLS, ...EARLIER_NAMES];
+
 export const TOOL_GROUPS: ReadonlyArray<ToolGroup> = [
   'News', 'Analysis', 'Market', 'DeFi', 'Derivatives', 'On-chain', 'Reference', 'AI', 'Feeds & Discovery',
-  'Provenance',
+  'Provenance', 'Earlier names',
 ];
 
 export function getTool(name: string): ToolDefinition | undefined {

@@ -49,11 +49,15 @@ import {
   MCP_SERVER_NAME,
   MCP_SERVER_VERSION,
   FREE_MCP_TOOLS,
+  InvalidArgumentError,
   MCP_TOOLS,
   PAYMENT_META,
   executeTool,
   getTool,
+  resolveArgs,
   toolDescriptor,
+  type ToolArgs,
+  type ToolDefinition,
 } from '@/lib/mcp/tools';
 import { getClientIp } from '@/middleware/config';
 import { RELAYED_IP_HEADER, signRelayedIp } from '@/middleware/first-party';
@@ -138,7 +142,7 @@ const PROMPTS: readonly PromptDefinition[] = [
         '2. get_coin_detail for current market data and get_price_chart (range="30d") for the trend; summarise the 7d and 30d move.',
         `3. search_crypto_news (keywords=coin name, limit=15)${free ? '' : ' and get_ai_sentiment (asset=ticker)'} for the news picture.`,
         '4. get_funding_rates (symbol=<TICKER>USDT) and get_derivatives for positioning, if the coin has perps.',
-        "5. get_token_unlocks (project=coin) for supply overhangs and get_whale_alerts (coin=ticker, only for eth, usdt, usdc and btc) for large flows.",
+        "5. get_token_unlocks (project=coin) for supply overhangs and get_whale_alerts (coin=ticker, only for btc and eth) for large flows.",
         '',
         'Deliver: what the coin is and why it is in the news; price and volume context with numbers; the three most important recent developments with sources; sentiment and positioning; supply and unlock risks; and a balanced bull/bear summary. Every claim must trace to a tool result.',
       ].join('\n'),
@@ -181,15 +185,53 @@ function buildPrompt(prompt: PromptDefinition, free: boolean, given: Record<stri
   return prompt.build(args, free);
 }
 
-function apiBase(): string {
-  return process.env.NEXT_PUBLIC_APP_URL || DEFAULT_API_BASE;
+/** First value of a header that each proxy on the way may have added to. */
+const forwarded = (request: Pick<Request, 'headers'>, name: string): string | undefined =>
+  request.headers.get(name)?.split(',')[0].trim() || undefined;
+
+/**
+ * The origin in the forwarded headers, if the operator listed it in
+ * X402_ALLOWED_ORIGINS. Any client can send these headers, and this server
+ * fetches from the result and returns what it gets, so an unlisted host would
+ * let a caller aim those requests anywhere, private networks included.
+ */
+function forwardedOrigin(request: Pick<Request, 'url' | 'headers'>): string | undefined {
+  const host = forwarded(request, 'x-forwarded-host');
+  if (!host) return undefined;
+  const protocol = forwarded(request, 'x-forwarded-proto') ?? new URL(request.url).protocol.replace(':', '');
+  if (protocol !== 'http' && protocol !== 'https') return undefined;
+  const claimed = `${protocol}://${host}`;
+  if (!URL.canParse(claimed)) return undefined;
+  const isAllowed = (process.env.X402_ALLOWED_ORIGINS ?? '').split(',').some((entry) => {
+    const allowed = entry.trim();
+    const url = allowed.includes('://') ? allowed : `${protocol}://${allowed}`;
+    return URL.canParse(url) && new URL(url).host === new URL(claimed).host;
+  });
+  return isAllowed ? new URL(claimed).origin : undefined;
 }
 
-async function readLlmsTxt(): Promise<string> {
+/**
+ * Where tool calls and documents are fetched from: the configured address,
+ * else the server that received the request, so that a local or staging server
+ * never answers with production data.
+ */
+export function resolveApiBase(request?: Pick<Request, 'url' | 'headers'>): string {
+  if (process.env.NEXT_PUBLIC_APP_URL) return process.env.NEXT_PUBLIC_APP_URL;
+  if (!request) return DEFAULT_API_BASE;
+  const fromProxy = forwardedOrigin(request);
+  if (fromProxy) return fromProxy;
+  const url = new URL(request.url);
+  // Behind a TLS proxy Next.js reports its own listener as https://localhost:3000,
+  // but `next start` only speaks http.
+  if (process.env.NODE_ENV === 'production' && url.port === (process.env.PORT || '3000')) url.protocol = 'http:';
+  return url.origin;
+}
+
+async function readLlmsTxt(apiBase: string): Promise<string> {
   try {
     return await readFile(path.join(process.cwd(), 'public', 'llms.txt'), 'utf8');
   } catch {
-    const response = await fetch(new URL('/llms.txt', apiBase()), {
+    const response = await fetch(new URL('/llms.txt', apiBase), {
       headers: { 'User-Agent': USER_AGENT, Accept: 'text/plain' },
       signal: AbortSignal.timeout(DEFAULT_TIMEOUT_MS),
     });
@@ -198,8 +240,8 @@ async function readLlmsTxt(): Promise<string> {
   }
 }
 
-async function readOpenApi(): Promise<string> {
-  const response = await fetch(new URL('/api/openapi.json', apiBase()), {
+async function readOpenApi(apiBase: string): Promise<string> {
+  const response = await fetch(new URL('/api/openapi.json', apiBase), {
     headers: { 'User-Agent': USER_AGENT, Accept: 'application/json' },
     signal: AbortSignal.timeout(DEFAULT_TIMEOUT_MS),
   });
@@ -213,13 +255,23 @@ function callerKey(request: Request): Record<string, string> {
   return key?.startsWith('cda_') ? { 'X-API-Key': key } : {};
 }
 
+/** Refuses a call with bad arguments before anything is fetched or paid for. */
+function checkArgs(tool: ToolDefinition, args: ToolArgs): void {
+  try {
+    resolveArgs(tool, args);
+  } catch (error) {
+    if (error instanceof InvalidArgumentError) throw new McpError(ErrorCode.InvalidParams, error.message);
+    throw error;
+  }
+}
+
 const INSTRUCTIONS =
   'Crypto news and market data from cryptocurrency.cv. Free tools cover headlines, prices, fear & greed, trending topics, unlocks and exchanges. Coin ids are CoinGecko ids (bitcoin, ethereum); use search_coins to resolve a ticker. Tools marked x402 cost $0.01 per answer: an unpaid call returns the x402 payment requirements, and the same call with the signed payment in _meta["x402/payment"] returns the answer. A failed answer is not charged.';
 
 const FREE_INSTRUCTIONS =
   'Crypto news and market data from cryptocurrency.cv: headlines, search, prices, fear & greed, trending topics, DeFi, derivatives, on-chain data, unlocks and exchanges. Every tool is free, read-only and works without an account. Coin ids are CoinGecko ids (bitcoin, ethereum); use search_coins to resolve a ticker.';
 
-function createServer(free: boolean, clientIp: string, apiKey: Record<string, string>): Server {
+function createServer(free: boolean, clientIp: string, apiKey: Record<string, string>, apiBase: string): Server {
   const tools = free ? FREE_MCP_TOOLS : MCP_TOOLS;
   const server = new Server(
     { name: MCP_SERVER_NAME, version: MCP_SERVER_VERSION },
@@ -238,8 +290,10 @@ function createServer(free: boolean, clientIp: string, apiKey: Record<string, st
     if (!tool) {
       return { content: [{ type: 'text', text: `Unknown tool: ${request.params.name}` }], isError: true };
     }
-    const result = await executeTool(tool, request.params.arguments ?? {}, {
-      apiBase: apiBase(),
+    const args = request.params.arguments ?? {};
+    checkArgs(tool, args);
+    const result = await executeTool(tool, args, {
+      apiBase,
       userAgent: USER_AGENT,
       ...(free ? { freeOnly: true } : { payment: request.params._meta?.[PAYMENT_META] }),
       headers: { ...apiKey, [RELAYED_IP_HEADER]: await signRelayedIp(clientIp) },
@@ -256,10 +310,10 @@ function createServer(free: boolean, clientIp: string, apiKey: Record<string, st
     server.setRequestHandler(ReadResourceRequestSchema, async (request) => {
       const { uri } = request.params;
       if (uri === RESOURCES[0].uri) {
-        return { contents: [{ uri, mimeType: RESOURCES[0].mimeType, text: await readLlmsTxt() }] };
+        return { contents: [{ uri, mimeType: RESOURCES[0].mimeType, text: await readLlmsTxt(apiBase) }] };
       }
       if (uri === RESOURCES[1].uri) {
-        return { contents: [{ uri, mimeType: RESOURCES[1].mimeType, text: await readOpenApi() }] };
+        return { contents: [{ uri, mimeType: RESOURCES[1].mimeType, text: await readOpenApi(apiBase) }] };
       }
       throw new Error(`Unknown resource: ${uri}`);
     });
@@ -288,7 +342,7 @@ function withCors(response: Response): Response {
 }
 
 async function handle(request: Request, free: boolean): Promise<Response> {
-  const server = createServer(free, getClientIp(request), callerKey(request));
+  const server = createServer(free, getClientIp(request), callerKey(request), resolveApiBase(request));
   const transport = new WebStandardStreamableHTTPServerTransport({
     sessionIdGenerator: undefined,
     enableJsonResponse: true,
