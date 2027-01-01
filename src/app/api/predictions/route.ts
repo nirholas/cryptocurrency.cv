@@ -22,6 +22,7 @@ import {
   createPrediction,
   getUserPredictions,
   getAssetPredictions,
+  getPrediction,
   getMarketPredictions,
   resolvePrediction,
   cancelPrediction,
@@ -35,16 +36,54 @@ import {
   type PredictionTimeframe,
   type PredictionStatus,
 } from '@/lib/predictions';
+import { isAdminAuthorized } from '@/lib/admin-auth';
+import { getSession } from '@/lib/auth/session';
+import { isCronRequest } from '@/lib/cron-auth';
 import { checkRateLimitFromRequest, getRateLimitErrorResponse } from '@/lib/ratelimit';
 import { toTicker } from '@/lib/ai-provider';
-import { intParam } from '@/lib/query-params';
+import { intParam, optionalNumParam } from '@/lib/query-params';
 import { readJsonBody } from '@/lib/json-body';
+
+// =============================================================================
+// AUTHORIZATION
+// =============================================================================
+
+interface Caller {
+  /** The signed-in user or the API key. Null when the request proves neither. */
+  userId: string | null;
+  /** Holds the admin key or the cron secret. */
+  isOperator: boolean;
+}
+
+/** Who is calling, from verified credentials only: nothing in the query or body counts. */
+async function identifyCaller(request: NextRequest): Promise<Caller> {
+  const isOperator =
+    isAdminAuthorized(request) ||
+    // Without a secret, isCronRequest accepts everyone on a development server.
+    (Boolean(process.env.CRON_SECRET) && isCronRequest(request));
+
+  const session = await getSession();
+  if (session) return { userId: session.userId, isOperator };
+
+  // The same headers the API key middleware reads.
+  const apiKey =
+    request.headers.get('x-api-key') || request.headers.get('authorization')?.replace(/^Bearer\s+/i, '');
+  if (!apiKey?.startsWith('cda_')) return { userId: null, isOperator };
+  // Loaded on demand: the key store's client needs its settings just to be imported.
+  const { validateApiKey } = await import('@/lib/api-keys');
+  return { userId: (await validateApiKey(apiKey))?.id ?? null, isOperator };
+}
+
+/** A record as anyone may see it. Owner ids are account and API key ids. */
+function withoutOwner<T extends { userId: string }>({ userId: _userId, ...rest }: T): Omit<T, 'userId'> {
+  return rest;
+}
 
 // =============================================================================
 // VALIDATION
 // =============================================================================
 
-function validatePredictionInput(body: unknown): { valid: true; data: PredictionInput } | { valid: false; error: string } {
+function validatePredictionInput(body: unknown, userId: string): { valid: true; data: PredictionInput } | { valid: false; error: string } {
   if (!body || typeof body !== 'object') {
     return { valid: false, error: 'Request body is required' };
   }
@@ -52,10 +91,6 @@ function validatePredictionInput(body: unknown): { valid: true; data: Prediction
   const data = body as Record<string, unknown>;
 
   // Required fields
-  if (!data.userId || typeof data.userId !== 'string') {
-    return { valid: false, error: 'userId is required and must be a string' };
-  }
-
   if (!data.type || typeof data.type !== 'string') {
     return { valid: false, error: 'type is required and must be a string' };
   }
@@ -121,7 +156,7 @@ function validatePredictionInput(body: unknown): { valid: true; data: Prediction
   return {
     valid: true,
     data: {
-      userId: data.userId as string,
+      userId,
       userDisplayName: data.userDisplayName as string | undefined,
       type: data.type as PredictionType,
       asset: data.asset as string,
@@ -161,7 +196,9 @@ function matchesFilters(prediction: Prediction, query: string | undefined, withi
  *     summary: List predictions with filtering
  *     description: >
  *       Lists the predictions registered here. When none match, lists open crypto
- *       markets from Polymarket instead (meta.source is "polymarket").
+ *       markets from Polymarket instead (meta.source is "polymarket"). The owner's
+ *       userId is shown, and private predictions are listed, only when the owner
+ *       or an admin asks for that userId.
  *     parameters:
  *       - name: userId
  *         in: query
@@ -179,10 +216,17 @@ function matchesFilters(prediction: Prediction, query: string | undefined, withi
  *           type: string
  *       - name: timeframe
  *         in: query
- *         description: Only predictions that resolve within this time.
+ *         description: >
+ *           Only predictions that resolve within this time. An upper bound, not a
+ *           bucket: 30d includes everything 7d does.
  *         schema:
  *           type: string
  *           enum: [24h, 7d, 30d, 90d]
+ *       - name: withinDays
+ *         in: query
+ *         description: The same bound as a number of days. Overrides `timeframe`.
+ *         schema:
+ *           type: number
  *       - name: status
  *         in: query
  *         schema:
@@ -205,7 +249,9 @@ export async function GET(request: NextRequest) {
     const userId = searchParams.get('userId');
     const asset = (searchParams.get('asset') ?? searchParams.get('coin'))?.trim() || null;
     const query = (searchParams.get('query') ?? searchParams.get('q'))?.trim() || undefined;
-    const withinDays = TIMEFRAME_DAYS[searchParams.get('timeframe') ?? ''];
+    const exactDays = optionalNumParam(searchParams, 'withinDays', { min: 0, max: 3650 });
+    const timeframe = exactDays === undefined ? searchParams.get('timeframe') : null;
+    const withinDays = exactDays ?? TIMEFRAME_DAYS[timeframe ?? ''];
     const status = searchParams.get('status') as PredictionStatus | null;
     const view = searchParams.get('view') || 'list';
     const limit = intParam(searchParams, 'limit', { fallback: 50, min: 1, max: 100 });
@@ -223,7 +269,7 @@ export async function GET(request: NextRequest) {
         const leaderboard = await getLeaderboard({ limit, minPredictions });
         return NextResponse.json({
           success: true,
-          data: leaderboard,
+          data: leaderboard.map(withoutOwner),
           meta: {
             view: 'leaderboard',
             minPredictions,
@@ -247,8 +293,14 @@ export async function GET(request: NextRequest) {
       default: {
         const options = { status: status || undefined };
         let registered: Prediction[];
+        let showOwner = false;
         if (userId) {
           registered = await getUserPredictions(userId, options);
+          if (registered.length > 0) {
+            const caller = await identifyCaller(request);
+            showOwner = caller.isOperator || caller.userId === userId;
+          }
+          if (!showOwner) registered = registered.filter((p) => p.isPublic);
         } else {
           registered = await getAssetPredictions(asset ?? '', options);
           // Predictions are stored under whatever the user typed, usually the symbol.
@@ -276,21 +328,29 @@ export async function GET(request: NextRequest) {
 
         return NextResponse.json({
           success: true,
-          data: predictions,
+          data: showOwner ? predictions : predictions.map(withoutOwner),
           meta: {
             view: 'list',
             source,
-            ...(marketsUnavailable && { marketsUnavailable }),
+            ...(marketsUnavailable && { marketsUnavailable, degraded: true }),
             count: predictions.length,
             limit,
             filters: {
               userId: userId || undefined,
               asset: asset || undefined,
               query,
-              timeframe: withinDays === undefined ? undefined : searchParams.get('timeframe'),
+              ...(withinDays !== undefined && {
+                timeframe: timeframe ?? undefined,
+                // An upper bound: 30d lists everything 7d does, and more only if more exists.
+                timeframeMode: 'withinDays',
+                maxResolutionDays: withinDays,
+              }),
               status: status || undefined,
             },
           },
+        }, {
+          // The answer depends on who asks, and the proxy caches by URL alone.
+          headers: userId ? { 'Cache-Control': 'private, no-store' } : undefined,
         });
       }
     }
@@ -314,7 +374,12 @@ export async function GET(request: NextRequest) {
  * @openapi
  * /api/predictions:
  *   post:
- *     summary: Create a new prediction or resolve an existing one
+ *     summary: Create, cancel or resolve a prediction
+ *     description: >
+ *       Needs a signed-in session or an API key, which becomes the owner of what
+ *       it creates; a userId in the body is ignored. Only the owner or an admin
+ *       can cancel. `resolve` and `resolve_expired` need the admin key or the
+ *       cron secret.
  *     requestBody:
  *       required: true
  *       content:
@@ -323,6 +388,11 @@ export async function GET(request: NextRequest) {
  *             oneOf:
  *               - $ref: '#/components/schemas/PredictionInput'
  *               - $ref: '#/components/schemas/ResolvePredictionInput'
+ *     responses:
+ *       401:
+ *         description: No session, API key or admin credential
+ *       403:
+ *         description: Not the owner, or not an admin
  */
 export async function POST(request: NextRequest) {
   try {
@@ -332,12 +402,28 @@ export async function POST(request: NextRequest) {
       return getRateLimitErrorResponse(rateLimit);
     }
 
+    const caller = await identifyCaller(request);
+    if (!caller.userId && !caller.isOperator) {
+      return NextResponse.json(
+        { success: false, error: 'Authentication required: sign in or send a valid API key' },
+        { status: 401 }
+      );
+    }
+
     const jsonBody = await readJsonBody(request);
     if (!jsonBody.ok) return jsonBody.response;
     const body = jsonBody.body;
 
+    // Resolving decides scores and the leaderboard, so it is not up to users.
+    if ((body?.action === 'resolve' || body?.action === 'resolve_expired') && !caller.isOperator) {
+      return NextResponse.json(
+        { success: false, error: 'Resolving predictions requires admin credentials' },
+        { status: 403 }
+      );
+    }
+
     // Check if this is a resolution request
-    if (body.action === 'resolve') {
+    if (body?.action === 'resolve') {
       if (!body.predictionId) {
         return NextResponse.json(
           { success: false, error: 'predictionId is required for resolution' },
@@ -355,15 +441,35 @@ export async function POST(request: NextRequest) {
     }
 
     // Check if this is a cancel request
-    if (body.action === 'cancel') {
-      if (!body.predictionId || !body.userId) {
+    if (body?.action === 'cancel') {
+      if (!body.predictionId) {
         return NextResponse.json(
-          { success: false, error: 'predictionId and userId are required for cancellation' },
+          { success: false, error: 'predictionId is required for cancellation' },
           { status: 400 }
         );
       }
 
-      const prediction = await cancelPrediction(body.predictionId, body.userId);
+      const existing = await getPrediction(body.predictionId);
+      if (!existing) {
+        return NextResponse.json(
+          { success: false, error: 'Prediction not found' },
+          { status: 404 }
+        );
+      }
+      if (!caller.isOperator && existing.userId !== caller.userId) {
+        return NextResponse.json(
+          { success: false, error: 'Only the owner can cancel this prediction' },
+          { status: 403 }
+        );
+      }
+      if (existing.status !== 'pending') {
+        return NextResponse.json(
+          { success: false, error: 'Only pending predictions can be cancelled' },
+          { status: 409 }
+        );
+      }
+
+      const prediction = await cancelPrediction(existing.id, existing.userId);
       
       return NextResponse.json({
         success: true,
@@ -373,7 +479,7 @@ export async function POST(request: NextRequest) {
     }
 
     // Check if this is a batch resolution request
-    if (body.action === 'resolve_expired') {
+    if (body?.action === 'resolve_expired') {
       const result = await resolveExpiredPredictions();
       
       return NextResponse.json({
@@ -384,7 +490,14 @@ export async function POST(request: NextRequest) {
     }
 
     // Otherwise, create a new prediction
-    const validation = validatePredictionInput(body);
+    if (!caller.userId) {
+      return NextResponse.json(
+        { success: false, error: 'A prediction needs an owner: sign in or use an API key' },
+        { status: 403 }
+      );
+    }
+
+    const validation = validatePredictionInput(body, caller.userId);
     if (!validation.valid) {
       return NextResponse.json(
         { success: false, error: validation.error },
