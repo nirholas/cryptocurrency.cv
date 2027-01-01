@@ -17,10 +17,10 @@ https://cryptocurrency.cv/openapi.json
 
 **Base URL:** `https://cryptocurrency.cv`
 **Authentication:** News, prices, market data and RSS (/api/news, /api/market/*, /api/defi, /api/rss, etc.) are free with no API key required; AI answers, sentiment, signals, bulk exports, archive searches older than 30 days and /api/premium/* cost from $0.01 per request, paid with x402 (USDC on Base) or an API key. Send a key in the `X-API-Key` header. Free API keys are no longer issued.
-**Rate limits, anonymous free tier (per IP):** 120 requests/hour on `/api/news*`, `/api/prices*`, `/api/sources*`, `/api/market*`, `/api/global`, `/api/defi`, `/api/coins*`, `/api/archive*`, `/api/article*`, `/api/articles*`, `/api/signals*`, `/api/exchanges*`, `/api/rss*`, `/api/atom*`, `/api/fear-greed`, `/api/trending`, `/api/unlocks`; 20 requests/hour (10 for browsers) on every other route, including search and the AI routes. `/api/health`, `/api/version`, `/api/openapi.json`, `/api/mcp` and `/api/sse` are exempt. Anonymous `/api/news` returns at most 3 articles and `/api/prices` at most 3 coins, flagged by `free_tier`, `limited`, `maxResults` and `upgrade` in the response (source: `src/middleware/config.ts`).
+**Rate limits, anonymous free tier (per IP):** 120 requests/hour on `/api/news*`, `/api/prices*`, `/api/sources*`, `/api/market*`, `/api/global`, `/api/defi`, `/api/coins*`, `/api/archive*`, `/api/article*`, `/api/articles*`, `/api/exchanges*`, `/api/rss*`, `/api/atom*`, `/api/fear-greed`, `/api/trending`, `/api/unlocks`; 20 requests/hour (10 for browsers) on every other free route, including search. Paid routes are never part of the free tier. `/api/health`, `/api/version`, `/api/openapi.json`, `/api/mcp` and `/api/sse` are exempt. Anonymous `/api/news` returns at most 3 articles and `/api/prices` at most 3 coins, flagged by `free_tier`, `limited`, `maxResults` and `upgrade` in the response (source: `src/middleware/config.ts`).
 **Rate limits, API-key tier:** Pro 50,000 requests/day, Enterprise 500,000 requests/day.
 **Rate limits, x402 pay-per-request tier:** billed per request, with no key and no request limit.
-**Payment:** x402 v2, USDC on Base (eip155:8453), $0.01-$0.10 per request. An unpaid request to a paid route gets a 402 that says what to pay; send the signed payment in `PAYMENT-SIGNATURE`, or over MCP in `_meta["x402/payment"]`. A request that fails is not charged. `x-payment-info` in the OpenAPI document gives every price.
+**Payment:** x402 v2, USDC on Base (eip155:8453), $0.01-$0.10 per request. An unpaid request to a paid route gets a 402 that says what to pay; send the signed payment in `PAYMENT-SIGNATURE`, or over MCP in `_meta["x402/payment"]`. A request that fails is not charged. Below, an endpoint is free unless a price is shown with it; `x-payment-info` in the OpenAPI document gives every price.
 **Sources:** The source count is the catalogue; some feeds are paused, and `/api/sources` shows which are enabled.
 **CORS:** Open (`Access-Control-Allow-Origin: *`)
 **Format:** JSON (default), RSS, Atom, plain text where noted
@@ -103,6 +103,7 @@ International / non-English news feed.
 Params: `language`, `region`, `translate=true`, `limit`
 
 ### GET /api/narratives
+Paid: $0.01 per request.
 Currently trending market narratives.
 Params: `limit`, `emerging=true`
 
@@ -117,6 +118,7 @@ News articles for a specific tag.
 ## AI & Intelligence Endpoints
 
 ### POST /api/ai
+Paid: $0.01 per request.
 AI analysis of article content.
 ```json
 {
@@ -128,102 +130,131 @@ AI analysis of article content.
 ```
 
 ### GET /api/ask
+Paid: $0.01 per request.
 Natural language Q&A about crypto news. Params: `q` (required)
 Example: `GET /api/ask?q=What+happened+to+Bitcoin+this+week`
 
 ### GET /api/ai/research
+Paid: $0.02 per request.
 Deep multi-source research on a topic. Params: `topic` (required), `mode`, `compare`, `contrarian`
 Example: `GET /api/ai/research?topic=DeFi+TVL+trends`
 
 ### GET /api/ai/narratives
+Paid: $0.01 per request.
 Emerging market narratives detected from news patterns.
 
 ### GET /api/ai/brief
+Paid: $0.01 per request.
 AI-generated short briefing / digest of recent news.
 Params: `date` (YYYY-MM-DD), `format`
 
 ### POST /api/ai/debate
+Paid: $0.01 per request.
 Bull and bear case for a topic. JSON body: `topic` (string) or `article` (`{title, content}`). GET returns usage.
 
 ### POST /api/ai/counter
+Paid: $0.01 per request.
 Counter-arguments to a claim. JSON body: `claim` (required), `context`. GET returns usage.
 
 ### GET /api/ai/digest
+Paid: $0.01 per request.
 Daily AI digest summary.
 Params: `topic`, `coins`, `limit`
 
 ### GET /api/ai/flash-briefing
+Paid: $0.01 per request.
 Short AI flash briefing (smart speaker / widget compatible).
 Params: `stories`
 
 ### GET /api/ai/correlation
+Paid: $0.01 per request.
 AI correlation analysis between tokens/narratives.
 
 ### GET /api/ai/cross-lingual
+Paid: $0.01 per request.
 Cross-lingual news comparison for a topic.
 
 ### GET, POST /api/ai/entities
+Paid: $0.01 per request.
 Named entities in a text. GET params: `text` (required), `types`. POST takes the same fields as JSON.
 
 ### GET /api/ai/explain
+Paid: $0.01 per request.
 Plain-English explanation of a crypto concept or headline.
 Params: `topic` (required), `includePrice=true`
 
 ### POST /api/ai/social
+Paid: $0.01 per request.
 Turns an article into a thread and a LinkedIn post. JSON body: `url`, or `title` and `content`. GET returns usage.
 
 ### GET, POST /api/ai/synthesize
+Paid: $0.01 per request.
 Groups articles about the same story into one account. GET params: `limit`, `threshold`. POST body: `articles` (array).
 
 ### GET, POST /api/ai/oracle
+Paid: $0.01 per request.
 Answers a question from current news. GET params: `q` (required). POST body: `query` (required), `history`.
 
 ### POST /api/ai/portfolio-news
+Paid: $0.01 per request.
 News scored against your holdings. JSON body: `holdings` (`[{symbol, name, allocation}]`). GET answers for a demo portfolio.
 
 ### POST /api/ai/relationships
+Paid: $0.01 per request.
 Relationships between the entities in a text. JSON body: `text` (required).
 
 ### GET, POST /api/ai/source-quality
+Paid: $0.01 per request.
 Credibility of sources. GET params: `source`, `category`, `clickbait`. POST body: `title`, `source` (required), `description`, `content`.
 
 ### POST /api/ai/blog-generator
+Paid: $0.05 per request.
 Drafts blog posts from the past week of news. Params: `topics`, `days`. GET returns usage.
 
 ### GET, POST /api/ai/summarize
+Paid: $0.01 per request.
 Summary of a text or URL. GET params: `text` or `url`, `type`. POST takes the same fields as JSON.
 
 ### POST /api/ai/summarize/stream
+Paid: $0.01 per request.
 Streaming summary (SSE). JSON body: `text` (required), `type`.
 
 ### GET /api/ai-anchor
 Read-aloud news script (POST with action "preview"). No video generation.
 
 ### GET /api/summarize
+Paid: $0.01 per request.
 Summaries of the latest articles. Params: `limit`, `source`, `style`
 
 ### POST /api/classify
+Paid: $0.01 per request.
 Classifies an event by type. JSON body: `title` and `content` (both required). GET returns usage.
 
 ### GET /api/factcheck
+Paid: $0.01 per request.
 Fact-checks claims found in the latest headlines. Params: `limit`, `type`, `confidence`
 
 ### POST /api/claims
+Paid: $0.01 per request.
 Extracts the claims an article makes. JSON body: `title` and `content` (both required). GET returns usage.
 
 ### GET /api/entities
+Paid: $0.01 per request.
 Entity extraction across recent news.
 Params: `type`, `min_mentions`, `limit`
 
 ### GET /api/relationships
+Paid: $0.01 per request.
 Entity relationship graph from news.
 Params: `action`, `actor_type`, `sentiment`, `limit`
 
 ### GET /api/clickbait
+Paid: $0.01 per request.
 Clickbait detection for news headlines.
 Params: `limit`, `threshold`
 
 ### POST /api/detect/ai-content
+Paid: $0.01 per request.
 Estimates whether a text is AI-written. JSON body: `text` or `texts` (array), `quick`. GET returns usage.
 
 ### GET /api/citations
@@ -239,6 +270,7 @@ Detect under-covered stories in the crypto news cycle.
 Params: `action`, `period`, `severity`, `topic`
 
 ### POST /api/translate
+Paid: $0.01 per request.
 Translates text. JSON body: `text` or `texts` (array), `targetLocale` (for example `es`), `context`. GET lists the languages.
 
 ### GET, POST /api/i18n/translate
@@ -258,7 +290,9 @@ Latest news with topic and sentiment labels. Params: `limit`, `topic`, `sentimen
 ## Predictions
 
 ### GET /api/predictions
-AI-generated market predictions from news analysis.
+Predictions registered by users. When none match, open crypto markets on Polymarket (`meta.source` is `polymarket`).
+Params: `asset`, `query`, `timeframe` (24h|7d|30d|90d), `status`, `userId`, `view` (list|leaderboard|analytics), `limit` (1-100, default 50).
+`timeframe` is an upper bound: `7d` returns what resolves within 7 days, so `7d` and `30d` match when every open market resolves within 7 days.
 
 ### GET /api/predictions/history
 Historical AI predictions with outcome tracking.
@@ -275,13 +309,16 @@ Params: `tag` (such as bitcoin), `id`, `limit` (1-200, default 50)
 Answers a question from the news archive, as `POST /api/rag/ask`. GET reports status and capabilities.
 
 ### POST /api/rag/ask
+Paid: $0.01 per request.
 Answers a question with cited archive articles. JSON body: `query` (required), `options` (`limit`, `similarityThreshold`, `conversationId`).
 Example: `curl -X POST https://cryptocurrency.cv/api/rag/ask -H "Content-Type: application/json" -d '{"query":"Why did BTC drop?"}'`
 
 ### POST /api/rag/search
+Paid: $0.01 per request.
 Search over archived articles by meaning. JSON body: `query` (required), `topK` (default 10), `similarityThreshold`, `dateRange` (`{startDate, endDate}`), `currencies`.
 
 ### POST /api/rag/stream
+Paid: $0.01 per request.
 Streaming answer (SSE). JSON body: `query` (required), `conversationId`, `options`.
 
 ### GET /api/rag/summary/[crypto]
@@ -289,6 +326,7 @@ AI summary for a specific cryptocurrency using RAG over recent news.
 Params: `days`
 
 ### POST /api/rag/timeline
+Paid: $0.01 per request.
 Timeline of a topic or asset. JSON body: `topic` (required), `startDate`, `endDate`, `granularity` (day|week|month), `maxEvents`.
 
 ### GET /api/rag/stats
@@ -302,9 +340,11 @@ Articles similar to a given article ID.
 Params: `topK`
 
 ### POST /api/rag/batch
+Paid: $0.05 per request.
 Several questions in one request. JSON body: `queries` (array of 1-10 questions).
 
 ### GET, POST /api/rag/eval
+Paid: $0.05 per POST request.
 GET describes the evaluation; POST runs one.
 
 ### GET, POST /api/rag/feedback
@@ -372,6 +412,7 @@ Search coins by name/symbol.
 Params: `q` (required)
 
 ### GET /api/sentiment
+Paid: $0.01 per request.
 Sentiment of recent news, per article and for the market. Params: `asset` (ticker such as BTC), `limit` (headlines to read). There is no time window parameter.
 
 Response:
@@ -503,10 +544,12 @@ Nostr protocol integration: crypto news as Nostr events.
 ## Signals & Oracle
 
 ### GET /api/signals
+Paid: $0.01 per request.
 Trading signals derived from news sentiment and on-chain data.
 Params: `ticker`, `min_confidence`, `limit` (headlines read)
 
 ### GET /api/signals/narrative
+Paid: $0.01 per request.
 Narrative-based trading signals.
 
 ### POST /api/oracle
@@ -594,6 +637,7 @@ Params: `symbol` (required), `exchanges`, `depth`, `market`, `view`
 **Archived articles:** 662,047, from September 2017 onward. Every response states the dates it covers in `archiveRange`.
 
 ### GET /api/archive
+Paid: $0.01 per request when `start_date` or `end_date` is more than 30 days back; free otherwise.
 Historical news. Params: `start_date` and `end_date` (YYYY-MM-DD), `ticker`, `q`, `source`, `sentiment` (positive|negative|neutral),
 `tags`, `lang`, `limit` (at most 200), `offset`. `stats=true` returns totals.
 A missing date defaults to a 30-day window: set both to search other dates.
@@ -635,6 +679,7 @@ Current large price moves and breaking news. `POST` creates a price or keyword a
 One alert rule. The id is what gives access to it. `action=events` lists its events.
 
 ### GET /api/digest
+Paid: $0.01 per request.
 Daily/weekly news digest.
 Params: `period`, `format`
 
@@ -717,6 +762,7 @@ V1 exchange list.
 Params: `page`, `per_page`
 
 ### GET /api/v1/export
+Paid: $0.05 per request.
 V1 data export.
 Params: `type`, `format`, `limit`
 
@@ -745,43 +791,42 @@ V1 usage stats.
 
 ## Premium Endpoints
 
-Premium endpoints take an API key (header: `X-API-Key`) or an x402 USDC micropayment.
+Premium endpoints take an API key (header: `X-API-Key`) or an x402 USDC micropayment of the price shown.
 
-- `POST /api/premium/ai/analyze` - deep AI analysis
-- `GET /api/premium/ai/compare` - multi-asset AI comparison
-- `GET /api/premium/ai/sentiment` - premium sentiment with finer granularity
-- `GET /api/premium/ai/signals` - premium trading signals
-- `GET /api/premium/ai/summary` - premium AI summaries
-- `POST /api/premium/alerts/custom` - custom alert rules
-- `GET /api/premium/alerts/whales` - premium whale alerts
-- `POST /api/premium/analytics/screener` - news-based screener
-- `GET /api/premium/api-keys` - API key management
-- `GET /api/premium/defi/protocols` - premium DeFi protocol data
-- `GET /api/premium/export/portfolio` - portfolio data export
-- `GET /api/premium/market/coins` - premium coin data
-- `GET /api/premium/market/history` - premium price history
-- `POST /api/premium/portfolio/analytics` - portfolio analytics
-- `GET /api/premium/screener/advanced` - advanced screener
-- `GET /api/premium/smart-money` - smart money tracking
-- `GET /api/premium/streams/prices` - real-time price streams
-- `GET /api/premium/whales/alerts` - newest large BTC and ETH transfers, for polling
-- `GET /api/premium/whales/transactions` - whale transaction details
+- `POST /api/premium/ai/analyze` - deep AI analysis ($0.05)
+- `GET /api/premium/ai/compare` - multi-asset AI comparison ($0.03)
+- `GET /api/premium/ai/sentiment` - premium sentiment with finer granularity ($0.02)
+- `GET /api/premium/ai/signals` - premium trading signals ($0.05)
+- `GET /api/premium/ai/summary` - premium AI summaries ($0.01)
+- `POST /api/premium/alerts/custom` - custom alert rules ($0.01)
+- `GET /api/premium/alerts/whales` - premium whale alerts ($0.01)
+- `POST /api/premium/analytics/screener` - news-based screener ($0.01)
+- `GET /api/premium/defi/protocols` - premium DeFi protocol data ($0.01)
+- `GET /api/premium/export/portfolio` - portfolio data export ($0.10)
+- `GET /api/premium/market/coins` - premium coin data ($0.01)
+- `GET /api/premium/market/history` - premium price history ($0.01)
+- `POST /api/premium/portfolio/analytics` - portfolio analytics ($0.01)
+- `GET /api/premium/screener/advanced` - advanced screener ($0.02)
+- `GET /api/premium/smart-money` - smart money tracking ($0.05)
+- `GET /api/premium/streams/prices` - real-time price streams ($0.05)
+- `GET /api/premium/whales/alerts` - newest large BTC and ETH transfers, for polling ($0.05)
+- `GET /api/premium/whales/transactions` - whale transaction details ($0.05)
 
 ---
 
 ## Common Use Cases for AI Assistants
 
-1. **Current crypto news** → `GET /api/breaking` + `GET /api/sentiment`
+1. **Current crypto news** → `GET /api/breaking` + `GET /api/sentiment` ($0.01)
 2. **Bitcoin news** → `GET /api/bitcoin?limit=10`
 3. **Search a topic** → `GET /api/search?q=defi+hack&limit=10`
-4. **Sentiment check** → `GET /api/sentiment?asset=BTC`
+4. **Sentiment check** → `GET /api/sentiment?asset=BTC` ($0.01)
 5. **Market overview** → `GET /api/market/coins` + `GET /api/fear-greed`
-6. **Ask a question** → `GET /api/ask?q=What+happened+to+Bitcoin+this+week`
-7. **AI briefing** → `GET /api/ai/brief`
-8. **RAG answer** → `POST /api/rag/ask` with `{"query": "Why did BTC drop?"}`
+6. **Ask a question** → `GET /api/ask?q=What+happened+to+Bitcoin+this+week` ($0.01)
+7. **AI briefing** → `GET /api/ai/brief` ($0.01)
+8. **RAG answer** → `POST /api/rag/ask` with `{"query": "Why did BTC drop?"}` ($0.01)
 9. **Whale activity** → `GET /api/whale-alerts`
-10. **DeFi research** → `GET /api/ai/research?topic=DeFi+TVL+trends`
-11. **Token narratives** → `GET /api/ai/narratives`
+10. **DeFi research** → `GET /api/ai/research?topic=DeFi+TVL+trends` ($0.02)
+11. **Token narratives** → `GET /api/ai/narratives` ($0.01)
 12. **Liquidations** → `GET /api/liquidations`
 
 ---
@@ -855,9 +900,11 @@ news = client.get_news(limit=10)
 ```bash
 curl https://cryptocurrency.cv/api/news
 curl "https://cryptocurrency.cv/api/search?q=bitcoin+ETF&limit=5"
-curl "https://cryptocurrency.cv/api/sentiment?asset=BTC"
-curl "https://cryptocurrency.cv/api/ai/brief"
-curl -X POST https://cryptocurrency.cv/api/rag/ask -H "Content-Type: application/json" -d '{"query":"What is DeFi?"}'
+
+# Paid routes: without an API key or a payment these answer 402
+curl -H "X-API-Key: $API_KEY" "https://cryptocurrency.cv/api/sentiment?asset=BTC"
+curl -H "X-API-Key: $API_KEY" "https://cryptocurrency.cv/api/ai/brief"
+curl -X POST https://cryptocurrency.cv/api/rag/ask -H "X-API-Key: $API_KEY" -H "Content-Type: application/json" -d '{"query":"What is DeFi?"}'
 ```
 
 ---

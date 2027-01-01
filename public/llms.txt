@@ -10,7 +10,7 @@ Free Crypto News is a source-available project by [nirholas](https://github.com/
 - News, prices, market data and RSS (/api/news, /api/market/*, /api/defi, /api/rss, etc.) are free with no API key required; AI answers, sentiment, signals, bulk exports, archive searches older than 30 days and /api/premium/* cost from $0.01 per request, paid with x402 (USDC on Base) or an API key.
 - Free tier, no key, 120 requests/hour per IP: `/api/news*`, `/api/prices*`, `/api/sources*`, `/api/market*`, `/api/global`, `/api/defi`, `/api/coins*`, `/api/archive*`, `/api/article*`, `/api/articles*`, `/api/exchanges*`, `/api/rss*`, `/api/atom*`, `/api/fear-greed`, `/api/trending`, `/api/unlocks`.
 - Anonymous `/api/news` returns at most 3 articles and `/api/prices` at most 3 coins. The response carries `free_tier`, `limited`, `maxResults` and `upgrade` fields.
-- Every other free route, including search and `/api/v1/*`, is limited to 20 requests/hour per IP (10 for browsers).
+- Every other free route, including search and the free `/api/v1/*` routes, is limited to 20 requests/hour per IP (10 for browsers).
 - Exempt from limits: `/api/health`, `/api/version`, `/api/openapi.json`, `/api/mcp`, `/api/sse`.
 - API-key tier (`X-API-Key` header): Pro 50,000 requests/day, Enterprise 500,000 requests/day. Free API keys are no longer issued.
 - x402 pay-per-request tier (USDC): billed per request, with no key and no request limit.
@@ -35,15 +35,18 @@ Free Crypto News is a source-available project by [nirholas](https://github.com/
 - [Feed index](https://cryptocurrency.cv/api/feeds): `GET /api/feeds` - every RSS/Atom/JSON feed, one per topic
 - [RSS feed](https://cryptocurrency.cv/api/rss): `GET /api/rss?feed=<topic>` - RSS 2.0; `feed` accepts any slug from /api/feeds (default `all`)
 - [Atom feed](https://cryptocurrency.cv/api/atom): `GET /api/atom?feed=<topic>` - Atom; same `feed` slugs as the RSS endpoint
+- [Predictions](https://cryptocurrency.cv/api/predictions): `GET /api/predictions?timeframe=7d` - predictions registered by users, else open crypto markets on Polymarket; `timeframe` (24h, 7d, 30d, 90d) is the latest resolution, so `30d` includes `7d`
 
 ## AI & LLM Features (paid, from $0.01 per answer)
 
 - [AI analysis](https://cryptocurrency.cv/api/ai): `POST /api/ai` - summarize, sentiment, facts, fact-check, translate articles
 - [Ask](https://cryptocurrency.cv/api/ask): `GET /api/ask?q={question}` - ask natural language questions about crypto news
 - [Narratives](https://cryptocurrency.cv/api/ai/narratives): emerging market narratives detection
-- [Predictions](https://cryptocurrency.cv/api/predictions): AI-generated price and event predictions
 - [Research](https://cryptocurrency.cv/api/ai/research): `GET /api/ai/research?topic={topic}` - deep research on a topic
 - [RAG](https://cryptocurrency.cv/api/rag): `POST /api/rag/ask` with `{"query": "..."}` - answers from the news archive, with sources
+
+## MCP and plugins (free to connect; only tools for paid endpoints cost money)
+
 - [MCP server (hosted)](https://cryptocurrency.cv/api/mcp): Streamable-HTTP MCP endpoint with the full v4 tool suite (69 tools), nothing to install. Claude Code: `claude mcp add --transport http crypto-news https://cryptocurrency.cv/api/mcp`
 - [MCP server (local)](https://www.npmjs.com/package/@nirholas/free-crypto-news-mcp): stdio server with the full v4 tool suite (59 tools; the hosted endpoint accepts the same names), `npx -y @nirholas/free-crypto-news-mcp` (source in `mcp/`; from a checkout: `cd mcp && npm install && npm run build && node dist/index.js`)
 - [ChatGPT plugin](https://cryptocurrency.cv/.well-known/ai-plugin.json): OpenAI plugin manifest
@@ -98,7 +101,7 @@ A request that fails, or is answered without the AI it asked for, is not charged
 - `GET /api/ai/brief` - AI market brief ($0.01)
 - `GET /api/ai/research?topic={topic}` - deep research ($0.02)
 - `GET /api/social/sentiment` - social media sentiment ($0.01)
-- `POST /api/rag/ask` - answers from the news archive, with sources
+- `POST /api/rag/ask` - answers from the news archive, with sources ($0.01)
 - `GET /api/v1/sentiment?asset=BTC` - AI sentiment ($0.01)
 - `GET /api/v1/ask?q={question}` - ask anything about crypto ($0.01)
 - `GET /api/v1/digest` - daily market digest ($0.01)

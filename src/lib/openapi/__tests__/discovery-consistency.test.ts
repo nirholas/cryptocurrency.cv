@@ -19,8 +19,11 @@ import {
   SOURCES_COPY,
 } from '../discovery-copy';
 import { MCP_TOOLS } from '@/lib/mcp/tools';
+import { getCharge } from '@/lib/x402/charges';
+import { API_PRICING, PREMIUM_PRICING, SITE_PRICING } from '@/lib/x402/pricing';
 import {
   API_CLIENT_RATE_LIMIT,
+  FREE_TIER_PATTERNS,
   FREE_TIER_RATE_LIMIT,
   PUBLIC_RATE_LIMIT,
   TIER_LIMITS,
@@ -236,6 +239,88 @@ describe('claims checked against the code', () => {
     const hosted = new Set(MCP_TOOLS.map((tool) => tool.name));
     expect(documented.length).toBeGreaterThan(10);
     expect(documented.filter((name) => !hosted.has(name))).toEqual([]);
+  });
+});
+
+describe('free and paid routes in the llms files', () => {
+  const llms = DOCUMENTS['public/llms.txt'];
+  const full = DOCUMENTS['public/llms-full.txt'];
+  const PAID_PATHS = [API_PRICING, PREMIUM_PRICING, SITE_PRICING].flatMap((table) => Object.keys(table));
+
+  /** Body of the `## ` section whose heading starts with `heading`. */
+  const section = (text: string, heading: string) => {
+    const body = text.split(`\n## ${heading}`)[1]?.split('\n## ')[0];
+    if (!body) throw new Error(`no section "${heading}"`);
+    return body;
+  };
+  /** [method, path] of every operation written as `GET /api/...`. */
+  const operations = (text: string) =>
+    [...text.matchAll(/\b(GET|POST) (\/api\/[^\s`"?]+)/g)].map((m) => [m[1], m[2]] as const);
+  const usd = (charge: string) => `$${Number(charge.slice(1)).toFixed(2)}`;
+
+  it.each([
+    ['llms.txt', llms, /^- Free tier, no key, (.*)$/m],
+    ['llms-full.txt', full, /^\*\*Rate limits, anonymous free tier \(per IP\):\*\* ([^;]*);/m],
+  ])('%s names exactly the free-tier routes, none of them paid', (_name, text, line) => {
+    const listed = [...(text.match(line)?.[1] ?? '').matchAll(/`(\/api\/[^`]+)`/g)].map((m) => m[1]);
+    // /api/sample is free too, but exempt from the limit this line describes.
+    expect(listed.length).toBe(FREE_TIER_PATTERNS.length - 1);
+    expect(listed.filter((entry) => entry.startsWith('/api/signals'))).toEqual([]);
+
+    for (const entry of listed) {
+      const path = entry.replace('*', '');
+      expect(FREE_TIER_PATTERNS.some((pattern) => pattern.test(path)), entry).toBe(true);
+      const covered = PAID_PATHS.filter((p) => (entry.endsWith('*') ? p.startsWith(path) : p === path));
+      expect(covered, entry).toEqual([]);
+    }
+  });
+
+  it('llms.txt lists only free routes as free, and only paid ones as paid', () => {
+    const charges = (heading: string) =>
+      operations(section(llms, heading)).map(([method, path]) => [path, getCharge(method, path)] as const);
+
+    const free = [...charges('Endpoints (anonymous'), ...charges('More anonymous endpoints')];
+    expect(free.length).toBeGreaterThan(20);
+    expect(free.filter(([, charge]) => charge !== null)).toEqual([]);
+
+    // The archive charges by date, so getCharge calls it free without a query.
+    const paid = [...charges('AI & LLM Features (paid'), ...charges('Paid endpoints')];
+    expect(paid.length).toBeGreaterThan(20);
+    expect(paid.filter(([path, charge]) => charge === null && path !== '/api/archive')).toEqual([]);
+  });
+
+  it('llms-full.txt shows the price under every paid heading, and under no free one', () => {
+    const headings = [
+      ...full.matchAll(/^### ((?:GET|POST|PUT|PATCH|DELETE)(?:, [A-Z]+)*) (\/api\/\S+)\n(.*)$/gm),
+    ];
+    expect(headings.length).toBeGreaterThan(150);
+    for (const [, methods, path, next] of headings) {
+      if (path === '/api/archive') {
+        expect(next).toMatch(/^Paid: \$0\.01 .*more than 30 days back; free otherwise\.$/);
+        continue;
+      }
+      const all = methods.split(', ');
+      const paid = all.filter((method) => getCharge(method, path) !== null);
+      if (paid.length === 0) {
+        expect(next, path).not.toMatch(/^Paid:/);
+        continue;
+      }
+      const which = paid.length === all.length ? '' : `${paid.join(' or ')} `;
+      expect(next, path).toBe(`Paid: ${usd(getCharge(paid[0], path)!)} per ${which}request.`);
+    }
+  });
+
+  it('llms-full.txt lists every premium route at its price', () => {
+    const listed = [
+      ...section(full, 'Premium Endpoints').matchAll(
+        /^- `([A-Z]+) (\/api\/\S+)` - .*?(?:\((\$[\d.]+)\))?$/gm,
+      ),
+    ];
+    for (const [, method, path, price] of listed) {
+      const charge = getCharge(method, path);
+      expect(price, path).toBe(charge === null ? undefined : usd(charge));
+    }
+    expect(listed.map((m) => m[2]).sort()).toEqual(Object.keys(PREMIUM_PRICING).sort());
   });
 });
 

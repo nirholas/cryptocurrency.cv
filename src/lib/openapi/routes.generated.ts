@@ -2,8 +2,8 @@
 	 * AUTO-GENERATED — Do not edit manually.
 	 * Run: node scripts/generate-route-manifest.js
 	 *
-	 * Generated: 2026-12-29T15:39:40.736Z
-	 * Total routes: 400
+	 * Generated: 2027-01-01T04:20:51.939Z
+	 * Total routes: 427
 	 */
 
 	/** All discoverable API routes with their category. */
@@ -289,6 +289,14 @@
     "category": "Bitcoin"
   },
   {
+    "path": "/api/bitcoin/network-stats",
+    "category": "Bitcoin"
+  },
+  {
+    "path": "/api/bitcoin/stats",
+    "category": "Bitcoin"
+  },
+  {
     "path": "/api/bitcoin/tx/{txid}",
     "category": "Bitcoin"
   },
@@ -397,6 +405,10 @@
     "category": "Other"
   },
   {
+    "path": "/api/data-sources/defi/dashboard",
+    "category": "DeFi"
+  },
+  {
     "path": "/api/data-sources/derivatives",
     "category": "Trading & Derivatives"
   },
@@ -418,6 +430,10 @@
   },
   {
     "path": "/api/defi/dex-volumes",
+    "category": "DeFi"
+  },
+  {
+    "path": "/api/defi/protocol-health",
     "category": "DeFi"
   },
   {
@@ -450,6 +466,10 @@
   },
   {
     "path": "/api/defi/yields/stablecoins",
+    "category": "DeFi"
+  },
+  {
+    "path": "/api/defi/yields/stats",
     "category": "DeFi"
   },
   {
@@ -589,11 +609,19 @@
     "category": "AI Analysis"
   },
   {
+    "path": "/api/frames",
+    "category": "Other"
+  },
+  {
     "path": "/api/funding",
     "category": "Trading & Derivatives"
   },
   {
     "path": "/api/funding-rates",
+    "category": "Trading & Derivatives"
+  },
+  {
+    "path": "/api/funding/dashboard",
     "category": "Trading & Derivatives"
   },
   {
@@ -625,6 +653,10 @@
     "category": "Market Data"
   },
   {
+    "path": "/api/gateway",
+    "category": "Other"
+  },
+  {
     "path": "/api/geckoterminal",
     "category": "Market Data"
   },
@@ -639,6 +671,10 @@
   {
     "path": "/api/hyperliquid",
     "category": "Trading & Derivatives"
+  },
+  {
+    "path": "/api/i18n/translate",
+    "category": "Other"
   },
   {
     "path": "/api/influencers",
@@ -857,6 +893,14 @@
     "category": "NFTs"
   },
   {
+    "path": "/api/nft/collections/{slug}/activity",
+    "category": "NFTs"
+  },
+  {
+    "path": "/api/nft/collections/{slug}/stats",
+    "category": "NFTs"
+  },
+  {
     "path": "/api/nft/market",
     "category": "NFTs"
   },
@@ -909,6 +953,34 @@
     "category": "On-Chain & Whales"
   },
   {
+    "path": "/api/onchain/funding-metrics",
+    "category": "Trading & Derivatives"
+  },
+  {
+    "path": "/api/onchain/gmx/stats",
+    "category": "On-Chain & Whales"
+  },
+  {
+    "path": "/api/onchain/lido/stats",
+    "category": "On-Chain & Whales"
+  },
+  {
+    "path": "/api/onchain/lth-metrics",
+    "category": "On-Chain & Whales"
+  },
+  {
+    "path": "/api/onchain/maker/stats",
+    "category": "On-Chain & Whales"
+  },
+  {
+    "path": "/api/onchain/metrics",
+    "category": "On-Chain & Whales"
+  },
+  {
+    "path": "/api/onchain/miner-metrics",
+    "category": "On-Chain & Whales"
+  },
+  {
     "path": "/api/onchain/multichain",
     "category": "On-Chain & Whales"
   },
@@ -922,6 +994,10 @@
   },
   {
     "path": "/api/onchain/uniswap/swaps",
+    "category": "On-Chain & Whales"
+  },
+  {
+    "path": "/api/onchain/whale-metrics",
     "category": "On-Chain & Whales"
   },
   {
@@ -955,6 +1031,14 @@
   {
     "path": "/api/orderbook/stream",
     "category": "Market Data"
+  },
+  {
+    "path": "/api/origins",
+    "category": "Other"
+  },
+  {
+    "path": "/api/pipelines",
+    "category": "Other"
   },
   {
     "path": "/api/podcast",
@@ -1065,6 +1149,10 @@
     "category": "Premium Whales"
   },
   {
+    "path": "/api/premium/streams/prices",
+    "category": "Premium Streaming"
+  },
+  {
     "path": "/api/premium/whales/alerts",
     "category": "Premium Whales"
   },
@@ -1109,6 +1197,10 @@
     "category": "AI Analysis"
   },
   {
+    "path": "/api/rag/metrics",
+    "category": "AI Analysis"
+  },
+  {
     "path": "/api/rag/personalization",
     "category": "AI Analysis"
   },
@@ -1118,6 +1210,10 @@
   },
   {
     "path": "/api/rag/similar/{id}",
+    "category": "AI Analysis"
+  },
+  {
+    "path": "/api/rag/stats",
     "category": "AI Analysis"
   },
   {
@@ -1151,6 +1247,10 @@
   {
     "path": "/api/rss-proxy",
     "category": "News & Content"
+  },
+  {
+    "path": "/api/sample",
+    "category": "Other"
   },
   {
     "path": "/api/search",
@@ -1202,6 +1302,10 @@
   },
   {
     "path": "/api/social/influencers",
+    "category": "Social Intelligence"
+  },
+  {
+    "path": "/api/social/monitor",
     "category": "Social Intelligence"
   },
   {
@@ -1311,6 +1415,10 @@
   {
     "path": "/api/stablecoins/{symbol}",
     "category": "Stablecoins"
+  },
+  {
+    "path": "/api/stats",
+    "category": "Other"
   },
   {
     "path": "/api/stories",
@@ -1611,7 +1719,7 @@
 ];
 
 	/** Total discoverable routes. */
-	export const ROUTE_COUNT = 400;
+	export const ROUTE_COUNT = 427;
 
 	/** All categories. */
 	export const ROUTE_CATEGORIES = [
@@ -1639,6 +1747,7 @@
   "Premium Data",
   "Premium DeFi",
   "Premium Market",
+  "Premium Streaming",
   "Premium Whales",
   "Social Intelligence",
   "Solana",

@@ -87,31 +87,90 @@ function pathParams(path: string) {
 /** Convert ENDPOINT_METADATA parameters to OpenAPI parameters */
 function toOpenAPIParams(
   params: Record<string, { type: string; description: string; required?: boolean; default?: string }> | undefined,
+  details: Record<string, { description: string; enum?: string[] }> = {},
 ) {
   if (!params) return undefined;
   return Object.entries(params).map(([name, p]) => ({
     name,
     in: 'query' as const,
     required: p.required ?? false,
-    description: p.description,
+    description: details[name]?.description ?? p.description,
     schema: {
       type: p.type === 'number' ? 'number' : 'string',
+      ...(details[name]?.enum ? { enum: details[name].enum } : {}),
       ...(p.default !== undefined ? { default: p.default } : {}),
     },
   }));
 }
 
 // ---------------------------------------------------------------------------
-// Discovery-exempt routes (free endpoints not behind x402 gate)
+// Routes left out of the document on purpose
 // ---------------------------------------------------------------------------
 
-const DISCOVERY_EXCLUDED = new Set([
-  '/api/.well-known/x402',
-  '/api/health',
-  '/api/sample',
+/**
+ * Every route under src/app/api that the document leaves out, by exact path.
+ *
+ * generator.test.ts fails for a route that is neither here nor in the document,
+ * so a new route has to be published or listed here, and cannot go missing
+ * unnoticed. List only what an API consumer has no use for.
+ */
+export const INTERNAL_ROUTES: ReadonlySet<string> = new Set([
+  // Sign-in, account and billing pages of this site
+  '/api/auth/login',
+  '/api/auth/logout',
+  '/api/auth/me',
+  '/api/auth/refresh',
+  '/api/auth/verify',
+  '/api/billing',
+  '/api/billing/usage',
+  '/api/dashboard/keys',
+  '/api/dashboard/keys/{keyId}',
+  '/api/dashboard/usage',
+  '/api/keys/rotate',
+  '/api/keys/upgrade',
+  '/api/keys/usage',
+  '/api/premium/api-keys',
   '/api/register',
-  '/api/cron',
+  '/api/upgrade',
+  // Forms, mail and push messages of this site
+  '/api/contact',
+  '/api/newsletter',
+  '/api/newsletter/subscribe',
+  '/api/notifications/email/verify',
+  '/api/notifications/preferences',
+  '/api/push',
+  '/api/views',
+  // Scheduled jobs
+  '/api/cron/alerts',
+  '/api/cron/archive',
+  '/api/cron/expire-subscriptions',
+  '/api/cron/warm',
+  '/api/inngest',
+  // Operations
+  '/api/cache',
+  '/api/health',
+  '/api/metrics',
+  '/api/monitor',
+  '/api/onchain/health',
+  '/api/providers/health',
+  '/api/providers/metrics',
+  '/api/providers/status',
+  '/api/storage/cas',
+  // Discovery documents, this one included
+  '/api/.well-known/x402',
+  '/api/docs',
+  '/api/llms-full.txt',
+  '/api/llms.txt',
+  '/api/openapi.json',
+  '/api/well-known/agents',
+  '/api/well-known/ai-plugin',
 ]);
+
+/** Methods for operators on routes that are otherwise public: running a pipeline, feeding the monitor. */
+export const INTERNAL_METHODS: Readonly<Record<string, readonly string[]>> = {
+  '/api/pipelines': ['POST'],
+  '/api/social/monitor': ['POST', 'PUT'],
+};
 
 /** Default query parameters for GET endpoints without explicit schemas */
 const DEFAULT_GET_PARAMS: Record<string, { type: string; description: string; required?: boolean; default?: string }> = {
@@ -194,12 +253,165 @@ const MCP_OPERATIONS = {
   },
 };
 
+/** A JSON body, for a POST whose fields differ from the query parameters of its GET. */
+function jsonBody(description: string, properties: Record<string, object>, required: string[] = []) {
+  return {
+    parameters: [],
+    requestBody: {
+      required: true,
+      description,
+      content: {
+        'application/json': {
+          schema: { type: 'object', properties, ...(required.length > 0 ? { required } : {}) },
+        },
+      },
+    },
+  };
+}
+
+const FRAME_HTML = {
+  '200': {
+    description: 'HTML page with Farcaster frame tags',
+    content: { 'text/html': { schema: { type: 'string' } } },
+  },
+};
+
 const MANUAL_OPERATIONS: Record<
   string,
-  Record<string, { parameters?: unknown[]; requestBody?: unknown }>
+  Record<string, { parameters?: unknown[]; requestBody?: unknown; responses?: Record<string, unknown> }>
 > = {
   '/api/mcp': MCP_OPERATIONS,
   '/api/mcp/free': MCP_OPERATIONS,
+  '/api/frames': {
+    get: { responses: FRAME_HTML },
+    post: {
+      ...jsonBody(
+        'Farcaster frame action',
+        {
+          untrustedData: {
+            type: 'object',
+            properties: { buttonIndex: { type: 'number', description: 'Button pressed, from 1' } },
+            required: ['buttonIndex'],
+          },
+        },
+        ['untrustedData'],
+      ),
+      responses: FRAME_HTML,
+    },
+  },
+  '/api/gateway': {
+    post: jsonBody(
+      'Plugin call',
+      {
+        apiName: {
+          type: 'string',
+          enum: [
+            'getLatestNews',
+            'searchNews',
+            'getDefiNews',
+            'getBitcoinNews',
+            'getBreakingNews',
+            'getSources',
+          ],
+        },
+        arguments: {
+          type: ['object', 'string'],
+          description:
+            'Arguments, as an object or as JSON text: limit (1-100), source (getLatestNews), keywords (searchNews)',
+        },
+      },
+      ['apiName'],
+    ),
+  },
+  '/api/i18n/translate': {
+    post: jsonBody(
+      'Send text or texts',
+      {
+        text: { type: 'string', maxLength: 4000 },
+        texts: {
+          type: 'object',
+          description: 'Several texts by key: at most 200 keys and 8,000 characters',
+          additionalProperties: { type: 'string' },
+        },
+        targetLocale: { type: 'string', description: 'Locale to translate into, e.g. es' },
+        sourceLocale: { type: 'string', default: 'en' },
+        context: { type: 'string', maxLength: 100, description: 'Short hint, e.g. button label' },
+      },
+      ['targetLocale'],
+    ),
+  },
+  '/api/origins': {
+    post: jsonBody(
+      'Article to trace',
+      {
+        title: { type: 'string' },
+        description: { type: 'string', description: 'Description or content of the article' },
+      },
+      ['title'],
+    ),
+  },
+  '/api/pipelines': {
+    // The scan finds only `pipelineId`, which belongs to the operators' POST.
+    get: { parameters: toOpenAPIParams(DEFAULT_GET_PARAMS) },
+  },
+  '/api/predictions': {
+    // `timeframe` means something else here than on GET (see PARAM_DETAILS).
+    post: jsonBody(
+      'A new prediction (userId, type, asset, targetDate, timeframe and confidence are required), or an action on an existing one',
+      {
+        userId: { type: 'string' },
+        type: {
+          type: 'string',
+          enum: [
+            'price_above',
+            'price_below',
+            'price_range',
+            'percentage_up',
+            'percentage_down',
+            'event',
+            'trend',
+            'dominance',
+            'custom',
+          ],
+        },
+        asset: { type: 'string', description: 'Coin symbol or name' },
+        targetDate: { type: 'string', format: 'date-time', description: 'Resolution date, in the future' },
+        timeframe: {
+          type: 'string',
+          enum: ['1h', '4h', '1d', '3d', '1w', '2w', '1m', '3m', '6m', '1y'],
+          description: 'Horizon of the new prediction',
+        },
+        confidence: { type: 'number', minimum: 0, maximum: 100 },
+        targetValue: { type: 'number', description: 'Required for price_* (except price_range) and percentage_* types' },
+        targetValueMin: { type: 'number', description: 'Required for price_range' },
+        targetValueMax: { type: 'number', description: 'Required for price_range' },
+        userDisplayName: { type: 'string' },
+        reasoning: { type: 'string' },
+        isPublic: { type: 'boolean' },
+        tags: { type: 'array', items: { type: 'string' } },
+        action: {
+          type: 'string',
+          enum: ['resolve', 'cancel', 'resolve_expired'],
+          description: 'Act on existing predictions instead: resolve and cancel need predictionId, cancel also userId',
+        },
+        predictionId: { type: 'string' },
+      },
+    ),
+  },
+};
+
+/** Query parameters whose meaning the handler scan cannot tell. */
+const PARAM_DETAILS: Record<string, Record<string, { description: string; enum?: string[] }>> = {
+  '/api/predictions': {
+    timeframe: {
+      description:
+        'Maximum resolution window, an upper bound (withinDays) and not a bucket: 7d returns everything that ' +
+        'resolves within 7 days, 24h within 1, 30d within 30, 90d within 90. A longer window includes the shorter ' +
+        'ones, so 7d and 30d return the same list when every open market resolves within 7 days. ' +
+        'Omit it for no limit; any other value is ignored.',
+      enum: ['24h', '7d', '30d', '90d'],
+    },
+  },
 };
 
 /** Response schema for Server-Sent Events routes. */
@@ -226,9 +438,7 @@ export function generateOpenAPISpec(origin: string = DEFAULT_ORIGIN, charging = 
   const paths: Record<string, Record<string, unknown>> = {};
 
   for (const { path, category } of ROUTE_MANIFEST) {
-    // Skip discovery/internal endpoints — they are free and not behind x402
-    if (DISCOVERY_EXCLUDED.has(path)) continue;
-
+    if (INTERNAL_ROUTES.has(path)) continue;
 
     // Use comprehensive metadata (generated), fall back to legacy pricing metadata
     const fullMeta = (ENDPOINT_METADATA_FULL as Record<string, {
@@ -247,7 +457,7 @@ export function generateOpenAPISpec(origin: string = DEFAULT_ORIGIN, charging = 
     const outputSchema = legacyMeta?.outputSchema ?? fullMeta?.outputSchema;
 
     // Determine HTTP methods from comprehensive metadata
-    const methods = fullMeta?.methods ?? ['GET'];
+    const methods = (fullMeta?.methods ?? ['GET']).filter((m) => !INTERNAL_METHODS[path]?.includes(m));
 
     // Build path item with all methods
     const pathItem: Record<string, unknown> = {};
@@ -299,7 +509,7 @@ export function generateOpenAPISpec(origin: string = DEFAULT_ORIGIN, charging = 
       const inPath = pathParams(path);
       operation.parameters = [
         ...inPath,
-        ...(toOpenAPIParams(params ?? (methodLower === 'get' ? DEFAULT_GET_PARAMS : undefined)) ?? []),
+        ...(toOpenAPIParams(params ?? (methodLower === 'get' ? DEFAULT_GET_PARAMS : undefined), PARAM_DETAILS[path]) ?? []),
       ];
       if ((operation.parameters as unknown[]).length === 0) delete operation.parameters;
 
@@ -339,8 +549,9 @@ export function generateOpenAPISpec(origin: string = DEFAULT_ORIGIN, charging = 
       // Curated overrides win: they describe transports the handler scan
       // cannot infer (see MANUAL_OPERATIONS).
       const manual = MANUAL_OPERATIONS[path]?.[methodLower];
-      if (manual?.parameters) operation.parameters = manual.parameters;
+      if (manual?.parameters) operation.parameters = [...inPath, ...manual.parameters];
       if (manual?.requestBody) operation.requestBody = manual.requestBody;
+      if (manual?.responses) operation.responses = manual.responses;
 
       // Mark streaming endpoints
       if (fullMeta?.streaming) {

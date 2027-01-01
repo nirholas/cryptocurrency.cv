@@ -8,8 +8,8 @@
  * AUTO-GENERATED — Do not edit manually.
  * Run: node scripts/generate-endpoint-metadata.js
  *
- * Generated: 2026-12-29T15:50:19.479Z
- * Total endpoints: 400
+ * Generated: 2027-01-01T04:21:21.408Z
+ * Total endpoints: 427
  *
  * Comprehensive endpoint metadata for OpenAPI spec generation,
  * x402 Bazaar agent discovery, and API documentation.
@@ -25,7 +25,7 @@ export interface EndpointMetaExtended extends EndpointMeta {
 }
 
 /**
- * Complete endpoint metadata for all 400 discoverable API routes.
+ * Complete endpoint metadata for all 427 discoverable API routes.
  * Used by the OpenAPI generator, documentation tools, and agent discovery.
  */
 export const ENDPOINT_METADATA_FULL: Record<string, EndpointMetaExtended> = {
@@ -659,6 +659,14 @@ export const ENDPOINT_METADATA_FULL: Record<string, EndpointMetaExtended> = {
     description: "Bitcoin mempool size and transaction count",
   },
 
+  "/api/bitcoin/network-stats": {
+    description: "Bitcoin network statistics from blockchain.info",
+  },
+
+  "/api/bitcoin/stats": {
+    description: "Bitcoin network statistics from Blockchair",
+  },
+
   "/api/bitcoin/tx/{txid}": {
     description: "Returns a Bitcoin transaction by its ID",
   },
@@ -903,6 +911,11 @@ export const ENDPOINT_METADATA_FULL: Record<string, EndpointMetaExtended> = {
     outputSchemas: {"GET":{"type":"object","properties":{"status":{"type":"string"},"totalSources":{"type":"number"},"healthy":{},"unhealthy":{},"sources":{},"timestamp":{"type":"string"},"category":{},"count":{"type":"number"},"categories":{}}}},
   },
 
+  "/api/data-sources/defi/dashboard": {
+    description: "DeFi snapshot: TVL, yields, fees, DEX volumes, stablecoins and bridges",
+    outputSchemas: {"GET":{"type":"object","properties":{"status":{"type":"string"},"data":{},"timestamp":{"type":"string"}}}},
+  },
+
   "/api/data-sources/derivatives": {
     description: "Derivatives data source status and coverage",
     parameters: {
@@ -955,6 +968,19 @@ export const ENDPOINT_METADATA_FULL: Record<string, EndpointMetaExtended> = {
     description: "DEX trading volume across chains and protocols",
   },
 
+  "/api/defi/protocol-health": {
+    description: "DeFi protocol health scores, rankings, incidents and search",
+    parameters: {
+      action: { type: "string", description: "health (needs protocol), ranking, incidents, search (needs q), list or categories", default: "health" },
+      protocol: { type: "string", description: "Protocol id, e.g. aave-v3" },
+      category: { type: "string", description: "Filter by category" },
+      chain: { type: "string", description: "Blockchain network (e.g., ethereum, solana)" },
+      q: { type: "string", description: "Search query string" },
+      limit: { type: "number", description: "Maximum number of results to return", default: "50" },
+    },
+    outputSchemas: {"GET":{"type":"object","properties":{"success":{"type":"boolean"},"data":{},"meta":{"type":"object"}}}},
+  },
+
   "/api/defi/stablecoins": {
     description: "Stablecoin market data and supply statistics",
   },
@@ -1001,6 +1027,10 @@ export const ENDPOINT_METADATA_FULL: Record<string, EndpointMetaExtended> = {
     parameters: {
       min_tvl: { type: "number", description: "Minimum total value locked in USD", default: "1000000" },
     },
+  },
+
+  "/api/defi/yields/stats": {
+    description: "DeFi yield statistics by blockchain",
   },
 
   "/api/defi/yields/{poolId}/chart": {
@@ -1259,6 +1289,15 @@ export const ENDPOINT_METADATA_FULL: Record<string, EndpointMetaExtended> = {
     },
   },
 
+  "/api/frames": {
+    description: "Farcaster frame with news and market sentiment",
+    methods: ["GET", "POST"],
+    parameters: {
+      frame: { type: "string", description: "Frame to show: home, news or sentiment", default: "home" },
+      index: { type: "number", description: "Article to show in the news frame, from 0", default: "0" },
+    },
+  },
+
   "/api/funding": {
     description: "Venture capital funding rounds in crypto",
     methods: ["GET", "POST"],
@@ -1281,6 +1320,11 @@ export const ENDPOINT_METADATA_FULL: Record<string, EndpointMetaExtended> = {
       exchange: { type: "string", description: "Filter by exchange" },
       limit: { type: "number", description: "Maximum number of results to return", default: "200" },
     },
+  },
+
+  "/api/funding/dashboard": {
+    description: "Perpetual futures funding rate dashboard across exchanges",
+    outputSchemas: {"GET":{"type":"object","properties":{"dashboard":{},"alerts":{}}}},
   },
 
   "/api/funding/history/{symbol}": {
@@ -1332,6 +1376,11 @@ export const ENDPOINT_METADATA_FULL: Record<string, EndpointMetaExtended> = {
     outputSchemas: {"GET":{"type":"object","properties":{"network":{"type":"string"},"current":{},"history":{"type":"array"},"note":{"type":"string"},"days":{},"source":{"type":"string"}}}},
   },
 
+  "/api/gateway": {
+    description: "Plugin gateway: call a news function by name",
+    methods: ["POST"],
+  },
+
   "/api/geckoterminal": {
     description: "GeckoTerminal DEX data aggregation",
     parameters: {
@@ -1366,6 +1415,18 @@ export const ENDPOINT_METADATA_FULL: Record<string, EndpointMetaExtended> = {
       symbol: { type: "string", description: "Trading symbol (e.g., BTC, ETH)" },
     },
     outputSchemas: {"GET":{"type":"object","properties":{"exchange":{"type":"string"},"count":{"type":"number"},"data":{},"timestamp":{"type":"string"}}}},
+  },
+
+  "/api/i18n/translate": {
+    description: "Translate interface text into one of the locales of this site",
+    methods: ["POST", "GET"],
+    parameters: {
+      text: { type: "string", description: "Text to translate" },
+      locale: { type: "string", description: "Locale to translate into, e.g. es" },
+      to: { type: "string", description: "Same as locale" },
+      from: { type: "string", description: "Locale of the text", default: "en" },
+    },
+    outputSchemas: {"POST":{"type":"object","properties":{"success":{"type":"boolean"},"translation":{},"locale":{},"model":{"type":"string"},"translations":{}}}},
   },
 
   "/api/influencers": {
@@ -1765,6 +1826,17 @@ export const ENDPOINT_METADATA_FULL: Record<string, EndpointMetaExtended> = {
     description: "Returns details for a specific NFT collection.",
   },
 
+  "/api/nft/collections/{slug}/activity": {
+    description: "Recent activity of an NFT collection",
+    parameters: {
+      limit: { type: "number", description: "Maximum number of results to return", default: "50" },
+    },
+  },
+
+  "/api/nft/collections/{slug}/stats": {
+    description: "Market statistics of an NFT collection",
+  },
+
   "/api/nft/market": {
     description: "NFT market aggregate statistics",
   },
@@ -1852,6 +1924,46 @@ export const ENDPOINT_METADATA_FULL: Record<string, EndpointMetaExtended> = {
     },
   },
 
+  "/api/onchain/funding-metrics": {
+    description: "Perpetual funding rate and open interest for BTC or ETH",
+    parameters: {
+      asset: { type: "string", description: "BTC or ETH", default: "BTC" },
+    },
+  },
+
+  "/api/onchain/gmx/stats": {
+    description: "GMX perpetual DEX statistics on Arbitrum",
+    outputSchemas: {"GET":{"type":"object","properties":{"protocol":{"type":"string"},"chain":{"type":"string"},"data":{},"timestamp":{"type":"string"}}}},
+  },
+
+  "/api/onchain/lido/stats": {
+    description: "Lido staking protocol statistics",
+    outputSchemas: {"GET":{"type":"object","properties":{"protocol":{"type":"string"},"chain":{"type":"string"},"data":{},"timestamp":{"type":"string"}}}},
+  },
+
+  "/api/onchain/lth-metrics": {
+    description: "Long-term holder metrics for BTC or ETH. 503 on a server without a Glassnode key",
+    parameters: {
+      asset: { type: "string", description: "BTC or ETH", default: "BTC" },
+    },
+  },
+
+  "/api/onchain/maker/stats": {
+    description: "Maker protocol statistics, including vaults and DAI supply",
+    outputSchemas: {"GET":{"type":"object","properties":{"protocol":{"type":"string"},"chain":{"type":"string"},"data":{},"timestamp":{"type":"string"}}}},
+  },
+
+  "/api/onchain/metrics": {
+    description: "On-chain valuation and activity metrics for BTC or ETH",
+    parameters: {
+      asset: { type: "string", description: "BTC or ETH", default: "BTC" },
+    },
+  },
+
+  "/api/onchain/miner-metrics": {
+    description: "Bitcoin miner metrics, including hash rate",
+  },
+
   "/api/onchain/multichain": {
     description: "Multi-chain on-chain analytics",
     parameters: {
@@ -1878,6 +1990,13 @@ export const ENDPOINT_METADATA_FULL: Record<string, EndpointMetaExtended> = {
       pool: { type: "string", description: "Filter by pool" },
       min_usd: { type: "string", description: "Filter by min usd" },
       limit: { type: "number", description: "Maximum number of results to return", default: "20" },
+    },
+  },
+
+  "/api/onchain/whale-metrics": {
+    description: "Whale address metrics for BTC or ETH. 503 on a server without a Glassnode key",
+    parameters: {
+      asset: { type: "string", description: "BTC or ETH", default: "BTC" },
     },
   },
 
@@ -1957,6 +2076,26 @@ export const ENDPOINT_METADATA_FULL: Record<string, EndpointMetaExtended> = {
       symbol: { type: "string", description: "Trading symbol (e.g., BTC, ETH)" },
     },
     outputSchemas: {"GET":{"type":"object","properties":{"success":{"type":"boolean"},"websocket":{"type":"object"},"polling":{"type":"object"},"documentation":{"type":"object"}}}},
+  },
+
+  "/api/origins": {
+    description: "Trace news articles to their original sources",
+    methods: ["GET", "POST"],
+    parameters: {
+      q: { type: "string", description: "Only articles that contain this text" },
+      source_type: { type: "string", description: "official, press-release, social, blog, government, media or research" },
+      limit: { type: "number", description: "Number of articles to analyze (1-50)", default: "20" },
+    },
+    outputSchemas: {"GET":{"type":"object","properties":{"success":{"type":"boolean"},"analyzed":{"type":"number"},"summary":{"type":"object"},"topOriginalSources":{},"articles":{"type":"array"},"untracked":{"type":"array"}}},"POST":{"type":"object","properties":{"success":{"type":"boolean"},"found":{},"originalSources":{},"tips":{}}}},
+  },
+
+  "/api/pipelines": {
+    description: "Data pipelines and how fresh their data is",
+    methods: ["GET", "POST"],
+    parameters: {
+      pipelineId: { type: "string", description: "Filter by pipelineId", required: true },
+    },
+    outputSchemas: {"POST":{"type":"object","properties":{"success":{}},"additionalProperties":true}},
   },
 
   "/api/podcast": {
@@ -2169,6 +2308,15 @@ export const ENDPOINT_METADATA_FULL: Record<string, EndpointMetaExtended> = {
     description: "Premium smart money and institutional flow tracking",
   },
 
+  "/api/premium/streams/prices": {
+    description: "Premium price stream for up to 20 coins via Server-Sent Events",
+    streaming: true,
+    parameters: {
+      coins: { type: "string", description: "Comma-separated CoinGecko coin ids, at most 20 (default bitcoin,ethereum)" },
+      interval: { type: "number", description: "Milliseconds between updates (1000-60000)", default: "2000" },
+    },
+  },
+
   "/api/premium/whales/alerts": {
     description: "Premium whale movement alert configuration",
   },
@@ -2247,6 +2395,14 @@ export const ENDPOINT_METADATA_FULL: Record<string, EndpointMetaExtended> = {
     outputSchemas: {"POST":{"type":"object","properties":{"success":{"type":"boolean"},"feedbackId":{},"queryId":{}}},"GET":{"type":"object","properties":{"alerts":{},"count":{"type":"number"},"acknowledged":{},"recent":{"type":"array"}},"additionalProperties":true}},
   },
 
+  "/api/rag/metrics": {
+    description: "RAG performance metrics over a period",
+    parameters: {
+      period: { type: "string", description: "1h, 6h, 24h, 7d or 30d", default: "24h" },
+    },
+    outputSchemas: {"GET":{"type":"object","properties":{"period":{},"metrics":{},"recentTraces":{},"recentErrors":{"type":"array"}}}},
+  },
+
   "/api/rag/personalization": {
     description: "Personalized RAG based on user preferences",
     methods: ["POST", "GET", "DELETE"],
@@ -2269,6 +2425,11 @@ export const ENDPOINT_METADATA_FULL: Record<string, EndpointMetaExtended> = {
     parameters: {
       topK: { type: "number", description: "Filter by topK", default: "5" },
     },
+  },
+
+  "/api/rag/stats": {
+    description: "RAG document index statistics",
+    outputSchemas: {"GET":{"type":"object","properties":{"totalDocuments":{},"embeddingModel":{"type":"string"},"dimensions":{"type":"number"}},"additionalProperties":true}},
   },
 
   "/api/rag/stream": {
@@ -2338,6 +2499,11 @@ export const ENDPOINT_METADATA_FULL: Record<string, EndpointMetaExtended> = {
     parameters: {
       url: { type: "string", description: "Page address (URL)" },
     },
+  },
+
+  "/api/sample": {
+    description: "Free preview: two headlines and two coins",
+    outputSchemas: {"GET":{"type":"object","properties":{"sample":{"type":"boolean"},"notice":{"type":"string"},"data":{"type":"object"},"upgrade":{"type":"object"},"_meta":{"type":"object"}}}},
   },
 
   "/api/search": {
@@ -2449,6 +2615,19 @@ export const ENDPOINT_METADATA_FULL: Record<string, EndpointMetaExtended> = {
     parameters: {
       limit: { type: "number", description: "Maximum number of results to return", default: "50" },
     },
+  },
+
+  "/api/social/monitor": {
+    description: "Messages from monitored Discord and Telegram channels",
+    methods: ["GET", "POST", "PUT"],
+    parameters: {
+      platform: { type: "string", description: "discord, telegram or twitter" },
+      channel: { type: "string", description: "Only channels whose name contains this" },
+      coin: { type: "string", description: "Only messages that mention this coin" },
+      since: { type: "string", description: "Only messages after this ISO 8601 date" },
+      limit: { type: "number", description: "Maximum number of messages (1-500)", default: "50" },
+    },
+    outputSchemas: {"POST":{"type":"object","properties":{"success":{"type":"boolean"},"message":{"type":"string"},"totalChannels":{"type":"number"},"messageId":{}}},"PUT":{"type":"object","properties":{"success":{"type":"boolean"},"processed":{},"cacheSize":{"type":"number"}}}},
   },
 
   "/api/social/sentiment": {
@@ -2674,6 +2853,11 @@ export const ENDPOINT_METADATA_FULL: Record<string, EndpointMetaExtended> = {
 
   "/api/stablecoins/{symbol}": {
     description: "Stablecoins - {Symbol} - Stablecoins",
+  },
+
+  "/api/stats": {
+    description: "News statistics of the last 24 hours by source, category and hour",
+    outputSchemas: {"GET":{"type":"object","properties":{"_stale":{"type":"boolean"}},"additionalProperties":true}},
   },
 
   "/api/stories": {
@@ -3341,4 +3525,4 @@ export const ENDPOINT_METADATA_FULL: Record<string, EndpointMetaExtended> = {
 };
 
 /** Total documented endpoints. */
-export const ENDPOINT_COUNT = 400;
+export const ENDPOINT_COUNT = 427;
