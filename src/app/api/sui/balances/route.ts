@@ -9,7 +9,7 @@
  */
 
 import { type NextRequest, NextResponse } from 'next/server';
-import { getAllBalances, getBalance } from '@/lib/apis/sui';
+import { describeSuiFailure, getAllBalances, getBalance } from '@/lib/apis/sui';
 
 export const runtime = 'edge';
 
@@ -42,7 +42,7 @@ export async function GET(request: NextRequest) {
       return NextResponse.json({
         address,
         data,
-        source: 'sui-rpc',
+        source: 'sui-graphql',
         timestamp: new Date().toISOString(),
       }, {
         headers: { ...CORS_HEADERS, 'Cache-Control': 'public, s-maxage=15, stale-while-revalidate=30' },
@@ -55,16 +55,17 @@ export async function GET(request: NextRequest) {
       address,
       count: data.length,
       data,
-      source: 'sui-rpc',
+      source: 'sui-graphql',
       timestamp: new Date().toISOString(),
     }, {
       headers: { ...CORS_HEADERS, 'Cache-Control': 'public, s-maxage=15, stale-while-revalidate=30' },
     });
-  } catch {
-    return NextResponse.json(
-      { error: 'Failed to fetch Sui balances' },
-      { status: 500, headers: CORS_HEADERS },
-    );
+  } catch (err) {
+    const failure = describeSuiFailure(err, 'Failed to fetch Sui balances');
+    return NextResponse.json(failure.body, {
+      status: failure.status,
+      headers: { ...CORS_HEADERS, ...failure.headers },
+    });
   }
 }
 

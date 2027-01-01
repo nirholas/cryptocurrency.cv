@@ -34,6 +34,18 @@ const CORS_HEADERS = {
  *   ?page=1&limit=100      — pagination
  */
 export async function GET(request: NextRequest) {
+  if (!process.env.HELIUS_API_KEY) {
+    return NextResponse.json(
+      {
+        error: 'Helius API key not configured',
+        code: 'SERVICE_NOT_CONFIGURED',
+        configured: false,
+        unavailable: true,
+      },
+      { status: 503, headers: { ...CORS_HEADERS, 'Cache-Control': 'no-store' } },
+    );
+  }
+
   try {
     const { searchParams } = new URL(request.url);
 

@@ -15,8 +15,8 @@
  * Search the news archive without LLM response generation.
  */
 
-import { type NextRequest, NextResponse } from 'next/server';
-import { searchNews, vectorStore } from '@/lib/rag';
+import { after, type NextRequest, NextResponse } from 'next/server';
+import { hydrateVectorStoreIfEmpty, searchNews, vectorStore } from '@/lib/rag';
 import { readJsonBody } from '@/lib/json-body';
 
 export const runtime = 'nodejs';
@@ -37,9 +37,20 @@ export async function POST(request: NextRequest) {
 
     const isEmpty = await vectorStore.isEmpty();
     if (isEmpty) {
+      // Answer now and seed from the latest news afterwards, so a retry can succeed.
+      after(() =>
+        hydrateVectorStoreIfEmpty().catch((error) => {
+          console.warn('[rag] could not seed the vector store:', String(error));
+        }),
+      );
       return NextResponse.json(
-        { error: 'Vector store is empty. Run the ingestion script first.' },
-        { status: 503 }
+        {
+          error: 'RAG vector store is empty',
+          code: 'RAG_STORE_EMPTY',
+          documentsSearched: 0,
+          unavailable: true,
+        },
+        { status: 503, headers: { 'Cache-Control': 'no-store', 'Retry-After': '30' } },
       );
     }
 

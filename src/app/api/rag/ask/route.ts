@@ -21,7 +21,8 @@
  * Request body matches AskRequestSchema (see ../schemas.ts).
  */
 
-import { type NextRequest, NextResponse } from 'next/server';
+import { after, type NextRequest, NextResponse } from 'next/server';
+import { hydrateVectorStoreIfEmpty, vectorStore } from '@/lib/rag';
 import { askUltimate } from '@/lib/rag/ultimate-rag-service';
 import { AskRequestSchema, formatValidationError, buildRagOptions } from '../schemas';
 import { applyRateLimit, withRateLimitHeaders, handleAPIError, logRequest } from '../middleware';
@@ -48,6 +49,26 @@ export async function POST(request: NextRequest) {
     }
 
     const { query, options } = parsed.data;
+
+    // The pipeline calls AI providers several times before it searches, so check
+    // first that there is something to search.
+    if (await vectorStore.isEmpty()) {
+      // Answer now and seed from the latest news afterwards, so a retry can succeed.
+      after(() =>
+        hydrateVectorStoreIfEmpty().catch((error) => {
+          console.warn('[rag] could not seed the vector store:', String(error));
+        }),
+      );
+      return NextResponse.json(
+        {
+          error: 'RAG vector store is empty',
+          code: 'RAG_STORE_EMPTY',
+          documentsSearched: 0,
+          unavailable: true,
+        },
+        { status: 503, headers: { 'Cache-Control': 'no-store', 'Retry-After': '30' } },
+      );
+    }
 
     const ragOptions = buildRagOptions(options);
 

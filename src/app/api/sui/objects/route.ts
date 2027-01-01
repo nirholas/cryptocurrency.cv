@@ -9,7 +9,7 @@
  */
 
 import { type NextRequest, NextResponse } from 'next/server';
-import { getOwnedObjects, getObject, getMultiObjects } from '@/lib/apis/sui';
+import { describeSuiFailure, getOwnedObjects, getObject, getMultiObjects } from '@/lib/apis/sui';
 import { intParam } from '@/lib/query-params';
 
 export const runtime = 'edge';
@@ -36,7 +36,7 @@ export async function GET(request: NextRequest) {
       const data = await getObject(objectId);
       return NextResponse.json({
         data,
-        source: 'sui-rpc',
+        source: 'sui-graphql',
         timestamp: new Date().toISOString(),
       }, {
         headers: { ...CORS_HEADERS, 'Cache-Control': 'public, s-maxage=15, stale-while-revalidate=30' },
@@ -49,7 +49,7 @@ export async function GET(request: NextRequest) {
       return NextResponse.json({
         count: data.length,
         data,
-        source: 'sui-rpc',
+        source: 'sui-graphql',
         timestamp: new Date().toISOString(),
       }, {
         headers: { ...CORS_HEADERS, 'Cache-Control': 'public, s-maxage=15, stale-while-revalidate=30' },
@@ -70,16 +70,17 @@ export async function GET(request: NextRequest) {
     return NextResponse.json({
       address,
       ...data,
-      source: 'sui-rpc',
+      source: 'sui-graphql',
       timestamp: new Date().toISOString(),
     }, {
       headers: { ...CORS_HEADERS, 'Cache-Control': 'public, s-maxage=15, stale-while-revalidate=30' },
     });
-  } catch {
-    return NextResponse.json(
-      { error: 'Failed to fetch Sui objects' },
-      { status: 500, headers: CORS_HEADERS },
-    );
+  } catch (err) {
+    const failure = describeSuiFailure(err, 'Failed to fetch Sui objects');
+    return NextResponse.json(failure.body, {
+      status: failure.status,
+      headers: { ...CORS_HEADERS, ...failure.headers },
+    });
   }
 }
 

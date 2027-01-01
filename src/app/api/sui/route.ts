@@ -23,7 +23,7 @@ const CORS_HEADERS = {
 /**
  * Sui Blockchain API
  *
- * Queries the Sui mainnet fullnode via JSON-RPC 2.0.
+ * Queries Sui mainnet via GraphQL.
  *
  * GET /api/sui                              — network summary
  * GET /api/sui?address=<addr>               — account balances
@@ -47,7 +47,7 @@ export async function GET(request: NextRequest) {
       const data = await sui.getObject(objectId);
       return NextResponse.json({
         data,
-        source: 'sui-rpc',
+        source: 'sui-graphql',
         timestamp: new Date().toISOString(),
       }, {
         headers: { ...CORS_HEADERS, 'Cache-Control': 'public, s-maxage=15, stale-while-revalidate=30' },
@@ -59,7 +59,7 @@ export async function GET(request: NextRequest) {
       const data = await sui.getTransactionBlock(txDigest);
       return NextResponse.json({
         data,
-        source: 'sui-rpc',
+        source: 'sui-graphql',
         timestamp: new Date().toISOString(),
       }, {
         headers: { ...CORS_HEADERS, 'Cache-Control': 'public, s-maxage=60, stale-while-revalidate=120' },
@@ -71,7 +71,7 @@ export async function GET(request: NextRequest) {
       const data = await sui.getCoinMetadata(coinType);
       return NextResponse.json({
         data,
-        source: 'sui-rpc',
+        source: 'sui-graphql',
         timestamp: new Date().toISOString(),
       }, {
         headers: { ...CORS_HEADERS, 'Cache-Control': 'public, s-maxage=3600' },
@@ -88,7 +88,7 @@ export async function GET(request: NextRequest) {
           return NextResponse.json({
             address,
             ...data,
-            source: 'sui-rpc',
+            source: 'sui-graphql',
             timestamp: new Date().toISOString(),
           }, {
             headers: { ...CORS_HEADERS, 'Cache-Control': 'public, s-maxage=15, stale-while-revalidate=30' },
@@ -102,7 +102,7 @@ export async function GET(request: NextRequest) {
           return NextResponse.json({
             address,
             ...data,
-            source: 'sui-rpc',
+            source: 'sui-graphql',
             timestamp: new Date().toISOString(),
           }, {
             headers: { ...CORS_HEADERS, 'Cache-Control': 'public, s-maxage=15, stale-while-revalidate=30' },
@@ -115,7 +115,7 @@ export async function GET(request: NextRequest) {
           return NextResponse.json({
             address,
             balances,
-            source: 'sui-rpc',
+            source: 'sui-graphql',
             timestamp: new Date().toISOString(),
           }, {
             headers: { ...CORS_HEADERS, 'Cache-Control': 'public, s-maxage=15, stale-while-revalidate=30' },
@@ -143,15 +143,16 @@ export async function GET(request: NextRequest) {
         objects: '/api/sui/objects?address=<addr>',
         transactions: '/api/sui/transactions?address=<addr>',
       },
-      source: 'sui-rpc',
+      source: 'sui-graphql',
     }, {
       headers: { ...CORS_HEADERS, 'Cache-Control': 'public, s-maxage=15, stale-while-revalidate=30' },
     });
-  } catch {
-    return NextResponse.json(
-      { error: 'Failed to fetch Sui data' },
-      { status: 500, headers: CORS_HEADERS },
-    );
+  } catch (err) {
+    const failure = sui.describeSuiFailure(err, 'Failed to fetch Sui data');
+    return NextResponse.json(failure.body, {
+      status: failure.status,
+      headers: { ...CORS_HEADERS, ...failure.headers },
+    });
   }
 }
 
