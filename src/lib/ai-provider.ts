@@ -106,6 +106,9 @@ export class AIProviderUnavailableError extends Error {
   }
 }
 
+/** The provider does not serve this model any more. Asking again soon gets the same answer. */
+class AIModelGoneError extends AIProviderUnavailableError {}
+
 /** HTTP statuses that mean "this provider can't serve this request, try another". */
 export function isProviderUnavailableStatus(status: number): boolean {
   return status === 408 || status === 413 || status === 422 || status >= 500;
@@ -174,8 +177,10 @@ export interface AICompleteOptions {
   title?: string;
   /** Signal to abort the request */
   signal?: AbortSignal;
-  /** Longest one provider may take; see requestTimeoutMs for the default. */
+  /** Longest one provider may take; see rungTimeoutMs for the default. */
   timeoutMs?: number;
+  /** Longest the whole chain may take, all providers together; see chainBudgetMs for the default. */
+  budgetMs?: number;
   /**
    * Providers to leave out of the chain for this call, e.g. a caller that
    * already tried Groq directly and is falling back to everything else.
@@ -237,11 +242,15 @@ const ZAI_MODEL = 'glm-4.7-flash';
 const CLOUDFLARE_MODEL = '@cf/meta/llama-3.3-70b-instruct-fp8-fast';
 const HUGGINGFACE_MODEL = 'meta-llama/Llama-3.3-70B-Instruct';
 
-/** Kilo Code's keyless free pool, on Kilo's own NVIDIA capacity (about 200 requests/hour per IP). */
+/**
+ * Kilo Code's keyless free pool, on Kilo's own NVIDIA capacity (about 200
+ * requests/hour per IP). Nemotron 3 Ultra ':free' left it: Kilo answers 404
+ * `unavailable_model` (checked 2027-01-01).
+ */
 const KILO_URL = 'https://api.kilo.ai/api/gateway';
-const KILO_FREE_MODELS: readonly string[] = Object.freeze([
-  'nvidia/nemotron-3-ultra-550b-a55b:free',
+export const KILO_FREE_MODELS: readonly string[] = Object.freeze([
   'nvidia/nemotron-3.5-super-vl:free',
+  'nvidia/nemotron-3.5-lightning:free',
 ]);
 /** OpenRouter's and Kilo's switch for a model's hidden reasoning. */
 const NO_REASONING = Object.freeze({ reasoning: { enabled: false } });
@@ -265,6 +274,21 @@ const SILICONFLOW_MODEL = 'Qwen/Qwen3-8B';
 export const AI_REQUEST_TIMEOUT_MS = Number(process.env.AI_PROVIDER_TIMEOUT_MS) || 6_000;
 
 /**
+ * Limit for a free rung after the first one tried, and for every rung when a
+ * route asks for it: by then the caller has already waited.
+ */
+export const AI_FALLBACK_TIMEOUT_MS = Number(process.env.AI_PROVIDER_TIMEOUT_MS) || 4_000;
+
+/** Longest the chain may take in all, so that several slow rungs cannot add up to a hung request. */
+export const AI_CHAIN_BUDGET_MS = 8_000;
+
+/** With less than this left of the budget, asking another rung is pointless. */
+const MIN_RUNG_MS = 250;
+
+/** A stream that sends no bytes for this long is given up. */
+const AI_STREAM_STALL_MS = 10_000;
+
+/**
  * Limit for jobs that write a lot and that nobody waits on for an instant
  * answer (translations, article summaries, blog posts, chart analysis). At 100
  * tokens a second, 3,000 tokens take 30 s; six would cut every one of them off.
@@ -277,6 +301,30 @@ const LONG_ANSWER_TOKENS = 2_500;
 /** How long one provider may take to write up to `maxTokens`. */
 export function requestTimeoutMs(maxTokens: number, base = AI_REQUEST_TIMEOUT_MS): number {
   return maxTokens > LONG_ANSWER_TOKENS ? Math.max(base, AI_LONG_REQUEST_TIMEOUT_MS) : base;
+}
+
+/**
+ * How long `rung` may take. The first rung and the paid ones (billed even when
+ * cut off) get AI_REQUEST_TIMEOUT_MS, the other free ones AI_FALLBACK_TIMEOUT_MS.
+ */
+function rungTimeoutMs(rung: AIConfig, isFirst: boolean, maxTokens: number, options: AICompleteOptions): number {
+  const patient = isFirst || rung.metered || PAID_PROVIDERS.has(rung.provider);
+  return (
+    options.timeoutMs ??
+    rung.timeoutMs ??
+    requestTimeoutMs(maxTokens, patient ? AI_REQUEST_TIMEOUT_MS : AI_FALLBACK_TIMEOUT_MS)
+  );
+}
+
+/**
+ * How long a whole call may take. Calls that allow one provider more than
+ * AI_CHAIN_BUDGET_MS are long jobs nobody waits on, and have no overall limit
+ * unless they set one.
+ */
+function chainBudgetMs(maxTokens: number, options: AICompleteOptions): number {
+  if (options.budgetMs !== undefined) return options.budgetMs;
+  const perProvider = options.timeoutMs ?? requestTimeoutMs(maxTokens);
+  return perProvider > AI_CHAIN_BUDGET_MS ? Infinity : AI_CHAIN_BUDGET_MS;
 }
 
 /**
@@ -583,6 +631,9 @@ async function readAnswer(config: AIConfig, response: Response, callerSignal: Ab
   }
 }
 
+/** Providers' own words for a model they no longer serve, for those that answer 400 instead of 404. */
+const MODEL_GONE = /unavailable_model|model_not_found|model_decommissioned/i;
+
 /** Typed error for a non-OK response from an OpenAI-compatible provider. */
 function responseError(config: AIConfig, status: number, detail: string): Error {
   const label = `${config.provider} (${config.model})`;
@@ -592,8 +643,11 @@ function responseError(config: AIConfig, status: number, detail: string): Error 
   if (status === 429 || status === 402) {
     return new AIRateLimitError(config.provider, status, `${label} rate-limited / out of quota (${status}): ${detail}`);
   }
-  // 404 and 410: free tiers retire model ids without notice; the next rung still works.
-  if (isProviderUnavailableStatus(status) || status === 404 || status === 410) {
+  // Free tiers retire model ids without notice; the next rung still works.
+  if (status === 404 || status === 410 || (status === 400 && MODEL_GONE.test(detail))) {
+    return new AIModelGoneError(config.provider, status, `${label} is not served any more (${status}): ${detail}`);
+  }
+  if (isProviderUnavailableStatus(status)) {
     return new AIProviderUnavailableError(config.provider, status, `${label} cannot serve this request (${status}): ${detail}`);
   }
   return new Error(`AI API error: ${status} - ${detail}`);
@@ -624,27 +678,37 @@ const AUTH_COOLDOWN_MS = 10 * 60_000;
 const QUOTA_COOLDOWN_MS = 5 * 60_000;
 
 /**
- * A rung that timed out, answered 5xx or no longer serves its model is skipped
- * for a minute. With the other rungs out of quota, one stalled provider at the
- * end of the chain otherwise costs every request its full timeout.
+ * A rung that timed out or answered 5xx is skipped for a minute, and for two
+ * when it fails again on its next try. With the other rungs out of quota, one
+ * stalled provider at the end of the chain otherwise costs every request its
+ * full timeout.
  */
 const OUTAGE_COOLDOWN_MS = 60_000;
+const REPEATED_OUTAGE_COOLDOWN_MS = 2 * 60_000;
+
+/** An outage this soon after the last one, with no answer in between, is a repeated one. */
+const REPEATED_OUTAGE_WINDOW_MS = 5 * 60_000;
+
+/** A model the provider no longer serves (404) is skipped for half an hour: it rarely comes back. */
+const RETIRED_COOLDOWN_MS = 30 * 60_000;
 
 const authCooldownUntil = new Map<string, number>();
 const quotaCooldownUntil = new Map<string, number>();
 const outageCooldownUntil = new Map<string, number>();
+const retiredCooldownUntil = new Map<string, number>();
+const lastOutageAt = new Map<string, number>();
 
 /** The part of a config that identifies a rung. */
 type Rung = Pick<AIConfig, 'provider' | 'model' | 'apiKey'>;
 
-type CooldownReason = 'auth' | 'quota' | 'outage';
+type CooldownReason = 'auth' | 'quota' | 'outage' | 'retired';
 
 /** Auth state belongs to a key: one revoked key fails on every model. */
 function credentialKey(rung: Rung): string {
   return `${rung.provider}:${rung.apiKey.slice(-6)}`;
 }
 
-/** Quota belongs to a key and model: Groq and OpenRouter meter each model separately. */
+/** Everything else belongs to a key and model: Groq and OpenRouter meter each model separately. */
 function quotaKey(rung: Rung): string {
   return `${rung.provider}:${rung.model}:${rung.apiKey.slice(-6)}`;
 }
@@ -663,6 +727,7 @@ function isActive(until: Map<string, number>, key: string): boolean {
  */
 export function rungCooldown(rung: Rung): CooldownReason | null {
   if (isActive(authCooldownUntil, credentialKey(rung))) return 'auth';
+  if (isActive(retiredCooldownUntil, quotaKey(rung))) return 'retired';
   if (isActive(quotaCooldownUntil, quotaKey(rung))) return 'quota';
   if (isActive(outageCooldownUntil, quotaKey(rung))) return 'outage';
   return null;
@@ -670,9 +735,25 @@ export function rungCooldown(rung: Rung): CooldownReason | null {
 
 /** Start the cooldown for a rung that refused or did not answer. */
 export function coolDownRung(rung: Rung, reason: CooldownReason): void {
-  if (reason === 'auth') authCooldownUntil.set(credentialKey(rung), Date.now() + AUTH_COOLDOWN_MS);
-  else if (reason === 'quota') quotaCooldownUntil.set(quotaKey(rung), Date.now() + QUOTA_COOLDOWN_MS);
-  else outageCooldownUntil.set(quotaKey(rung), Date.now() + OUTAGE_COOLDOWN_MS);
+  const now = Date.now();
+  const key = quotaKey(rung);
+  if (reason === 'auth') authCooldownUntil.set(credentialKey(rung), now + AUTH_COOLDOWN_MS);
+  else if (reason === 'quota') quotaCooldownUntil.set(key, now + QUOTA_COOLDOWN_MS);
+  else if (reason === 'retired') retiredCooldownUntil.set(key, now + RETIRED_COOLDOWN_MS);
+  // Concurrent requests report the same outage: only the first one starts the cooldown.
+  else if (!isActive(outageCooldownUntil, key)) {
+    const repeated = now - (lastOutageAt.get(key) ?? -Infinity) < REPEATED_OUTAGE_WINDOW_MS;
+    outageCooldownUntil.set(key, now + (repeated ? REPEATED_OUTAGE_COOLDOWN_MS : OUTAGE_COOLDOWN_MS));
+    lastOutageAt.set(key, now);
+  }
+}
+
+/** A rung that answered is healthy, whatever it did before. */
+function noteAnswer(rung: Rung): void {
+  const key = quotaKey(rung);
+  outageCooldownUntil.delete(key);
+  retiredCooldownUntil.delete(key);
+  lastOutageAt.delete(key);
 }
 
 /** Test hook: forget every cooldown and back-off. */
@@ -680,11 +761,20 @@ export function resetAIProviderCooldowns(): void {
   authCooldownUntil.clear();
   quotaCooldownUntil.clear();
   outageCooldownUntil.clear();
+  retiredCooldownUntil.clear();
+  lastOutageAt.clear();
 }
+
+const COOLDOWN_LABELS: Record<Exclude<CooldownReason, 'auth'>, string> = {
+  quota: 'out of quota within the last 5 minutes',
+  outage: 'no answer within the last minutes',
+  retired: 'model not served within the last 30 minutes',
+};
 
 /**
  * The chain for one call, without excluded providers and cooling rungs. With
- * `retryCoolingRungs`, rungs cooling after a quota refusal or outage come last.
+ * `retryCoolingRungs`, rungs cooling after a quota refusal or outage come last;
+ * a retired model is asked again only when there is no other rung at all.
  */
 function chainForCall(
   preferGroq: boolean,
@@ -694,29 +784,48 @@ function chainForCall(
   const skipped: Error[] = [];
   const ready: AIConfig[] = [];
   const last: AIConfig[] = [];
+  const retired: AIConfig[] = [];
   for (const config of chain) {
     if (options.excludeProviders?.includes(config.provider)) continue;
     const cooldown = rungCooldown(config);
     if (cooldown === 'auth') {
       skipped.push(new Error(`${config.provider} skipped: refused by billing or auth within the last 10 minutes`));
-    } else if (cooldown && !options.retryCoolingRungs) {
-      const why = cooldown === 'quota' ? 'out of quota within the last 5 minutes' : 'no answer within the last minute';
-      skipped.push(new Error(`${config.provider} (${config.model}) skipped: ${why}`));
+    } else if (cooldown && (cooldown === 'retired' || !options.retryCoolingRungs)) {
+      if (cooldown === 'retired') retired.push(config);
+      skipped.push(new Error(`${config.provider} (${config.model}) skipped: ${COOLDOWN_LABELS[cooldown]}`));
     } else {
       (cooldown ? last : ready).push(config);
     }
   }
-  return { configs: [...ready, ...last], skipped };
+  const configs = [...ready, ...last];
+  return { configs: configs.length === 0 && options.retryCoolingRungs ? retired : configs, skipped };
 }
 
 /** Record what a refusal says about a rung, for the next calls. */
 function noteRefusal(config: AIConfig, err: Error): void {
   if (err instanceof AIAuthError || err.name === 'GroqAuthError') coolDownRung(config, 'auth');
   else if (err instanceof AIRateLimitError || err.name === 'GroqRateLimitError') coolDownRung(config, 'quota');
+  else if (err instanceof AIModelGoneError) coolDownRung(config, 'retired');
   // 413 and 422 are about this request's size or shape, not the rung's health.
   else if (err instanceof AIProviderUnavailableError && err.statusCode !== 413 && err.statusCode !== 422) {
     coolDownRung(config, 'outage');
   }
+}
+
+let warnedDuringBuild = false;
+
+/**
+ * Log a refusal. The rung cools down afterwards, so it is logged about once
+ * per cooldown, not once per request. A static build walks the chain from many
+ * pages and workers, so there one line stands for all of them.
+ */
+function warnRefusal(what: string, config: AIConfig, err: Error): void {
+  if (process.env.NEXT_PHASE === 'phase-production-build') {
+    if (!warnedDuringBuild) console.warn('AI providers are refusing during the build; further refusals are not logged.');
+    warnedDuringBuild = true;
+    return;
+  }
+  console.warn(`${what} ${config.provider} (${config.model}) unavailable (${err.name}), trying next provider...`, err.message);
 }
 
 /** True for the refusals that move the chain on to the next rung. */
@@ -775,7 +884,8 @@ export const AI_UNAVAILABLE_MESSAGE =
 /**
  * Generic AI completion over the free provider chain. Tries each rung in
  * order and moves on when one refuses (auth, quota, outage, timeout, empty
- * answer). Other errors (a 400 for a malformed request) propagate at once.
+ * answer), until the call's time budget is spent. Other errors (a 400 for a
+ * malformed request) propagate at once.
  */
 export async function aiComplete(
   systemPrompt: string,
@@ -786,14 +896,28 @@ export async function aiComplete(
   const { configs, skipped } = chainForCall(preferGroq, options);
   if (configs.length === 0 && skipped.length === 0) throw new Error(NO_PROVIDER_MESSAGE);
 
+  const { maxTokens = 1000 } = options;
+  const budgetMs = chainBudgetMs(maxTokens, options);
+  const deadline = Date.now() + budgetMs;
   const skipErrors: Error[] = [...skipped];
-  for (const config of configs) {
+  for (const [index, config] of configs.entries()) {
+    const startedAt = Date.now();
+    const limitMs = rungTimeoutMs(config, index === 0, maxTokens, options);
+    const timeoutMs = Math.min(limitMs, deadline - startedAt);
+    if (timeoutMs < MIN_RUNG_MS) {
+      skipErrors.push(new Error(`time budget of ${budgetMs} ms spent, ${configs.length - index} providers not asked`));
+      break;
+    }
     try {
-      return await aiCompleteWithConfig(config, systemPrompt, userPrompt, options);
+      const answer = await aiCompleteWithConfig({ ...config, timeoutMs }, systemPrompt, userPrompt, options);
+      noteAnswer(config);
+      return answer;
     } catch (err) {
       if (!isSkippable(err)) throw err;
-      console.warn(`AI provider ${config.provider} (${config.model}) unavailable (${err.name}), trying next provider...`, err.message);
-      noteRefusal(config, err);
+      warnRefusal('AI provider', config, err);
+      // A rung cut off early by the budget, not by its own limit, may be fine.
+      const cutShort = timeoutMs < limitMs && Date.now() - startedAt >= timeoutMs - 10;
+      if (!cutShort) noteRefusal(config, err);
       skipErrors.push(err);
     }
   }
@@ -859,7 +983,7 @@ export async function aiVisionComplete(
       return await openAICompatComplete(config, '', content, { ...options, maxTokens, temperature, title, jsonMode: false });
     } catch (err) {
       if (!isSkippable(err)) throw err;
-      console.warn(`AI vision ${config.provider} (${config.model}) unavailable (${err.name}), trying next provider...`, err.message);
+      warnRefusal('AI vision', config, err);
       noteRefusal(config, err);
       skipErrors.push(err);
     }
@@ -868,16 +992,15 @@ export async function aiVisionComplete(
 }
 
 /**
- * Internal: execute a completion against a specific provider config.
+ * Internal: execute a completion against a specific provider config, within its `timeoutMs`.
  */
 async function aiCompleteWithConfig(
-  rung: AIConfig,
+  config: AIConfig & { timeoutMs: number },
   systemPrompt: string,
   userPrompt: string,
   options: AICompleteOptions = {}
 ): Promise<string> {
   const { maxTokens = 1000, temperature = 0.3, jsonMode = false, title = 'Crypto News AI' } = options;
-  const config = { ...rung, timeoutMs: options.timeoutMs ?? rung.timeoutMs ?? requestTimeoutMs(maxTokens) };
 
   if (config.provider === 'anthropic') {
     const response = await postWithTimeout(
@@ -983,8 +1106,8 @@ async function openAICompatComplete(
 /**
  * Open a streaming completion on the first rung that answers OK, walking the
  * same chain as aiComplete. Returns null when no OpenAI-compatible rung
- * answered; callers then fall back to a buffered completion, which also
- * covers Gemini and Anthropic.
+ * answered before `deadline`; callers then fall back to a buffered completion,
+ * which also covers Gemini and Anthropic.
  */
 async function openCompletionStream(
   systemPrompt: string,
@@ -993,11 +1116,17 @@ async function openCompletionStream(
   temperature: number,
   title: string,
   preferGroq: boolean,
-  callerSignal?: AbortSignal,
+  options: AICompleteOptions,
+  deadline: number,
 ): Promise<Response | null> {
-  for (const config of chainForCall(preferGroq).configs) {
-    // A stream reports no cost to count, so the capped rung only answers buffered.
-    if (!isOpenAICompatible(config) || config.metered) continue;
+  // A stream reports no cost to count, so the capped rung only answers buffered.
+  const rungs = chainForCall(preferGroq, options).configs.filter((c) => isOpenAICompatible(c) && !c.metered);
+  for (const [index, rung] of rungs.entries()) {
+    // Only the wait for the headers is limited, so the length of the answer does not matter.
+    const limitMs = rungTimeoutMs(rung, index === 0, 0, options);
+    const timeoutMs = Math.min(limitMs, deadline - Date.now());
+    if (timeoutMs < MIN_RUNG_MS) return null;
+    const config = { ...rung, timeoutMs };
     let response: Response;
     try {
       response = await postWithTimeout(
@@ -1006,18 +1135,21 @@ async function openCompletionStream(
           headers: requestHeaders(config, title),
           body: chatBody(config, systemPrompt, userPrompt, maxTokens, temperature, { stream: true }),
         },
-        callerSignal,
+        options.signal,
         true,
       );
     } catch (err) {
       if (!isSkippable(err)) throw err;
-      noteRefusal(config, err);
+      if (timeoutMs === limitMs) noteRefusal(config, err);
       continue;
     }
-    if (response.ok && response.body) return response;
+    if (response.ok && response.body) {
+      noteAnswer(config);
+      return response;
+    }
     const err = responseError(config, response.status, await response.text().catch(() => ''));
     if (!isSkippable(err)) throw err;
-    console.warn(`AI stream: ${err.message}, trying next provider...`);
+    warnRefusal('AI stream', config, err);
     noteRefusal(config, err);
   }
   return null;
@@ -1030,9 +1162,13 @@ async function* streamTokens(response: Response): AsyncGenerator<string> {
   let buffer = '';
   try {
     while (true) {
-      const { done, value } = await reader.read();
-      if (done) break;
-      buffer += decoder.decode(value, { stream: true });
+      const chunk = await settleWithin(reader.read(), AI_STREAM_STALL_MS);
+      if (!chunk) {
+        reader.cancel().catch(() => {});
+        throw new Error(`AI stream sent nothing for ${AI_STREAM_STALL_MS} ms`);
+      }
+      if (chunk.done) break;
+      buffer += decoder.decode(chunk.value, { stream: true });
       const lines = buffer.split('\n');
       buffer = lines.pop() ?? '';
       for (const line of lines) {
@@ -1071,13 +1207,14 @@ export function aiCompleteStream(
   return new ReadableStream<string>({
     async start(controller) {
       try {
-        const response = await openCompletionStream(systemPrompt, userPrompt, maxTokens, temperature, title, preferGroq, options.signal);
+        const deadline = Date.now() + chainBudgetMs(maxTokens, options);
+        const response = await openCompletionStream(systemPrompt, userPrompt, maxTokens, temperature, title, preferGroq, options, deadline);
         if (response) {
           for await (const token of streamTokens(response)) {
             controller.enqueue(`data: ${JSON.stringify({ token })}\n\n`);
           }
         } else {
-          const text = await aiComplete(systemPrompt, userPrompt, options, preferGroq);
+          const text = await aiComplete(systemPrompt, userPrompt, { ...options, budgetMs: deadline - Date.now() }, preferGroq);
           controller.enqueue(`data: ${JSON.stringify({ token: text })}\n\n`);
         }
       } catch (err) {
@@ -1104,10 +1241,11 @@ export async function aiStream(
 ): Promise<ReadableStream<Uint8Array>> {
   const { maxTokens = 2000, temperature = 0.3, title = 'Crypto News AI' } = options;
   const encoder = new TextEncoder();
-  const response = await openCompletionStream(systemPrompt, userPrompt, maxTokens, temperature, title, preferGroq, options.signal);
+  const deadline = Date.now() + chainBudgetMs(maxTokens, options);
+  const response = await openCompletionStream(systemPrompt, userPrompt, maxTokens, temperature, title, preferGroq, options, deadline);
 
   if (!response) {
-    const text = await aiComplete(systemPrompt, userPrompt, { ...options, maxTokens }, preferGroq);
+    const text = await aiComplete(systemPrompt, userPrompt, { ...options, maxTokens, budgetMs: deadline - Date.now() }, preferGroq);
     return new ReadableStream<Uint8Array>({
       start(controller) {
         controller.enqueue(encoder.encode(text));
@@ -1176,6 +1314,8 @@ export async function promptAIJson<T>(
 /**
  * Cached JSON prompt helper — caches responses for efficiency.
  * Drop-in replacement for `promptGroqJsonCached` with automatic provider failover.
+ * Its callers are routes with a visitor waiting, so each provider gets the short
+ * fallback limit unless the caller or a long output asks for more.
  */
 export async function promptAIJsonCached<T>(
   cachePrefix: string,
@@ -1189,7 +1329,8 @@ export async function promptAIJsonCached<T>(
   const ttl = AI_CACHE_TTL[cachePrefix as keyof typeof AI_CACHE_TTL] || AI_CACHE_TTL.default;
 
   return withCache(aiCache, cacheKey, ttl, async () => {
-    return promptAIJson<T>(systemPrompt, userPrompt, options, preferGroq);
+    const timeoutMs = options.timeoutMs ?? requestTimeoutMs(options.maxTokens ?? 1000, AI_FALLBACK_TIMEOUT_MS);
+    return promptAIJson<T>(systemPrompt, userPrompt, { ...options, timeoutMs }, preferGroq);
   });
 }
 
@@ -1210,6 +1351,35 @@ export function isAIConfigured(): boolean {
 
 /** Total time a public AI route may spend before it answers without the AI. */
 export const ROUTE_BUDGET_MS = 5_500;
+
+/** The same for a route that has no other answer to give, and replies 503 instead. */
+export const ROUTE_DEADLINE_MS = 7_500;
+
+/** Time limits for the AI call of a route with a visitor or a paying caller waiting. */
+export const ROUTE_AI_LIMITS = Object.freeze({ timeoutMs: AI_FALLBACK_TIMEOUT_MS, budgetMs: AI_CHAIN_BUDGET_MS });
+
+/** Seconds a client should wait before it retries after a 503 for lack of an AI. */
+const RETRY_AFTER_SECONDS = 120;
+
+/**
+ * Body and init of the 503 a route sends when no provider answered:
+ * `NextResponse.json(...aiUnavailableReply(details))`. `unavailable: true`
+ * tells the payment gate (middleware/x402) not to charge. `details` is logged,
+ * never sent: provider errors name accounts and budgets.
+ */
+export function aiUnavailableReply(details: string) {
+  console.warn('[ai] no provider answered:', details);
+  return [
+    {
+      success: false,
+      unavailable: true,
+      error: 'AI service temporarily unavailable',
+      message: AI_UNAVAILABLE_MESSAGE,
+      retryAfter: RETRY_AFTER_SECONDS,
+    },
+    { status: 503, headers: { 'Retry-After': String(RETRY_AFTER_SECONDS), 'Cache-Control': 'no-store' } },
+  ] as const;
+}
 
 /** How long an AI answer is served as fresh. */
 const ANSWER_TTL_SECONDS = 5 * 60;
@@ -1239,6 +1409,19 @@ export async function settleWithin<T>(promise: Promise<T>, ms: number): Promise<
   } finally {
     clearTimeout(timer);
   }
+}
+
+/**
+ * The result of `work`, or an AIAllProvidersUnavailableError when it is not
+ * there by `deadline` (epoch ms). Late work carries on and may fill a cache.
+ */
+export async function beforeDeadline<T>(work: Promise<T>, deadline: number, what: string): Promise<T> {
+  const result = await settleWithin(
+    work.then((value) => ({ value })),
+    deadline - Date.now(),
+  );
+  if (!result) throw new AIAllProvidersUnavailableError([`${what} not ready in time`]);
+  return result.value;
 }
 
 /** How long after a late or failed answer nobody waits for the next try. */

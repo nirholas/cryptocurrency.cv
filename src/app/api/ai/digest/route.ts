@@ -18,14 +18,26 @@
  * Returns: Server-Sent Events stream
  *   data: {"token":"..."}  — incremental text tokens
  *   data: [DONE]           — terminal frame
+ * or, when no AI provider starts answering in time, a JSON 503 with Retry-After.
  */
 
 import { type NextRequest } from 'next/server';
 import { getLatestNews } from '@/lib/crypto-news';
-import { aiCompleteStream, getAIConfigOrNull } from '@/lib/ai-provider';
+import {
+  aiStream,
+  aiUnavailableReply,
+  beforeDeadline,
+  isAIConfigured,
+  isAIUnavailableError,
+  newsWithinBudget,
+  ROUTE_AI_LIMITS,
+  ROUTE_DEADLINE_MS,
+} from '@/lib/ai-provider';
 import { intParam } from '@/lib/query-params';
 
-export const runtime = 'edge';
+// Node.js, not edge: each edge route bundles its own copy of the caches and of
+// the provider cooldowns, so none of them would learn from the others.
+export const runtime = 'nodejs';
 
 const SYSTEM_PROMPT = `You are a senior crypto analyst writing a real-time intelligence digest.
 
@@ -47,7 +59,19 @@ Concrete takeaways for investors or builders (bullish / bearish / neutral, and w
 Keep the total response under 400 words. Be direct, confident, and specific.
 Do NOT include disclaimers or say "consult a financial advisor".`;
 
+/**
+ * The digest's token stream, once its first token is there. Waiting for that
+ * token is what lets the route still answer 503: after the headers are sent,
+ * a provider that fails can only break the stream off.
+ */
+async function openDigest(userPrompt: string, signal: AbortSignal) {
+  const stream = await aiStream(SYSTEM_PROMPT, userPrompt, { maxTokens: 1024, temperature: 0.45, signal, ...ROUTE_AI_LIMITS }, true);
+  const reader = stream.getReader();
+  return { reader, first: await reader.read() };
+}
+
 export async function GET(request: NextRequest) {
+  const deadline = Date.now() + ROUTE_DEADLINE_MS;
   const { searchParams } = new URL(request.url);
   const topic = searchParams.get('topic')?.trim() || '';
   const coinsParam = searchParams.get('coins') || '';
@@ -68,16 +92,22 @@ export async function GET(request: NextRequest) {
     );
   }
 
-  const cfg = getAIConfigOrNull(/* preferGroq */ true);
-  if (!cfg) {
-    return Response.json(
-      { error: 'No AI provider configured. Set GROQ_API_KEY, OPENAI_API_KEY, or ANTHROPIC_API_KEY.' },
-      { status: 503 }
-    );
-  }
+  if (!isAIConfigured()) return Response.json(...aiUnavailableReply('no AI provider is configured'));
 
   // Fetch news and filter for relevance
-  const newsData = await getLatestNews(limit);
+  let newsData: Awaited<ReturnType<typeof getLatestNews>>;
+  try {
+    newsData = await beforeDeadline(
+      newsWithinBudget(
+        () => getLatestNews(limit),
+        () => getLatestNews(limit, undefined, { homepageOnly: true }),
+      ),
+      deadline,
+      'news',
+    );
+  } catch (error) {
+    return Response.json(...aiUnavailableReply(String(error)));
+  }
   const coins = coinsParam
     ? coinsParam.toUpperCase().split(',').map(c => c.trim()).filter(Boolean)
     : [];
@@ -117,23 +147,34 @@ ${articleList}
 
 Write the digest now.`;
 
-  const stream = aiCompleteStream(SYSTEM_PROMPT, userPrompt, { maxTokens: 1024, temperature: 0.45 }, /* preferGroq */ true);
+  const upstream = new AbortController();
+  let digest: Awaited<ReturnType<typeof openDigest>>;
+  try {
+    digest = await beforeDeadline(openDigest(userPrompt, upstream.signal), deadline, 'digest');
+  } catch (error) {
+    upstream.abort();
+    if (isAIUnavailableError(error)) return Response.json(...aiUnavailableReply((error as Error).message));
+    console.error('AI digest error:', error);
+    return Response.json({ error: 'Failed to generate digest' }, { status: 500 });
+  }
+  const { reader, first } = digest;
+  if (first.done) return Response.json(...aiUnavailableReply('the digest stream ended without a token'));
 
   const encoder = new TextEncoder();
+  const decoder = new TextDecoder();
+  const frame = (data: string) => encoder.encode(`data: ${data}\n\n`);
+  const tokenFrame = (bytes: Uint8Array) => frame(JSON.stringify({ token: decoder.decode(bytes, { stream: true }) }));
   const body = new ReadableStream<Uint8Array>({
-    async start(controller) {
-      const reader = stream.getReader();
-      try {
-        while (true) {
-          const { done, value } = await reader.read();
-          if (done) break;
-          controller.enqueue(encoder.encode(value));
-        }
-      } finally {
-        reader.releaseLock();
-        controller.close();
-      }
+    start(controller) {
+      controller.enqueue(tokenFrame(first.value));
     },
+    async pull(controller) {
+      const { done, value } = await reader.read();
+      if (!done) return controller.enqueue(tokenFrame(value));
+      controller.enqueue(frame('[DONE]'));
+      controller.close();
+    },
+    cancel: () => upstream.abort(),
   });
 
   return new Response(body, {

@@ -17,13 +17,27 @@
  *
  */
 
-import { type NextRequest, NextResponse } from "next/server";
+import { after, type NextRequest, NextResponse } from "next/server";
 import { hybridAuthMiddleware } from "@/lib/x402";
 import { ApiError } from "@/lib/api-error";
 import { createRequestLogger } from "@/lib/logger";
-import { getLatestNews } from "@/lib/crypto-news";
-import { promptAIJson, isAIConfigured, AIAuthError } from "@/lib/ai-provider";
-import { aiNotConfiguredResponse, aiAuthErrorResponse } from "@/app/api/_utils";
+import { getLatestNews, type NewsArticle } from "@/lib/crypto-news";
+import {
+  aiUnavailableReply,
+  answerWithin,
+  beforeDeadline,
+  HEURISTIC_CONFIDENCE_CAP,
+  isAIUnavailableError,
+  mean,
+  newsWithinBudget,
+  promptAIJson,
+  promptLines,
+  rankAssets,
+  readingOf,
+  ROUTE_AI_LIMITS,
+  ROUTE_BUDGET_MS,
+  toneLabel,
+} from "@/lib/ai-provider";
 import { intParam } from '@/lib/query-params';
 
 export const runtime = 'nodejs';
@@ -50,9 +64,65 @@ Default to "hold" when uncertain.
 
 Respond with JSON: { "signals": [...], "disclaimer": "..." }`;
 
+const DISCLAIMER = "Not financial advice. For educational purposes only.";
+
+interface Signal {
+  ticker: string;
+  signal: string;
+  confidence: number;
+  timeframe: string;
+  reasoning: string;
+  newsEvents: string[];
+  riskLevel: string;
+  catalysts: string[];
+}
+
+interface SignalsAnswer {
+  signals: Signal[];
+  disclaimer?: string;
+}
+
+async function signalsFromAI(articles: NewsArticle[]): Promise<SignalsAnswer> {
+  const answer = await promptAIJson<SignalsAnswer>(
+    SYSTEM_PROMPT,
+    `Analyze these ${articles.length} articles and generate trading signals:\n\n${promptLines(articles, articles.length)}`,
+    { maxTokens: 2000, ...ROUTE_AI_LIMITS },
+  );
+  if (!Array.isArray(answer?.signals)) throw new Error("AI signals response has no signals array");
+  return answer;
+}
+
+/**
+ * Signals from headline wording alone, for when no AI provider answers in
+ * time. Never a "strong" signal, and a direction only when at least two
+ * headlines agree on it.
+ */
+function signalsFromHeadlines(articles: NewsArticle[]): SignalsAnswer {
+  const signals = rankAssets(articles).map(({ ticker, mentions }): Signal => {
+    const about = articles
+      .filter((a) => readingOf(a).assets.includes(ticker))
+      .sort((a, b) => Math.abs(readingOf(b).tone) - Math.abs(readingOf(a).tone));
+    const tone = mean(about.map((a) => readingOf(a).tone));
+    const agreeing = about.filter((a) => readingOf(a).tone * tone > 0).length;
+    const directional = agreeing >= 2 && Math.abs(tone) >= 0.15;
+    return {
+      ticker,
+      signal: directional ? (tone > 0 ? "buy" : "sell") : "hold",
+      confidence: Math.round(Math.min(HEURISTIC_CONFIDENCE_CAP, 15 + 3 * Math.min(mentions, 5) + 15 * Math.abs(tone))),
+      timeframe: "24h",
+      reasoning: `Headline reading, not AI analysis: ${mentions} recent headline(s), ${toneLabel(tone)} wording on balance.`,
+      newsEvents: about.slice(0, 3).map((a) => a.title),
+      riskLevel: "high",
+      catalysts: [],
+    };
+  });
+  return { signals };
+}
+
 export async function GET(request: NextRequest): Promise<NextResponse> {
   const logger = createRequestLogger(request);
   const startTime = Date.now();
+  const deadline = startTime + ROUTE_BUDGET_MS;
 
   const authResponse = await hybridAuthMiddleware(request, ENDPOINT);
   if (authResponse) return authResponse;
@@ -61,49 +131,49 @@ export async function GET(request: NextRequest): Promise<NextResponse> {
   const limit = intParam(searchParams, 'limit', { fallback: 30, min: 1, max: 50 });
   const minConfidence = intParam(searchParams, 'min_confidence', { fallback: 50, min: 0, max: 100 });
 
-  if (!isAIConfigured()) return aiNotConfiguredResponse();
-
   try {
     logger.info("Generating trading signals", { limit, minConfidence });
 
-    const data = await getLatestNews(limit);
-    const context = data.articles
-      .map(
-        (a, i) =>
-          `[${i + 1}] "${a.title}" (${a.source})\n${a.description || ""}`,
-      )
-      .join("\n\n");
-
-    const result = (await promptAIJson(
-      SYSTEM_PROMPT,
-      `Analyze these ${data.articles.length} articles and generate trading signals:\n\n${context}`,
-    )) as { signals?: Array<{ confidence?: number }>; disclaimer?: string };
-
-    // Filter by min confidence
-    const signals = (result.signals || []).filter(
-      (s: { confidence?: number }) => (s.confidence || 0) >= minConfidence,
+    const data = await beforeDeadline(
+      newsWithinBudget(
+        () => getLatestNews(limit),
+        () => getLatestNews(limit, undefined, { homepageOnly: true }),
+      ),
+      deadline,
+      "news",
     );
+    const outcome = await answerWithin(
+      `v1-signals:${limit}`,
+      deadline,
+      () => signalsFromAI(data.articles),
+      (work) => after(() => work),
+    );
+    const result = outcome.value ?? signalsFromHeadlines(data.articles);
+
+    // The default threshold suits AI confidence. A headline reading never
+    // claims that much, so it is filtered only when the caller asked for it.
+    const threshold = outcome.reason && !searchParams.has("min_confidence") ? 0 : minConfidence;
+    const signals = result.signals.filter((s) => (s.confidence || 0) >= threshold);
 
     return NextResponse.json(
       {
         signals,
         total: signals.length,
-        minConfidence,
+        minConfidence: threshold,
         articlesAnalyzed: data.articles.length,
-        disclaimer:
-          result.disclaimer ||
-          "Not financial advice. For educational purposes only.",
+        ...(outcome.reason && { degraded: true, degradedReason: outcome.reason }),
+        disclaimer: result.disclaimer || DISCLAIMER,
         version: "v1",
         duration: Date.now() - startTime,
       },
       {
         headers: {
-          "Cache-Control": "public, s-maxage=300, stale-while-revalidate=600",
+          "Cache-Control": outcome.reason ? "no-store" : "public, s-maxage=300, stale-while-revalidate=600",
         },
       },
     );
   } catch (error) {
-    if (error instanceof AIAuthError) return aiAuthErrorResponse(error.message);
+    if (isAIUnavailableError(error)) return NextResponse.json(...aiUnavailableReply((error as Error).message));
     logger.error("Signals error", { error });
     const apiError = ApiError.from(error);
     return NextResponse.json(

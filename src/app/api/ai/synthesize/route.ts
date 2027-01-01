@@ -27,17 +27,26 @@ import {
   clusterSimilarArticles,
   type NewsArticle 
 } from '@/lib/ai-intelligence';
-import { isAIConfigured, isAIUnavailableError } from '@/lib/ai-provider';
-import { aiAuthErrorResponse, aiNotConfiguredResponse } from '@/app/api/_utils';
+import {
+  aiUnavailableReply,
+  beforeDeadline,
+  isAIConfigured,
+  isAIUnavailableError,
+  newsWithinBudget,
+  ROUTE_DEADLINE_MS,
+} from '@/lib/ai-provider';
 import { intParam, numParam } from '@/lib/query-params';
 import { readJsonBody } from '@/lib/json-body';
 
-export const runtime = 'edge';
+// Node.js, not edge: each edge route bundles its own copy of the caches and of
+// the provider cooldowns, so none of them would learn from the others.
+export const runtime = 'nodejs';
 export const revalidate = 60;
 
 export async function GET(request: NextRequest) {
+  const deadline = Date.now() + ROUTE_DEADLINE_MS;
   if (!isAIConfigured()) {
-    return aiNotConfiguredResponse();
+    return NextResponse.json(...aiUnavailableReply('no AI provider is configured'));
   }
 
   const searchParams = request.nextUrl.searchParams;
@@ -46,7 +55,14 @@ export async function GET(request: NextRequest) {
 
   try {
     // Fetch recent news
-    const data = await getLatestNews(100);
+    const data = await beforeDeadline(
+      newsWithinBudget(
+        () => getLatestNews(100),
+        () => getLatestNews(100, undefined, { homepageOnly: true }),
+      ),
+      deadline,
+      'news',
+    );
     
     // Map to our article format
     const articles: NewsArticle[] = data.articles.map(a => ({
@@ -62,20 +78,19 @@ export async function GET(request: NextRequest) {
     const clusters = clusterSimilarArticles(articles, threshold);
     
     // Synthesize top clusters
-    const syntheses = await Promise.all(
-      clusters.slice(0, limit).map(async (cluster) => {
-        try {
-          return await synthesizeStory(cluster.articles);
-        } catch (error) {
-          console.error('Synthesis error:', error);
-          return null;
-        }
-      })
+    const outcomes = await Promise.allSettled(
+      clusters.slice(0, limit).map((cluster) => beforeDeadline(synthesizeStory(cluster.articles), deadline, 'synthesis')),
     );
+    const syntheses = outcomes.flatMap((o) => (o.status === 'fulfilled' ? [o.value] : []));
+    const failures = outcomes.flatMap((o) => (o.status === 'rejected' ? [o.reason] : []));
+    // Nothing at all is an outage, not an empty result.
+    if (failures.length > 0 && syntheses.length === 0) throw failures[0];
+    if (failures.length > 0) console.warn(`[synthesize] ${failures.length} of ${outcomes.length} stories failed:`, String(failures[0]));
 
     return NextResponse.json({
       success: true,
-      synthesizedStories: syntheses.filter(Boolean),
+      synthesizedStories: syntheses,
+      ...(failures.length > 0 && { degraded: true, storiesFailed: failures.length }),
       clustersFound: clusters.length,
       articlesAnalyzed: articles.length,
       generatedAt: new Date().toISOString(),
@@ -83,7 +98,7 @@ export async function GET(request: NextRequest) {
   } catch (error) {
     console.error('Synthesis API error:', error);
     // Every provider out of quota or rejecting the key: retryable upstream outage, not a handler fault.
-    if (isAIUnavailableError(error)) return aiAuthErrorResponse((error as Error).message);
+    if (isAIUnavailableError(error)) return NextResponse.json(...aiUnavailableReply((error as Error).message));
     return NextResponse.json(
       { error: 'Failed to synthesize stories', details: process.env.NODE_ENV === 'development' ? String(error) : 'Internal server error' },
       { status: 500 }
@@ -92,8 +107,9 @@ export async function GET(request: NextRequest) {
 }
 
 export async function POST(request: NextRequest) {
+  const deadline = Date.now() + ROUTE_DEADLINE_MS;
   if (!isAIConfigured()) {
-    return aiNotConfiguredResponse();
+    return NextResponse.json(...aiUnavailableReply('no AI provider is configured'));
   }
 
   try {
@@ -109,7 +125,7 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    const synthesis = await synthesizeStory(articles);
+    const synthesis = await beforeDeadline(synthesizeStory(articles), deadline, 'synthesis');
 
     return NextResponse.json({
       success: true,
@@ -119,7 +135,7 @@ export async function POST(request: NextRequest) {
   } catch (error) {
     console.error('Synthesis API error:', error);
     // Every provider out of quota or rejecting the key: retryable upstream outage, not a handler fault.
-    if (isAIUnavailableError(error)) return aiAuthErrorResponse((error as Error).message);
+    if (isAIUnavailableError(error)) return NextResponse.json(...aiUnavailableReply((error as Error).message));
     return NextResponse.json(
       { error: 'Failed to synthesize story', details: process.env.NODE_ENV === 'development' ? String(error) : 'Internal server error' },
       { status: 500 }

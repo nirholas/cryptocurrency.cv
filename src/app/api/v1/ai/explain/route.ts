@@ -21,8 +21,15 @@ import { type NextRequest, NextResponse } from "next/server";
 import { hybridAuthMiddleware } from "@/lib/x402";
 import { ApiError } from "@/lib/api-error";
 import { createRequestLogger } from "@/lib/logger";
-import { promptAIJson, isAIConfigured, AIAuthError } from "@/lib/ai-provider";
-import { aiNotConfiguredResponse, aiAuthErrorResponse } from "@/app/api/_utils";
+import {
+  aiUnavailableReply,
+  beforeDeadline,
+  isAIConfigured,
+  isAIUnavailableError,
+  promptAIJson,
+  ROUTE_AI_LIMITS,
+  ROUTE_DEADLINE_MS,
+} from "@/lib/ai-provider";
 
 export const runtime = 'nodejs';
 export const revalidate = 3600;
@@ -72,14 +79,15 @@ export async function GET(request: NextRequest): Promise<NextResponse> {
     );
   }
 
-  if (!isAIConfigured()) return aiNotConfiguredResponse();
+  if (!isAIConfigured()) return NextResponse.json(...aiUnavailableReply("no AI provider is configured"));
 
   try {
     logger.info("AI explain", { term, level });
 
-    const result: Record<string, unknown> = await promptAIJson(
-      SYSTEM_PROMPT,
-      `Explain this crypto concept at a ${level} level: ${term}`,
+    const result: Record<string, unknown> = await beforeDeadline(
+      promptAIJson(SYSTEM_PROMPT, `Explain this crypto concept at a ${level} level: ${term}`, ROUTE_AI_LIMITS),
+      startTime + ROUTE_DEADLINE_MS,
+      "explanation",
     );
 
     return NextResponse.json(
@@ -97,7 +105,7 @@ export async function GET(request: NextRequest): Promise<NextResponse> {
       },
     );
   } catch (error) {
-    if (error instanceof AIAuthError) return aiAuthErrorResponse(error.message);
+    if (isAIUnavailableError(error)) return NextResponse.json(...aiUnavailableReply((error as Error).message));
     logger.error("AI explain error", { error });
     const apiError = ApiError.from(error);
     return NextResponse.json(

@@ -21,11 +21,20 @@
 import { type NextRequest, NextResponse } from 'next/server';
 import { getLatestNews } from '@/lib/crypto-news';
 import { explainTrending } from '@/lib/ai-intelligence';
-import { isAIConfigured, isAIUnavailableError } from '@/lib/ai-provider';
-import { aiAuthErrorResponse, aiNotConfiguredResponse } from '@/app/api/_utils';
+import {
+  aiUnavailableReply,
+  beforeDeadline,
+  isAIConfigured,
+  isAIUnavailableError,
+  newsWithinBudget,
+  ROUTE_DEADLINE_MS,
+  settleWithin,
+} from '@/lib/ai-provider';
 import { getTopCoins } from '@/lib/market-data';
 
-export const runtime = 'edge';
+// Node.js, not edge: each edge route bundles its own copy of the caches and of
+// the provider cooldowns, so none of them would learn from the others.
+export const runtime = 'nodejs';
 export const revalidate = 120;
 
 // Topic patterns for matching
@@ -54,9 +63,13 @@ const TOPIC_PATTERNS: Record<string, RegExp> = {
   'institutions': /blackrock|fidelity|grayscale|institution/i,
 };
 
+/** How long the optional price lookup may hold up the explanation. */
+const PRICE_WAIT_MS = 1_500;
+
 export async function GET(request: NextRequest) {
+  const deadline = Date.now() + ROUTE_DEADLINE_MS;
   if (!isAIConfigured()) {
-    return aiNotConfiguredResponse();
+    return NextResponse.json(...aiUnavailableReply('no AI provider is configured'));
   }
 
   const searchParams = request.nextUrl.searchParams;
@@ -80,7 +93,14 @@ export async function GET(request: NextRequest) {
     const pattern = TOPIC_PATTERNS[topicLower] || new RegExp(topic.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'i');
 
     // Fetch recent news
-    const data = await getLatestNews(100);
+    const data = await beforeDeadline(
+      newsWithinBudget(
+        () => getLatestNews(100),
+        () => getLatestNews(100, undefined, { homepageOnly: true }),
+      ),
+      deadline,
+      'news',
+    );
     
     // Filter articles mentioning this topic
     const relevantArticles = data.articles.filter(a => 
@@ -103,8 +123,8 @@ export async function GET(request: NextRequest) {
     let priceChange24h: number | undefined;
     if (includePrice) {
       try {
-        const coins = await getTopCoins(100);
-        const coin = coins.find(c => 
+        const coins = await settleWithin(getTopCoins(100), PRICE_WAIT_MS);
+        const coin = coins?.find(c => 
           c.symbol.toLowerCase() === topicLower ||
           c.name.toLowerCase() === topicLower ||
           pattern.test(c.name)
@@ -118,11 +138,10 @@ export async function GET(request: NextRequest) {
     }
 
     // Generate explanation
-    const explanation = await explainTrending(
-      topic,
-      headlines,
-      relevantArticles.length,
-      priceChange24h
+    const explanation = await beforeDeadline(
+      explainTrending(topic, headlines, relevantArticles.length, priceChange24h),
+      deadline,
+      'explanation',
     );
 
     return NextResponse.json({
@@ -135,7 +154,7 @@ export async function GET(request: NextRequest) {
   } catch (error) {
     console.error('Explain API error:', error);
     // Every provider out of quota or rejecting the key: retryable upstream outage, not a handler fault.
-    if (isAIUnavailableError(error)) return aiAuthErrorResponse((error as Error).message);
+    if (isAIUnavailableError(error)) return NextResponse.json(...aiUnavailableReply((error as Error).message));
     return NextResponse.json(
       { error: 'Failed to generate explanation', details: process.env.NODE_ENV === 'development' ? String(error) : 'Internal server error' },
       { status: 500 }

@@ -21,11 +21,19 @@
 import { type NextRequest, NextResponse } from 'next/server';
 import { getLatestNews } from '@/lib/crypto-news';
 import { scorePortfolioRelevance, type NewsArticle } from '@/lib/ai-intelligence';
-import { isAIConfigured, isAIUnavailableError } from '@/lib/ai-provider';
-import { aiAuthErrorResponse, aiNotConfiguredResponse } from '@/app/api/_utils';
+import {
+  aiUnavailableReply,
+  beforeDeadline,
+  isAIConfigured,
+  isAIUnavailableError,
+  newsWithinBudget,
+  ROUTE_DEADLINE_MS,
+} from '@/lib/ai-provider';
 import { readJsonBody } from '@/lib/json-body';
 
-export const runtime = 'edge';
+// Node.js, not edge: each edge route bundles its own copy of the caches and of
+// the provider cooldowns, so none of them would learn from the others.
+export const runtime = 'nodejs';
 export const revalidate = 60;
 
 interface HoldingInput {
@@ -35,8 +43,9 @@ interface HoldingInput {
 }
 
 export async function POST(request: NextRequest) {
+  const deadline = Date.now() + ROUTE_DEADLINE_MS;
   if (!isAIConfigured()) {
-    return aiNotConfiguredResponse();
+    return NextResponse.json(...aiUnavailableReply('no AI provider is configured'));
   }
 
   try {
@@ -74,7 +83,14 @@ export async function POST(request: NextRequest) {
     }
 
     // Fetch recent news
-    const data = await getLatestNews(50);
+    const data = await beforeDeadline(
+      newsWithinBudget(
+        () => getLatestNews(50),
+        () => getLatestNews(50, undefined, { homepageOnly: true }),
+      ),
+      deadline,
+      'news',
+    );
     
     const articles: NewsArticle[] = data.articles.map(a => ({
       title: a.title,
@@ -86,7 +102,7 @@ export async function POST(request: NextRequest) {
     }));
 
     // Score articles by relevance
-    const relevanceScores = await scorePortfolioRelevance(articles, validHoldings);
+    const relevanceScores = await beforeDeadline(scorePortfolioRelevance(articles, validHoldings), deadline, 'relevance scores');
 
     // Sort by relevance score
     const sortedScores = relevanceScores.sort((a, b) => b.relevanceScore - a.relevanceScore);
@@ -116,7 +132,7 @@ export async function POST(request: NextRequest) {
   } catch (error) {
     console.error('Portfolio news API error:', error);
     // Every provider out of quota or rejecting the key: retryable upstream outage, not a handler fault.
-    if (isAIUnavailableError(error)) return aiAuthErrorResponse((error as Error).message);
+    if (isAIUnavailableError(error)) return NextResponse.json(...aiUnavailableReply((error as Error).message));
     return NextResponse.json(
       { error: 'Failed to analyze portfolio relevance', details: process.env.NODE_ENV === 'development' ? String(error) : 'Internal server error' },
       { status: 500 }

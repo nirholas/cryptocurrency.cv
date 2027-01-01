@@ -17,13 +17,24 @@
  *
  */
 
-import { type NextRequest, NextResponse } from 'next/server';
+import { after, type NextRequest, NextResponse } from 'next/server';
 import { hybridAuthMiddleware } from '@/lib/x402';
 import { ApiError } from '@/lib/api-error';
 import { createRequestLogger } from '@/lib/logger';
-import { getLatestNews } from '@/lib/crypto-news';
-import { promptAIJson, isAIConfigured, AIAuthError } from '@/lib/ai-provider';
-import { aiNotConfiguredResponse, aiAuthErrorResponse } from '@/app/api/_utils';
+import { getLatestNews, type NewsArticle } from '@/lib/crypto-news';
+import {
+  aiUnavailableReply,
+  answerWithin,
+  beforeDeadline,
+  headlineThemes,
+  isAIUnavailableError,
+  newsWithinBudget,
+  promptAIJson,
+  promptLines,
+  ROUTE_AI_LIMITS,
+  ROUTE_BUDGET_MS,
+  toneLabel,
+} from '@/lib/ai-provider';
 import { intParam } from '@/lib/query-params';
 
 export const runtime = 'nodejs';
@@ -47,8 +58,9 @@ interface Narrative {
   emerging: boolean;
 }
 
-interface NarrativesResponse {
-  narratives: Narrative[];
+/** What the AI writes: articles by number, which keeps the answer short and the links real. */
+interface NarrativesDraft {
+  narratives?: (Omit<Narrative, 'articles'> & { articles?: number[] })[];
 }
 
 const SYSTEM_PROMPT = `You are a crypto market narrative analyst. Identify the dominant narratives and themes in crypto news.
@@ -67,7 +79,7 @@ For each narrative you identify:
 - description: 1-2 sentence description
 - sentiment: Market impact (bullish/bearish/neutral)
 - strength: 0-100, based on how many articles mention it
-- articles: Which articles support this narrative
+- articles: The numbers of the articles that support this narrative, e.g. [1, 4]
 - relatedTickers: Cryptocurrencies most affected
 - keyPhrases: Common phrases used in this narrative
 - emerging: true if this seems like a new/growing narrative
@@ -76,9 +88,40 @@ Identify 3-7 narratives. Group similar articles under the same narrative.
 
 Respond with JSON: { "narratives": [...] }`;
 
+const refTo = ({ title, link, source }: NewsArticle) => ({ title, link, source });
+
+async function narrativesFromAI(articles: NewsArticle[]): Promise<Narrative[]> {
+  const draft = await promptAIJson<NarrativesDraft>(
+    SYSTEM_PROMPT,
+    `Identify dominant narratives in these ${articles.length} crypto news articles:\n\n${promptLines(articles, articles.length)}`,
+    { maxTokens: 2500, temperature: 0.4, ...ROUTE_AI_LIMITS },
+  );
+  if (!Array.isArray(draft?.narratives)) throw new Error('AI narratives response has no narratives array');
+  return draft.narratives.map((narrative) => ({
+    ...narrative,
+    articles: articles.filter((_, i) => narrative.articles?.includes(i + 1)).map(refTo),
+  }));
+}
+
+/** Known market themes counted in the headlines, for when no AI provider answers in time. */
+function narrativesFromHeadlines(articles: NewsArticle[]): Narrative[] {
+  return headlineThemes(articles).map((theme) => ({
+    id: theme.id.replace(/-/g, '_'),
+    name: theme.name,
+    description: theme.description,
+    sentiment: toneLabel(theme.tone),
+    strength: Math.round((theme.articles.length / articles.length) * 100),
+    articles: theme.articles.slice(0, 5).map(refTo),
+    relatedTickers: theme.assets.slice(0, 5),
+    keyPhrases: [],
+    emerging: theme.velocity > 0.3,
+  }));
+}
+
 export async function GET(request: NextRequest): Promise<NextResponse> {
   const logger = createRequestLogger(request);
   const startTime = Date.now();
+  const deadline = startTime + ROUTE_BUDGET_MS;
 
   // Check authentication
   const authResponse = await hybridAuthMiddleware(request, ENDPOINT);
@@ -88,12 +131,17 @@ export async function GET(request: NextRequest): Promise<NextResponse> {
   const limit = intParam(searchParams, 'limit', { fallback: 40, min: 1, max: 80 });
   const emerging = searchParams.get('emerging') === 'true';
 
-  if (!isAIConfigured()) return aiNotConfiguredResponse();
-
   try {
     logger.info('Fetching narrative analysis', { limit, emerging });
 
-    const data = await getLatestNews(limit);
+    const data = await beforeDeadline(
+      newsWithinBudget(
+        () => getLatestNews(limit),
+        () => getLatestNews(limit, undefined, { homepageOnly: true }),
+      ),
+      deadline,
+      'news',
+    );
 
     if (data.articles.length === 0) {
       return NextResponse.json({
@@ -103,24 +151,13 @@ export async function GET(request: NextRequest): Promise<NextResponse> {
       });
     }
 
-    const articlesForAnalysis = data.articles.map(a => ({
-      title: a.title,
-      link: a.link,
-      source: a.source,
-      description: a.description || '',
-    }));
-
-    const userPrompt = `Identify dominant narratives in these ${articlesForAnalysis.length} crypto news articles:
-
-${JSON.stringify(articlesForAnalysis, null, 2)}`;
-
-    const result = await promptAIJson<NarrativesResponse>(
-      SYSTEM_PROMPT,
-      userPrompt,
-      { maxTokens: 4000, temperature: 0.4 }
+    const outcome = await answerWithin(
+      `v1-narratives:${limit}`,
+      deadline,
+      () => narrativesFromAI(data.articles),
+      (work) => after(() => work),
     );
-
-    let narratives = result.narratives || [];
+    let narratives = [...(outcome.value ?? narrativesFromHeadlines(data.articles))];
 
     if (emerging) {
       narratives = narratives.filter(n => n.emerging);
@@ -148,6 +185,7 @@ ${JSON.stringify(articlesForAnalysis, null, 2)}`;
           dominantNarrative: narratives[0]?.name || 'None identified',
         },
         articlesAnalyzed: data.articles.length,
+        ...(outcome.reason && { degraded: true, degradedReason: outcome.reason }),
         analyzedAt: new Date().toISOString(),
         version: 'v1',
         meta: {
@@ -157,17 +195,15 @@ ${JSON.stringify(articlesForAnalysis, null, 2)}`;
       },
       {
         headers: {
-          'Cache-Control': 'public, s-maxage=300, stale-while-revalidate=600',
+          'Cache-Control': outcome.reason ? 'no-store' : 'public, s-maxage=300, stale-while-revalidate=600',
           'Access-Control-Allow-Origin': '*',
-          'X-Data-Source': 'AI',
+          'X-Data-Source': outcome.reason ? 'headlines' : 'AI',
         },
       }
     );
   } catch (error) {
+    if (isAIUnavailableError(error)) return NextResponse.json(...aiUnavailableReply((error as Error).message));
     logger.error('Failed to analyze narratives', error);
-    if (error instanceof AIAuthError || (error as Error).name === 'AIAuthError') {
-      return aiAuthErrorResponse((error as Error).message);
-    }
     return ApiError.internal('Failed to analyze narratives', error);
   }
 }
