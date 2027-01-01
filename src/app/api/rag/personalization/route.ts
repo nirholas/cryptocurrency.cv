@@ -11,12 +11,16 @@
 /**
  * Personalization API — Phase 4.3
  *
- * POST /api/rag/personalization           — Update user preferences
- * GET  /api/rag/personalization?userId=X   — Get user profile / stats
- * DELETE /api/rag/personalization?userId=X — Delete user data (right to erasure)
+ * POST /api/rag/personalization   — Update the caller's preferences
+ * GET  /api/rag/personalization   — Get the caller's profile / stats
+ * DELETE /api/rag/personalization — Delete the caller's data (right to erasure)
+ *
+ * All need a session or an API key, which decide whose profile it is. A `userId` may be
+ * sent, but anyone else's is refused with 403.
  */
 
 import { type NextRequest, NextResponse } from 'next/server';
+import { getSession } from '@/lib/auth/session';
 import { getPersonalizationEngine } from '@/lib/rag/personalization';
 import { UpdatePreferencesSchema, formatValidationError } from '../schemas';
 import { applyRateLimit, withRateLimitHeaders, handleAPIError, logRequest } from '../middleware';
@@ -26,6 +30,35 @@ export const runtime = 'nodejs';
 
 const engine = getPersonalizationEngine();
 
+/**
+ * Who is calling: the signed-in account, else the owner of a valid API key. The key is
+ * identified by its stored hash, never by anything the caller types.
+ */
+async function getCallerId(request: NextRequest): Promise<string | null> {
+  const session = await getSession();
+  if (session) return session.userId;
+  const rawKey =
+    request.headers.get('x-api-key') ??
+    request.headers.get('authorization')?.replace(/^Bearer\s+/i, '');
+  if (!rawKey?.startsWith('cda_')) return null;
+  // Loaded on demand: the key store needs its environment variables on import
+  const { validateApiKey } = await import('@/lib/api-keys');
+  const key = await validateApiKey(rawKey);
+  return key ? `key:${key.key}` : null;
+}
+
+const unauthorized = () =>
+  NextResponse.json(
+    { error: 'Authentication required', message: 'Sign in, or send a valid X-API-Key', code: 'UNAUTHORIZED' },
+    { status: 401 },
+  );
+
+const forbidden = () =>
+  NextResponse.json(
+    { error: 'Forbidden', message: 'This profile belongs to another user', code: 'FORBIDDEN' },
+    { status: 403 },
+  );
+
 // ─── POST: Update Preferences ─────────────────────────────────
 
 export async function POST(request: NextRequest) {
@@ -33,9 +66,12 @@ export async function POST(request: NextRequest) {
   if (rateLimitResponse) return rateLimitResponse;
 
   try {
+    const callerId = await getCallerId(request);
+    if (!callerId) return unauthorized();
+
     const jsonBody = await readJsonBody(request);
     if (!jsonBody.ok) return jsonBody.response;
-    const body = jsonBody.body;
+    const body = { ...jsonBody.body, userId: jsonBody.body?.userId ?? callerId };
     logRequest(request, 'personalization', body);
 
     const parsed = UpdatePreferencesSchema.safeParse(body);
@@ -44,6 +80,7 @@ export async function POST(request: NextRequest) {
     }
 
     const { userId, preferences } = parsed.data;
+    if (userId !== callerId) return forbidden();
     const profile = engine.updatePreferences(userId, preferences);
 
     const response = NextResponse.json({
@@ -68,16 +105,12 @@ export async function GET(request: NextRequest) {
   try {
     logRequest(request, 'personalization-get');
 
-    const { searchParams } = request.nextUrl;
-    const userId = searchParams.get('userId');
+    const callerId = await getCallerId(request);
+    if (!callerId) return unauthorized();
 
-    if (!userId) {
-      // System stats
-      const response = NextResponse.json({
-        totalUsers: engine.totalUsers,
-      });
-      return withRateLimitHeaders(response, request, 'metrics');
-    }
+    const { searchParams } = request.nextUrl;
+    const userId = searchParams.get('userId') ?? callerId;
+    if (userId !== callerId) return forbidden();
 
     // ?export=true — full data export (GDPR portability)
     if (searchParams.get('export') === 'true') {
@@ -122,12 +155,11 @@ export async function DELETE(request: NextRequest) {
   try {
     logRequest(request, 'personalization-delete');
 
-    const { searchParams } = request.nextUrl;
-    const userId = searchParams.get('userId');
+    const callerId = await getCallerId(request);
+    if (!callerId) return unauthorized();
 
-    if (!userId) {
-      return NextResponse.json({ error: 'userId query parameter is required' }, { status: 400 });
-    }
+    const userId = request.nextUrl.searchParams.get('userId') ?? callerId;
+    if (userId !== callerId) return forbidden();
 
     const deleted = engine.deleteUser(userId);
     const response = NextResponse.json({

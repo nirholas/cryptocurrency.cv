@@ -13,10 +13,12 @@
  * 
  * Without parameters: current price moves and breaking news.
  *
- * Visitors can also store user alerts (delivered to their webhook, Telegram chat or
- * Discord channel) and alert rules. There are no accounts, so the random id of an alert
- * or rule is what gives access to it: ids of other people's alerts are never listed, and
- * the credentials stored for delivery are never returned. /api/cron/alerts does the checking.
+ * Signed-in users and API key holders can also store user alerts (delivered to their
+ * webhook, Telegram chat or Discord channel) and alert rules, and only they can change
+ * them. Reading one takes its random id or the userId it was stored under: ids of other
+ * people's alerts are never listed, and the credentials stored for delivery are never
+ * returned. Development servers also take a few alerts from anonymous callers.
+ * /api/cron/alerts does the checking.
  */
 
 import { type NextRequest, NextResponse } from 'next/server';
@@ -35,7 +37,10 @@ import {
   getAlertEvents,
 } from '@/lib/alerts';
 import { updateAlertDelivery, withoutDeliverySecrets } from '@/lib/alerts';
+import { getSession } from '@/lib/auth/session';
 import { isCronRequest } from '@/lib/cron-auth';
+import { db } from '@/lib/database';
+import { getClientIp } from '@/lib/security';
 import {
   alertNotificationSchema,
   alertNotificationUpdateSchema,
@@ -177,6 +182,68 @@ async function getMarketAlerts(): Promise<MarketAlert[]> {
   return marketAlertsInflight;
 }
 
+// ---------------------------------------------------------------------------
+// Ownership
+// ---------------------------------------------------------------------------
+
+/** Who owns each alert and rule: a document per alert id. */
+const OWNERS_COLLECTION = 'alert_owners';
+const ANONYMOUS_PREFIX = 'ip:';
+/** Alerts and rules one address may have stored without an account (development only). */
+const MAX_ANONYMOUS_ALERTS = 5;
+
+/**
+ * Who is calling: the signed-in account, else the owner of a valid API key (identified by
+ * its stored hash). Anonymous callers are refused in production; development servers
+ * know them by address.
+ */
+async function getCallerId(request: NextRequest): Promise<string | null> {
+  const session = await getSession().catch((error: unknown) => {
+    console.warn('[Alerts] session lookup failed:', error);
+    return null;
+  });
+  if (session) return session.userId;
+  const rawKey =
+    request.headers.get('x-api-key') ??
+    request.headers.get('authorization')?.replace(/^Bearer\s+/i, '');
+  if (rawKey?.startsWith('cda_')) {
+    // Loaded on demand: the key store needs its environment variables on import
+    const { validateApiKey } = await import('@/lib/api-keys');
+    const key = await validateApiKey(rawKey);
+    if (key) return `key:${key.key}`;
+  }
+  return process.env.NODE_ENV === 'production' ? null : `${ANONYMOUS_PREFIX}${getClientIp(request)}`;
+}
+
+const unauthorized = () =>
+  NextResponse.json(
+    { error: 'Authentication required', message: 'Sign in, or send a valid X-API-Key', code: 'UNAUTHORIZED' },
+    { status: 401 },
+  );
+
+/**
+ * Whether the caller may change this alert. Alerts stored before owners were recorded
+ * have none: for those, knowing the random id is the proof, as it was then.
+ */
+async function mayChange(alertId: string, callerId: string): Promise<boolean> {
+  const owner = await db.getDocument<{ ownerId: string }>(OWNERS_COLLECTION, alertId);
+  return !owner || owner.data.ownerId === callerId;
+}
+
+const forbidden = () =>
+  NextResponse.json(
+    { error: 'Forbidden', message: 'This alert belongs to another user', code: 'FORBIDDEN' },
+    { status: 403 },
+  );
+
+const recordOwner = (alertId: string, ownerId: string) =>
+  db.saveDocument(OWNERS_COLLECTION, alertId, { ownerId });
+
+async function hasReachedAnonymousLimit(callerId: string): Promise<boolean> {
+  const owners = await db.listDocuments<{ ownerId: string }>(OWNERS_COLLECTION, { limit: 10000 });
+  return owners.filter((owner) => owner.data.ownerId === callerId).length >= MAX_ANONYMOUS_ALERTS;
+}
+
 export async function GET(request: NextRequest) {
   const searchParams = request.nextUrl.searchParams;
   const action = searchParams.get('action');
@@ -255,9 +322,35 @@ export async function GET(request: NextRequest) {
 }
 
 export async function POST(request: NextRequest) {
+  const callerId = await getCallerId(request);
+  if (!callerId) return unauthorized();
+  const isAnonymous = callerId.startsWith(ANONYMOUS_PREFIX);
+
   try {
     const body = await request.json();
-    const { type, userId, name, condition, channels, cooldown, ...options } = body;
+    const { type, userId: requestedUserId, name, condition, channels, cooldown, ...options } = body;
+
+    if (!isAnonymous && requestedUserId !== undefined && requestedUserId !== callerId) {
+      return NextResponse.json(
+        {
+          error: 'Forbidden',
+          message: 'Leave userId out: alerts are stored under your own account or API key',
+          code: 'FORBIDDEN',
+        },
+        { status: 403 }
+      );
+    }
+    const userId = isAnonymous ? requestedUserId : callerId;
+
+    if (isAnonymous && (await hasReachedAnonymousLimit(callerId))) {
+      return NextResponse.json(
+        {
+          error: 'Too many alerts',
+          message: `Without an account, at most ${MAX_ANONYMOUS_ALERTS} alerts can be stored. Delete one, or sign in.`,
+        },
+        { status: 429 }
+      );
+    }
 
     // Enhanced alert rule creation
     if (type === 'rule' || (condition && typeof condition === 'object')) {
@@ -295,6 +388,7 @@ export async function POST(request: NextRequest) {
         const alert = await createAlertRule(name, condition as AlertCondition, alertChannels, {
           cooldown: typeof cooldown === 'number' ? cooldown : undefined,
         });
+        await recordOwner(alert.id, callerId);
         return NextResponse.json({ alert }, { status: 201 });
       } catch (error) {
         return NextResponse.json(
@@ -367,6 +461,7 @@ export async function POST(request: NextRequest) {
       }
 
       const alert = await createPriceAlert(userId, { ...options, condition, notifyVia, delivery });
+      await recordOwner(alert.id, callerId);
       return NextResponse.json(
         {
           success: true,
@@ -392,6 +487,7 @@ export async function POST(request: NextRequest) {
       }
 
       const alert = await createKeywordAlert(userId, { ...options, notifyVia, delivery });
+      await recordOwner(alert.id, callerId);
       return NextResponse.json(
         {
           success: true,
@@ -415,6 +511,9 @@ export async function POST(request: NextRequest) {
 }
 
 export async function DELETE(request: NextRequest) {
+  const callerId = await getCallerId(request);
+  if (!callerId) return unauthorized();
+
   const searchParams = request.nextUrl.searchParams;
   const alertId = searchParams.get('alertId') || searchParams.get('id');
 
@@ -425,6 +524,8 @@ export async function DELETE(request: NextRequest) {
     );
   }
 
+  if (!(await mayChange(alertId, callerId))) return forbidden();
+
   // Try legacy alerts first, then enhanced alert rules
   const { deleteAlertRule } = await import('@/lib/alerts');
   let success = await deleteAlert(alertId);
@@ -432,6 +533,7 @@ export async function DELETE(request: NextRequest) {
   if (!success) {
     success = await deleteAlertRule(alertId);
   }
+  if (success) await db.deleteDocument(OWNERS_COLLECTION, alertId);
 
   return NextResponse.json({
     success,
@@ -440,6 +542,9 @@ export async function DELETE(request: NextRequest) {
 }
 
 export async function PATCH(request: NextRequest) {
+  const callerId = await getCallerId(request);
+  if (!callerId) return unauthorized();
+
   try {
     const body = await request.json();
     const { alertId, active } = body;
@@ -447,6 +552,7 @@ export async function PATCH(request: NextRequest) {
     if (!alertId) {
       return NextResponse.json({ error: 'alertId is required' }, { status: 400 });
     }
+    if (!(await mayChange(alertId, callerId))) return forbidden();
 
     // Notification-only update: move an existing alert onto (or off) a channel
     // without deleting and recreating it.
@@ -523,7 +629,7 @@ export async function OPTIONS() {
     headers: {
       'Access-Control-Allow-Origin': '*',
       'Access-Control-Allow-Methods': 'GET, POST, DELETE, PATCH, OPTIONS',
-      'Access-Control-Allow-Headers': 'Content-Type',
+      'Access-Control-Allow-Headers': 'Content-Type, Authorization, X-API-Key',
     },
   });
 }

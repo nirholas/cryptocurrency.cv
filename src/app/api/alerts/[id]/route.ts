@@ -11,7 +11,8 @@
 /**
  * Individual Alert Management API
  * 
- * Handles GET, PUT, DELETE operations for individual alert rules.
+ * Handles GET, PUT, DELETE operations for individual alert rules. Everything but reading
+ * needs a session or an API key, and the rule must be the caller's own.
  */
 
 import { type NextRequest, NextResponse } from 'next/server';
@@ -22,6 +23,9 @@ import {
   testTriggerAlert,
   getAlertEventsByRule,
 } from '@/lib/alerts';
+import { getSession } from '@/lib/auth/session';
+import { db } from '@/lib/database';
+import { getClientIp } from '@/lib/security';
 import { alertRuleChannelsSchema, formatIssues } from '@/lib/alerts/schema';
 import type { AlertCondition, AlertChannel } from '@/lib/alert-rules';
 import { intParam } from '@/lib/query-params';
@@ -31,6 +35,61 @@ export const runtime = 'nodejs';
 
 interface RouteParams {
   params: Promise<{ id: string }>;
+}
+
+/** Who owns each alert and rule: a document per alert id. */
+const OWNERS_COLLECTION = 'alert_owners';
+const ANONYMOUS_PREFIX = 'ip:';
+
+/**
+ * Who is calling: the signed-in account, else the owner of a valid API key (identified by
+ * its stored hash). Anonymous callers are refused in production; development servers
+ * know them by address.
+ */
+async function getCallerId(request: NextRequest): Promise<string | null> {
+  const session = await getSession().catch((error: unknown) => {
+    console.warn('[Alerts] session lookup failed:', error);
+    return null;
+  });
+  if (session) return session.userId;
+  const rawKey =
+    request.headers.get('x-api-key') ??
+    request.headers.get('authorization')?.replace(/^Bearer\s+/i, '');
+  if (rawKey?.startsWith('cda_')) {
+    // Loaded on demand: the key store needs its environment variables on import
+    const { validateApiKey } = await import('@/lib/api-keys');
+    const key = await validateApiKey(rawKey);
+    if (key) return `key:${key.key}`;
+  }
+  return process.env.NODE_ENV === 'production' ? null : `${ANONYMOUS_PREFIX}${getClientIp(request)}`;
+}
+
+const unauthorized = () =>
+  NextResponse.json(
+    { error: 'Authentication required', message: 'Sign in, or send a valid X-API-Key', code: 'UNAUTHORIZED' },
+    { status: 401 },
+  );
+
+/**
+ * Whether the caller may change this alert. Alerts stored before owners were recorded
+ * have none: for those, knowing the random id is the proof, as it was then.
+ */
+async function mayChange(alertId: string, callerId: string): Promise<boolean> {
+  const owner = await db.getDocument<{ ownerId: string }>(OWNERS_COLLECTION, alertId);
+  return !owner || owner.data.ownerId === callerId;
+}
+
+const forbidden = () =>
+  NextResponse.json(
+    { error: 'Forbidden', message: 'This alert belongs to another user', code: 'FORBIDDEN' },
+    { status: 403 },
+  );
+
+/** The refusal when the caller may not change this rule, else null. */
+async function requireOwner(request: NextRequest, alertId: string): Promise<NextResponse | null> {
+  const callerId = await getCallerId(request);
+  if (!callerId) return unauthorized();
+  return (await mayChange(alertId, callerId)) ? null : forbidden();
 }
 
 /**
@@ -54,6 +113,10 @@ export async function GET(
         { status: 400 }
       );
     }
+
+    // A test stores an event, so it counts as a change
+    const denied = await requireOwner(request, alertId);
+    if (denied) return denied;
 
     const event = await testTriggerAlert(alertId);
     
@@ -102,6 +165,8 @@ export async function PUT(
   { params }: RouteParams
 ): Promise<NextResponse> {
   const { id } = await params;
+  const denied = await requireOwner(request, id);
+  if (denied) return denied;
 
   try {
     const body = await request.json();
@@ -187,10 +252,12 @@ export async function PUT(
  * DELETE /api/alerts/[id] - Delete an alert rule
  */
 export async function DELETE(
-  _request: NextRequest,
+  request: NextRequest,
   { params }: RouteParams
 ): Promise<NextResponse> {
   const { id } = await params;
+  const denied = await requireOwner(request, id);
+  if (denied) return denied;
 
   const success = await deleteAlertRule(id);
 
@@ -200,6 +267,7 @@ export async function DELETE(
       { status: 404 }
     );
   }
+  await db.deleteDocument(OWNERS_COLLECTION, id);
 
   return NextResponse.json({
     success: true,
@@ -232,6 +300,9 @@ export async function POST(
         );
       }
 
+      const denied = await requireOwner(request, alertId);
+      if (denied) return denied;
+
       const event = await testTriggerAlert(alertId);
 
       if (!event) {
@@ -255,6 +326,9 @@ export async function POST(
 
   // Test trigger for specific alert
   if (action === 'test') {
+    const denied = await requireOwner(request, id);
+    if (denied) return denied;
+
     const event = await testTriggerAlert(id);
 
     if (!event) {
@@ -284,6 +358,8 @@ export async function PATCH(
   { params }: RouteParams
 ): Promise<NextResponse> {
   const { id } = await params;
+  const denied = await requireOwner(request, id);
+  if (denied) return denied;
 
   try {
     const body = await request.json();
@@ -323,7 +399,7 @@ export async function OPTIONS() {
     headers: {
       'Access-Control-Allow-Origin': '*',
       'Access-Control-Allow-Methods': 'GET, POST, PUT, DELETE, PATCH, OPTIONS',
-      'Access-Control-Allow-Headers': 'Content-Type',
+      'Access-Control-Allow-Headers': 'Content-Type, Authorization, X-API-Key',
     },
   });
 }

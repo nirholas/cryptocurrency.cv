@@ -13,30 +13,23 @@
  *
  * POST /api/archive/webhook - Archive news and optionally commit to GitHub
  *
- * ═══════════════════════════════════════════════════════════════
- * ZERO DEPENDENCIES MODE - Works without any configuration!
- * ═══════════════════════════════════════════════════════════════
- *
  * This endpoint can be triggered by:
  * 1. External cron services (cron-job.org, Uptime Robot - FREE)
  * 2. Manual curl/fetch requests
- * 3. Browser (GET request also supported)
- * 4. Zapier/Make/n8n webhooks
+ * 3. Zapier/Make/n8n webhooks
  *
- * Environment Variables (ALL OPTIONAL):
- * - CRON_SECRET: If set, requires authentication. If not set, endpoint is public.
+ * Environment Variables:
+ * - CRON_SECRET: Required in production; without it every request is refused.
+ *   Development servers without one accept any request.
  * - GITHUB_TOKEN: If set, commits to GitHub. If not set, just returns articles.
  *
  * @example
- * // Zero-config mode (no env vars needed)
- * curl -X POST "https://cryptocurrency.cv/api/archive/webhook"
- *
- * // With authentication (if CRON_SECRET is set)
  * curl -X POST "https://cryptocurrency.cv/api/archive/webhook" \
  *   -H "Authorization: Bearer YOUR_CRON_SECRET"
  */
 
 import { type NextRequest, NextResponse } from 'next/server';
+import { isCronRequest } from '@/lib/cron-auth';
 import { getLatestNews, type NewsArticle } from '@/lib/crypto-news';
 import { notifyIndexNow } from '@/lib/indexnow';
 import { callGroq, isGroqConfigured } from '@/lib/groq';
@@ -72,44 +65,6 @@ interface ArchiveArticle {
     companies: string[];
     protocols: string[];
   };
-}
-
-/**
- * Constant-time string comparison to prevent timing attacks.
- */
-function secureCompare(a: string, b: string): boolean {
-  const encoder = new TextEncoder();
-  const bufA = encoder.encode(a);
-  const bufB = encoder.encode(b);
-  const maxLen = Math.max(bufA.byteLength, bufB.byteLength);
-  if (maxLen === 0) return false;
-  let result = bufA.byteLength ^ bufB.byteLength;
-  for (let i = 0; i < maxLen; i++) {
-    result |= (bufA[i % bufA.byteLength] ?? 0) ^ (bufB[i % bufB.byteLength] ?? 0);
-  }
-  return result === 0;
-}
-
-/**
- * Verify webhook authorization
- * If CRON_SECRET is not set, endpoint is PUBLIC (zero-config mode)
- * Uses constant-time comparison to prevent timing attacks.
- * Query-param auth removed — secrets must be sent via Authorization header only.
- */
-function verifyAuth(request: NextRequest): boolean {
-  const cronSecret = process.env.CRON_SECRET;
-
-  // ZERO-CONFIG MODE: If no secret, allow all requests
-  if (!cronSecret) {
-    return true;
-  }
-
-  const authHeader = request.headers.get('Authorization');
-  if (authHeader?.startsWith('Bearer ')) {
-    return secureCompare(authHeader.slice(7), cronSecret);
-  }
-
-  return false;
 }
 
 /**
@@ -383,7 +338,7 @@ async function commitToGitHub(
  * POST /api/archive/webhook
  */
 export async function POST(request: NextRequest) {
-  if (!verifyAuth(request)) {
+  if (!isCronRequest(request)) {
     return NextResponse.json(
       { error: 'Unauthorized' },
       { status: 401 }

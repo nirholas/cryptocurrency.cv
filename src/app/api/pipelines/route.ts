@@ -17,7 +17,10 @@
 
 import { type NextRequest, NextResponse } from 'next/server';
 import { getPipelineExecutor, generateFreshnessReport } from '@/lib/pipeline';
+import { isAdminAuthorized } from '@/lib/admin-auth';
+import { isCronRequest } from '@/lib/cron-auth';
 import { readJsonBody } from '@/lib/json-body';
+import { isInternalRequest } from '@/middleware/first-party';
 
 export const runtime = 'nodejs';
 export const maxDuration = 300; // 5 min for pipeline execution
@@ -44,14 +47,14 @@ export async function GET() {
 /**
  * POST /api/pipelines — Execute a pipeline
  * Body: { pipelineId: string }
+ *
+ * For this server itself (signed internal header), its scheduler (CRON_SECRET)
+ * and its operator (admin token).
  */
 export async function POST(request: NextRequest) {
-  // Require admin auth or cron secret
-  const auth = request.headers.get('authorization');
-  const cronSecret = process.env.CRON_SECRET ?? process.env.ADMIN_TOKEN;
-  const isInternal = request.headers.get('x-internal-cron') === '1';
-
-  if (!isInternal && (!cronSecret || auth !== `Bearer ${cronSecret}`)) {
+  const authorized =
+    isCronRequest(request) || isAdminAuthorized(request) || (await isInternalRequest(request));
+  if (!authorized) {
     return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
   }
 

@@ -15,17 +15,45 @@
  */
 
 import { type NextRequest, NextResponse } from 'next/server';
+import { requireAdminAuth } from '@/lib/admin-auth';
 import { checkRateLimitFromRequest, getRateLimitErrorResponse } from '@/lib/ratelimit';
 import { 
   cas,
   type ContentIdentifier,
 } from '@/lib/content-addressable';
 import { intParam } from '@/lib/query-params';
-import { readJsonBody } from '@/lib/json-body';
+import { INVALID_JSON_BODY_MESSAGE } from '@/lib/json-body';
 
 // Use Node.js runtime since content-addressable.ts uses database.ts which requires fs/path modules
 export const runtime = 'nodejs';
 export const revalidate = 0; // No caching for CAS
+
+/** Largest request body accepted, also from the operator: 1 MB. */
+const MAX_BODY_BYTES = 1024 * 1024;
+
+/**
+ * The request body, or null when it is over the limit. Counts what arrives, since
+ * Content-Length may be absent or wrong, and stops reading once over.
+ */
+async function readBodyWithinLimit(request: NextRequest): Promise<string | null> {
+  if (Number(request.headers.get('content-length')) > MAX_BODY_BYTES) return null;
+  const reader = request.body?.getReader();
+  if (!reader) return '';
+
+  const decoder = new TextDecoder();
+  let text = '';
+  let size = 0;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) return text + decoder.decode();
+    size += value.byteLength;
+    if (size > MAX_BODY_BYTES) {
+      await reader.cancel();
+      return null;
+    }
+    text += decoder.decode(value, { stream: true });
+  }
+}
 
 /**
  * GET /api/storage/cas
@@ -99,7 +127,7 @@ export async function GET(request: NextRequest) {
 /**
  * POST /api/storage/cas
  * 
- * Store content, verify, or perform other CAS operations
+ * Store content, verify, or perform other CAS operations. Operator only (admin token).
  */
 export async function POST(request: NextRequest) {
   const rateLimitResult = await checkRateLimitFromRequest(request);
@@ -107,10 +135,27 @@ export async function POST(request: NextRequest) {
     return getRateLimitErrorResponse(rateLimitResult);
   }
 
+  const denied = requireAdminAuth(request);
+  if (denied) return denied;
+
   try {
-    const jsonBody = await readJsonBody(request);
-    if (!jsonBody.ok) return jsonBody.response;
-    const body = jsonBody.body;
+    const text = await readBodyWithinLimit(request);
+    if (text === null) {
+      return NextResponse.json(
+        { error: 'Payload too large', message: `The limit is ${MAX_BODY_BYTES} bytes` },
+        { status: 413 }
+      );
+    }
+
+    let body;
+    try {
+      body = JSON.parse(text);
+    } catch {
+      return NextResponse.json(
+        { error: 'Invalid JSON', message: INVALID_JSON_BODY_MESSAGE },
+        { status: 400 }
+      );
+    }
     const { action } = body;
 
     if (action === 'put' || !action) {

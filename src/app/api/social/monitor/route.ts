@@ -14,6 +14,8 @@
  */
 
 import { type NextRequest, NextResponse } from 'next/server';
+import { isAdminAuthorized, requireAdminAuth } from '@/lib/admin-auth';
+import { isCronRequest } from '@/lib/cron-auth';
 import { db } from '@/lib/database';
 import { intParam, parseDate } from '@/lib/query-params';
 import { readJsonBody } from '@/lib/json-body';
@@ -218,13 +220,26 @@ export async function GET(request: NextRequest) {
   }
 }
 
-// Add or update monitored channel
+/** Messages may come from the scheduler (CRON_SECRET) as well as the operator. */
+function requireIngestAuth(request: NextRequest): NextResponse | null {
+  return isCronRequest(request) ? null : requireAdminAuth(request);
+}
+
+// Add or remove a monitored channel (operator), or ingest a message (operator or scheduler)
 export async function POST(request: NextRequest) {
+  const denied = requireIngestAuth(request);
+  if (denied) return denied;
+
   try {
     const jsonBody = await readJsonBody(request);
     if (!jsonBody.ok) return jsonBody.response;
     const body = jsonBody.body;
     const { action, channel, message } = body;
+
+    // The scheduler's secret only covers ingest
+    if (action !== 'ingest' && !isAdminAuthorized(request)) {
+      return requireAdminAuth(request);
+    }
 
     if (action === 'add_channel') {
       // Add new channel to monitor
@@ -370,6 +385,9 @@ function detectSentiment(text: string): 'bullish' | 'bearish' | 'neutral' {
 
 // Webhook endpoint for receiving real-time updates
 export async function PUT(request: NextRequest) {
+  const denied = requireIngestAuth(request);
+  if (denied) return denied;
+
   try {
     const jsonBody2 = await readJsonBody(request);
     if (!jsonBody2.ok) return jsonBody2.response;

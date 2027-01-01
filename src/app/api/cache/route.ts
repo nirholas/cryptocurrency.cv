@@ -8,7 +8,8 @@
  * For licensing inquiries: nirholas@users.noreply.github.com
  */
 
-import { NextResponse } from 'next/server';
+import { type NextRequest, NextResponse } from 'next/server';
+import { requireAdminAuth } from '@/lib/admin-auth';
 import { newsCache, aiCache, translationCache } from '@/lib/cache';
 
 export const runtime = 'edge';
@@ -31,7 +32,10 @@ export async function GET() {
   });
 }
 
-export async function DELETE() {
+export async function DELETE(request: NextRequest) {
+  const denied = requireAdminAuth(request);
+  if (denied) return denied;
+
   // Clear all caches
   newsCache.clear();
   aiCache.clear();
