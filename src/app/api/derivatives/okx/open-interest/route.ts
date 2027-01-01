@@ -9,34 +9,81 @@
  */
 
 import { type NextRequest, NextResponse } from 'next/server';
+import { cache, withCache } from '@/lib/cache';
 import { getOKXOpenInterest } from '@/lib/derivatives';
 
 export const runtime = 'edge';
 export const revalidate = 300;
 
+const CACHE_SECONDS = 60;
+const CORS = { 'Access-Control-Allow-Origin': '*' };
+
+/** Fail fast: the client library would otherwise retry for up to 16 seconds. */
+function withinDeadline<T>(work: Promise<T>): Promise<T> {
+  return Promise.race([
+    work,
+    new Promise<never>((_, reject) => {
+      setTimeout(() => reject(new Error('Upstream timed out')), 4_500);
+    }),
+  ]);
+}
+
 /**
  * GET /api/derivatives/okx/open-interest
  * Returns OKX open interest data
+ *
+ * While OKX is failing, data up to an hour old is served as
+ * `{ data, stale: true, degraded: true, cachedAt }`; with none, the answer is 503.
  */
 export async function GET(request: NextRequest): Promise<NextResponse> {
-  const searchParams = request.nextUrl.searchParams;
-  const typeParam = searchParams.get('type') || 'SWAP';
-  const instType = (typeParam.toUpperCase() === 'FUTURES' ? 'FUTURES' : 'SWAP') as
-    | 'SWAP'
-    | 'FUTURES';
+  const typeParam = request.nextUrl.searchParams.get('type') || 'SWAP';
+  const instType = typeParam.toUpperCase() === 'FUTURES' ? 'FUTURES' : 'SWAP';
 
   try {
-    const data = await getOKXOpenInterest(instType);
-    return NextResponse.json(data, {
+    const entry = await withCache(
+      cache,
+      `route:okx:open-interest:${instType}`,
+      CACHE_SECONDS,
+      async () => {
+        const data = await withinDeadline(getOKXOpenInterest(instType));
+        // These lists are never empty, so an empty one is an error answered with HTTP 200
+        if (data.length === 0) throw new Error('OKX returned an empty list');
+        return { data, fetchedAt: Date.now() };
+      },
+    );
+
+    if (Date.now() - entry.fetchedAt > CACHE_SECONDS * 1000) {
+      return NextResponse.json(
+        {
+          data: entry.data,
+          source: 'okx',
+          degraded: true,
+          stale: true,
+          cachedAt: new Date(entry.fetchedAt).toISOString(),
+        },
+        { headers: { ...CORS, 'Cache-Control': 'public, s-maxage=30' } },
+      );
+    }
+
+    return NextResponse.json(entry.data, {
       headers: {
+        ...CORS,
         'Cache-Control': 'public, s-maxage=300, stale-while-revalidate=600',
-        'Access-Control-Allow-Origin': '*',
       },
     });
-  } catch {
+  } catch (error) {
+    const geoBlocked = /\b(403|451)\b/.test(String(error));
     return NextResponse.json(
-      { error: 'Failed to fetch OKX open interest' },
-      { status: 500 }
+      {
+        error: geoBlocked
+          ? 'OKX refuses requests from this server\'s region'
+          : 'OKX is unavailable, try again shortly',
+        code: geoBlocked ? 'UPSTREAM_GEO_BLOCKED' : 'UPSTREAM_UNAVAILABLE',
+        unavailable: true,
+        upstream: 'okx',
+        retryAfter: 60,
+      },
+      { status: 503, headers: { ...CORS, 'Retry-After': '60', 'Cache-Control': 'no-store' } },
     );
   }
 }

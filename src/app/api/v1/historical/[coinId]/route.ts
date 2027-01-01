@@ -14,16 +14,20 @@
  * Returns historical OHLCV data for a cryptocurrency
  * Requires x402 payment or valid API key
  *
+ * When CoinGecko fails: candles from Binance or CryptoCompare, DefiLlama
+ * prices, then the last good data, all marked `degraded: true`, which the
+ * payment gate does not charge for. With none of them the answer is 503.
  */
 
 import { type NextRequest, NextResponse } from 'next/server';
 import { hybridAuthMiddleware } from '@/lib/x402';
 import { ApiError } from '@/lib/api-error';
 import { createRequestLogger } from '@/lib/logger';
-import { COINGECKO_BASE } from '@/lib/constants';
+import { loadMarketChart } from '@/lib/market-data';
 import { intParam } from '@/lib/query-params';
 
 const ENDPOINT = '/api/v1/historical';
+const DAY_MS = 86_400_000;
 
 export async function GET(
   request: NextRequest,
@@ -48,64 +52,47 @@ export async function GET(
   try {
     logger.info('Fetching historical data', { coinId, days, interval });
 
-    // Fetch market chart data
-    const response = await fetch(
-      `${COINGECKO_BASE}/coins/${coinId}/market_chart?vs_currency=usd&days=${days}&interval=${interval === 'daily' ? 'daily' : ''}`,
-      {
-        headers: {
-          Accept: 'application/json',
-          'User-Agent': 'CryptoDataAggregator/1.0',
-        },
-        next: { revalidate: 300 },
-      }
+    // Beyond 41 days the hourly fallback candles would not reach back far enough
+    const { status, data } = await loadMarketChart(
+      coinId,
+      days,
+      interval === 'daily' ? 'daily' : days > 1 && days <= 41 ? 'hourly' : undefined,
     );
+    if (status === 'not_found') return ApiError.notFound(`Coin not found: ${coinId}`);
+    if (status === 'unavailable') throw new Error('Every historical price provider failed');
 
-    if (!response.ok) {
-      if (response.status === 404) {
-        return ApiError.notFound(`Coin not found: ${coinId}`);
-      }
-      throw new Error(`Upstream API error: ${response.status}`);
-    }
-
-    const data = await response.json();
+    const stale = data._stale === true;
+    // Only CoinGecko reports market caps
+    const isFallback = data.market_caps.length === 0;
+    const degraded = stale || isFallback;
+    const source = !isFallback
+      ? 'coingecko'
+      : data.total_volumes.length > 0
+        ? 'exchange-candles'
+        : 'defillama';
 
     // Transform to OHLCV-like structure
-    const prices =
-      data.prices?.map((p: [number, number]) => ({
-        timestamp: p[0],
-        date: new Date(p[0]).toISOString(),
-        price: p[1],
-      })) || [];
-
-    const volumes =
-      data.total_volumes?.map((v: [number, number]) => ({
-        timestamp: v[0],
-        volume: v[1],
-      })) || [];
-
-    const marketCaps =
-      data.market_caps?.map((m: [number, number]) => ({
-        timestamp: m[0],
-        market_cap: m[1],
-      })) || [];
+    const prices = data.prices.map(([timestamp, price]) => ({
+      timestamp,
+      date: new Date(timestamp).toISOString(),
+      price,
+    }));
+    // A fallback may have wider candles than were asked for
+    const spacing = (prices[prices.length - 1].timestamp - prices[0].timestamp) / prices.length;
 
     // Combine into unified structure
-    const combined = prices.map(
-      (p: { timestamp: number; date: string; price: number }, i: number) => ({
-        timestamp: p.timestamp,
-        date: p.date,
-        price: p.price,
-        volume: volumes[i]?.volume || null,
-        market_cap: marketCaps[i]?.market_cap || null,
-      })
-    );
+    const combined = prices.map((p, i) => ({
+      ...p,
+      volume: data.total_volumes[i]?.[1] || null,
+      market_cap: data.market_caps[i]?.[1] || null,
+    }));
 
     // Calculate statistics
-    const priceValues = prices.map((p: { price: number }) => p.price);
+    const priceValues = prices.map((p) => p.price);
     const stats = {
       high: Math.max(...priceValues),
       low: Math.min(...priceValues),
-      average: priceValues.reduce((a: number, b: number) => a + b, 0) / priceValues.length,
+      average: priceValues.reduce((a, b) => a + b, 0) / priceValues.length,
       start: priceValues[0],
       end: priceValues[priceValues.length - 1],
       change: ((priceValues[priceValues.length - 1] - priceValues[0]) / priceValues[0]) * 100,
@@ -116,30 +103,51 @@ export async function GET(
     return NextResponse.json(
       {
         success: true,
+        ...(degraded && { degraded: true }),
+        ...(stale && { stale: true }),
         data: {
           coinId,
           currency: 'usd',
           days,
-          interval,
+          interval: isFallback && spacing > DAY_MS / 2 ? 'daily' : interval,
           prices: combined,
           statistics: stats,
         },
         meta: {
           endpoint: ENDPOINT,
           coinId,
+          source,
           dataPoints: combined.length,
           timestamp: new Date().toISOString(),
         },
       },
       {
         headers: {
-          'Cache-Control': 'public, s-maxage=300, stale-while-revalidate=3600',
-          'X-Data-Source': 'CoinGecko',
+          'Cache-Control': degraded
+            ? 'public, s-maxage=60'
+            : 'public, s-maxage=300, stale-while-revalidate=3600',
+          'X-Data-Source': isFallback ? source : 'CoinGecko',
         },
       }
     );
   } catch (error) {
     logger.error('Failed to fetch historical data', error, { coinId });
-    return ApiError.upstream('CoinGecko', error);
+    return NextResponse.json(
+      {
+        error: 'Historical prices are unavailable, try again shortly',
+        code: 'UPSTREAM_UNAVAILABLE',
+        unavailable: true,
+        upstream: 'coingecko',
+        retryAfter: 60,
+      },
+      {
+        status: 503,
+        headers: {
+          'Access-Control-Allow-Origin': '*',
+          'Cache-Control': 'no-store',
+          'Retry-After': '60',
+        },
+      },
+    );
   }
 }

@@ -9,32 +9,81 @@
  */
 
 import { type NextRequest, NextResponse } from 'next/server';
+import { cache, withCache } from '@/lib/cache';
 import { getBybitTickers } from '@/lib/derivatives';
 
 export const runtime = 'edge';
 export const revalidate = 60;
 
+const CACHE_SECONDS = 30;
+const CORS = { 'Access-Control-Allow-Origin': '*' };
+
+/** Fail fast: the client library would otherwise retry for up to 16 seconds. */
+function withinDeadline<T>(work: Promise<T>): Promise<T> {
+  return Promise.race([
+    work,
+    new Promise<never>((_, reject) => {
+      setTimeout(() => reject(new Error('Upstream timed out')), 4_500);
+    }),
+  ]);
+}
+
 /**
  * GET /api/derivatives/bybit/tickers
  * Returns Bybit perpetual tickers
+ *
+ * While Bybit is failing, data up to an hour old is served as
+ * `{ data, stale: true, degraded: true, cachedAt }`; with none, the answer is 503.
  */
 export async function GET(request: NextRequest): Promise<NextResponse> {
-  const searchParams = request.nextUrl.searchParams;
-  const categoryParam = searchParams.get('category') || 'linear';
-  const category = (categoryParam === 'inverse' ? 'inverse' : 'linear') as 'linear' | 'inverse';
+  const category =
+    request.nextUrl.searchParams.get('category') === 'inverse' ? 'inverse' : 'linear';
 
   try {
-    const data = await getBybitTickers(category);
-    return NextResponse.json(data, {
+    const entry = await withCache(
+      cache,
+      `route:bybit:tickers:${category}`,
+      CACHE_SECONDS,
+      async () => {
+        const data = await withinDeadline(getBybitTickers(category));
+        // These lists are never empty, so an empty one is an error answered with HTTP 200
+        if (data.length === 0) throw new Error('Bybit returned an empty list');
+        return { data, fetchedAt: Date.now() };
+      },
+    );
+
+    if (Date.now() - entry.fetchedAt > CACHE_SECONDS * 1000) {
+      return NextResponse.json(
+        {
+          data: entry.data,
+          source: 'bybit',
+          degraded: true,
+          stale: true,
+          cachedAt: new Date(entry.fetchedAt).toISOString(),
+        },
+        { headers: { ...CORS, 'Cache-Control': 'public, s-maxage=30' } },
+      );
+    }
+
+    return NextResponse.json(entry.data, {
       headers: {
+        ...CORS,
         'Cache-Control': 'public, s-maxage=60, stale-while-revalidate=120',
-        'Access-Control-Allow-Origin': '*',
       },
     });
-  } catch {
+  } catch (error) {
+    const geoBlocked = /\b(403|451)\b/.test(String(error));
     return NextResponse.json(
-      { error: 'Failed to fetch Bybit tickers' },
-      { status: 500 }
+      {
+        error: geoBlocked
+          ? 'Bybit refuses requests from this server\'s region'
+          : 'Bybit is unavailable, try again shortly',
+        code: geoBlocked ? 'UPSTREAM_GEO_BLOCKED' : 'UPSTREAM_UNAVAILABLE',
+        unavailable: true,
+        upstream: 'bybit',
+        retryAfter: 60,
+      },
+      { status: 503, headers: { ...CORS, 'Retry-After': '60', 'Cache-Control': 'no-store' } },
     );
   }
 }
